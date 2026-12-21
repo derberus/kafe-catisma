@@ -75,7 +75,7 @@ class World {
 
     val playerSpawn = floatArrayOf(10f, 26f)
     val playerSpawnYaw = 1.57f
-    val botSpawns = arrayOf(floatArrayOf(55f, 27f), floatArrayOf(54f, 10.5f), floatArrayOf(31f, 40f))
+    val botSpawns = arrayOf(floatArrayOf(50f, 27f), floatArrayOf(55f, 10.5f), floatArrayOf(34f, 37.5f))
 
     private val rnd = Random(42)
 

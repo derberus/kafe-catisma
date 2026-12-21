@@ -19,3 +19,12 @@ Silah sesi, tetik "tık" sesi ve şarjörün yere düşme sesi kodla üretilir (
   `araclar/export_soldier.py` içinde eklendi.
 - Animasyonlar: "Universal Animation Library" — Quaternius, CC0.
 - Atış sesleri (`res/raw/s_*.ogg`): "audio.zip" silah ses paketi (itch.io), CC0.
+
+## Harita dokuları
+Poly Haven (polyhaven.com), CC0: brick_wall_001, plastered_wall_02, painted_concrete_02,
+concrete_floor_worn_001, asphalt_02, cobblestone_floor_001, worn_planks, rusty_metal_02,
+corrugated_iron_02 (1K JPG, oyunda 512 px'e küçültüldü).
+
+## Kartal atış sesi
+s_sniper_1/2: audio.zip içindeki M14 atışı (pesleştirilmiş), 7.62 yakın çatırtı ve 7.62 uzak yankı
+katmanlarının karışımı (CC0 kayıtlardan üretildi).
