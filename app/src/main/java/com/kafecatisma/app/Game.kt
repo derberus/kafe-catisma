@@ -184,6 +184,8 @@ class Game(private val sounds: Sounds) {
     val dmgTexts = java.util.concurrent.CopyOnWriteArrayList<DmgText>()
     var shake = 0f
     private var botNadeT = 0f
+    private var painT = 0f
+    private var fleshT = 0f
     val tracers = ArrayList<Tracer>()
     private val rh = RayHit()
     private val look = FloatArray(2)
@@ -374,6 +376,8 @@ class Game(private val sounds: Sounds) {
         if (botSeenT > 0f) botSeenT -= dt
         if (player.flash > 0f) player.flash -= dt
         shake = max(0f, shake - dt * 2.5f)
+        painT -= dt
+        fleshT -= dt
         updateEffects(dt)
         if (bot.flash > 0f) bot.flash -= dt
         gunKick *= max(0f, 1f - dt * 12f)
@@ -517,7 +521,12 @@ class Game(private val sounds: Sounds) {
                     if (p.reserve[p.slot] > 0) startReload(p)
                 }
             } else if (p.cooldown <= 0f && p.reloadT <= 0f && ((w.auto && !p.singleMode) || !triggerHeld)) {
-                shoot(p, true)
+                // Kare yavaş gelse bile ateş hızı düşmesin: bu karede birikmiş atışları yap
+                var n = 0
+                do {
+                    shoot(p, true)
+                    n++
+                } while (w.auto && !p.singleMode && p.cooldown <= 0f && p.mag[p.slot] > 0 && n < 3)
             }
             triggerHeld = true
         } else {
@@ -622,7 +631,8 @@ class Game(private val sounds: Sounds) {
     private fun shoot(f: Fighter, isPlayer: Boolean) {
         val w = f.weapon
         f.mag[f.slot]--
-        f.cooldown = w.interval
+        // Biriken zamanı koru (ateş hızı kare hızına bağlı kalmasın)
+        f.cooldown = if (f.cooldown < 0f && f.cooldown > -w.interval) f.cooldown + w.interval else w.interval
         f.flash = 0.06f
         val spread = Math.toRadians(spreadDeg(f).toDouble()).toFloat()
         f.spreadHeat += 1f
@@ -686,7 +696,7 @@ class Game(private val sounds: Sounds) {
             botSeenT = 2f
         }
         if (hitAny) {
-            bleed(hitPX, hitPY, hitPZ, hitDX, hitDY, hitDZ, if (head) 14 else 9)
+            bleed(hitPX, hitPY, hitPZ, hitDX, hitDY, hitDZ, if (head) 9 else 5)
             damage(other, totalDmg, f, head)
         }
     }
@@ -754,7 +764,13 @@ class Game(private val sounds: Sounds) {
                 dmgTexts.add(DmgText(bot.x, bot.y + bot.height + 0.15f, bot.z, kotlin.math.ceil(real).toInt(), head))
                 if (dmgTexts.size > 12) dmgTexts.removeAt(0)
             }
-            sounds.enemyPain(hearVol(), !f.alive)
+            // Sesleri seyrelt: makineliyle saniyede 10+ isabette ses kanalları dolup takılma yapıyordu
+            val death = !f.alive
+            if (death || painT <= 0f || fleshT <= 0f) {
+                sounds.enemyPain(hearVol(), death, death || painT <= 0f, fleshT <= 0f || death)
+                if (death || painT <= 0f) painT = 0.45f
+                fleshT = 0.09f
+            }
             // Vurulan bot saldırganın yerini öğrenir
             botLastX = player.x
             botLastZ = player.z
@@ -844,7 +860,7 @@ class Game(private val sounds: Sounds) {
             }
         }
         bloods.removeAll { it.life <= 0f }
-        if (bloods.size > 160) bloods.subList(0, bloods.size - 160).clear()
+        if (bloods.size > 90) bloods.subList(0, bloods.size - 90).clear()
         // El bombaları: sekerek yuvarlanır, süresi dolunca patlar
         if (phase != LIVE && phase != ROUND_END) return
         val it = grenades.iterator()

@@ -88,7 +88,8 @@ class SkinModel(
         val m = pose(c, t, loop)
         if (leftArmOff != null) {
             // sol önkol ve el bütün olarak kayar, üst kol yarı yarıya
-            for ((j, k) in arrayOf(7 to 0.5f, 8 to 1f, 9 to 1f)) {
+            for (j in 7..9) {
+                val k = if (j == 7) 0.5f else 1f
                 m[j * 12 + 3] += leftArmOff[0] * k
                 m[j * 12 + 7] += leftArmOff[1] * k
                 m[j * 12 + 11] += leftArmOff[2] * k

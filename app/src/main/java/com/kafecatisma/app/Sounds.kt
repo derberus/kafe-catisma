@@ -180,11 +180,13 @@ class Sounds(context: Context) {
     fun hitTick() { pool.play(tickId, 0.8f, 0.8f, 2, 0, 1f) }
     fun headDing() { pool.play(dingId, 0.9f, 0.9f, 2, 0, 1f) }
     /** Rakip vurulunca: ete giren mermi ve acı inlemesi (ölünce uzun). */
-    fun enemyPain(volume: Float, death: Boolean) {
+    fun enemyPain(volume: Float, death: Boolean, voice: Boolean, flesh: Boolean) {
         val v = volume.coerceIn(0.15f, 1f)
-        pool.play(fleshId, v, v, 2, 0, 0.9f + Random.nextFloat() * 0.2f)
-        val id = if (death) deathId else gruntIds[Random.nextInt(gruntIds.size)]
-        pool.play(id, v * 0.9f, v * 0.9f, 2, 0, 0.92f + Random.nextFloat() * 0.14f)
+        if (flesh) pool.play(fleshId, v, v, 1, 0, 0.9f + Random.nextFloat() * 0.2f)
+        if (voice) {
+            val id = if (death) deathId else gruntIds[Random.nextInt(gruntIds.size)]
+            pool.play(id, v * 0.9f, v * 0.9f, 2, 0, 0.92f + Random.nextFloat() * 0.14f)
+        }
     }
 
     fun explosion(volume: Float) {

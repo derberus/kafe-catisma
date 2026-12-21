@@ -626,6 +626,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
     private val adsTmp = FloatArray(3)
+    private val vpVm = FloatArray(16)
 
     /** Şarjörü tutma ve kurma kolu noktaları (avuç uzayında) ve kolun geri gitme mesafesi. */
     private fun magPt(id: Int) = when (id) {
@@ -636,9 +637,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
     private fun boltPt(id: Int) = when (id) {
         0 -> floatArrayOf(0f, 0.075f, 0.05f)
-        1 -> floatArrayOf(0f, 0.10f, -0.29f)
-        2 -> floatArrayOf(0.035f, 0.12f, -0.17f)
-        else -> floatArrayOf(0.03f, 0.09f, -0.05f)
+        1 -> floatArrayOf(-0.03f, 0.10f, -0.29f)
+        2 -> floatArrayOf(0.07f, 0.11f, -0.17f)
+        else -> floatArrayOf(0.05f, 0.09f, -0.05f)
     }
     private fun boltTravel(id: Int) = when (id) { 0 -> 0.045f; 1 -> 0.07f; 2 -> 0.08f; else -> 0.09f }
 
@@ -666,6 +667,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f < 0.40f -> { System.arraycopy(down, 0, handPos, 0, 3); held = true; magHidden = true }
             f < 0.52f -> { mix3(down, near, (f - 0.40f) / 0.12f, handPos); held = true }
             f < 0.60f -> { mix3(near, mp, (f - 0.52f) / 0.08f, handPos); held = true }
+            id == 0 -> {
+                // Tabanca: el kabzaya döner; geride kilitli sürgü şarjör girince öne fırlar
+                if (f < 0.75f) mix3(mp, rest, (f - 0.60f) / 0.15f, handPos)
+            }
             f < 0.68f -> mix3(mp, bp, (f - 0.60f) / 0.08f, handPos)
             f < 0.80f -> { mix3(bp, back, (f - 0.68f) / 0.12f, handPos); boltZ = handPos[2] - bp[2] }
             f < 0.84f -> {
@@ -674,6 +679,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             }
             f < 0.95f -> mix3(back, rest, (f - 0.84f) / 0.11f, handPos)
         }
+        if (id == 0) boltZ = if (f in 0.04f..0.81f) tr * ((f - 0.04f) / 0.02f).coerceIn(0f, 1f) else 0f
         if (held) for (i in 0..2) magOff[i] = handPos[i] - mp[i]
     }
 
@@ -693,7 +699,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
         Matrix.setIdentityM(model, 0)
         System.arraycopy(camWorld, 0, model, 0, 16)
-        val vpVm = FloatArray(16)
         Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
         // Avuç noktasının kameraya göre yeri: belde ve nişanda (arpacık ekran ortasında)
         val pistol = w.id == 0
@@ -704,10 +709,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val gx = hx + (adsTmp[0] - hx) * adsK
         val gy = hy + (adsTmp[1] - hy) * adsK
         val gz = hz + (adsTmp[2] - hz) * adsK
-        Matrix.translateM(model, 0, gx + bobX - tilt * 0.045f, gy - bobY - swapDip * 0.3f + tilt * 0.05f, gz + kick * (0.05f - adsK * 0.03f) + tilt * 0.03f)
-        Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + tilt * 8f, 1f, 0f, 0f)
-        Matrix.rotateM(model, 0, -tilt * 10f + (1f - adsK) * 2f, 0f, 1f, 0f)
-        Matrix.rotateM(model, 0, tilt * 22f, 0f, 0f, 1f)
+        // Doldururken silah yukarı ve ortaya gelir, sola yatar (şarjör görünür);
+        // kurma kolu aşamasında sağa yatar (kol ve el yandan gelir)
+        val w2 = if (relF >= 0f) smooth(((relF - 0.6f) / 0.08f).coerceIn(0f, 1f)) * smooth(((0.95f - relF) / 0.08f).coerceIn(0f, 1f)) else 0f
+        val roll = if (w.id == 0) -40f * (1f - w2) else -50f * (1f - w2) + 30f * w2
+        Matrix.translateM(model, 0, gx + bobX - tilt * 0.05f, gy - bobY - swapDip * 0.3f + tilt * 0.08f, gz + kick * (0.05f - adsK * 0.03f) + tilt * 0.05f)
+        Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + tilt * 20f, 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, tilt * 10f + (1f - adsK) * 2f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, tilt * roll, 0f, 0f, 1f)
 
         val vv = vpVm
         // Kollar: askerin birinci şahıs duruşu; silahın avuç noktası buraya gelir

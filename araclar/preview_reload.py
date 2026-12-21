@@ -66,7 +66,8 @@ def mdl_parts(name):
 def sm(t): t = min(max(t, 0), 1); return t * t * (3 - 2 * t)
 def mix(a, b, t): return a + (b - a) * sm(t)
 MP = {0: [0, -.11, .02], 1: [0, -.13, -.18], 2: [0, -.12, -.2]}
-BP = {0: [0, .075, .05], 1: [0, .10, -.29], 2: [.035, .12, -.17]}
+import json, os as _o
+BP = {int(k): v for k, v in json.loads(_o.environ.get('BP', '{"0": [0, 0.075, 0.05], "1": [0, 0.10, -0.29], "2": [0.035, 0.12, -0.17]}')).items()}
 TR = {0: .045, 1: .07, 2: .08}
 def pose(id, f, rest):
     mp = np.array(MP[id]); bp = np.array(BP[id]); tr = TR[id]
@@ -77,13 +78,17 @@ def pose(id, f, rest):
     elif f < .4: hp = down; held = True
     elif f < .52: hp = mix(down, near, (f - .4) / .12); held = True
     elif f < .6: hp = mix(near, mp, (f - .52) / .08); held = True
+    elif id == 0:
+        hp = mix(mp, rest, (f - .6) / .15)
     elif f < .68: hp = mix(mp, bp, (f - .6) / .08)
     elif f < .8: hp = mix(bp, back, (f - .68) / .12); bz = hp[2] - bp[2]
     elif f < .84: hp = back; bz = tr * (1 - min(max((f - .81) / .015, 0), 1))
     elif f < .95: hp = mix(back, rest, (f - .84) / .11)
+    if id == 0: bz = TR[0] * min(max((f - .04) / .02, 0), 1) if .04 <= f <= .81 else 0
     return hp, (hp - mp if held else np.zeros(3)), bz
 GRIP = {0: (-.01, .05, 'm1911', 'fp_p'), 1: (0, .06, 'mp5', 'fp_r'), 2: (-.03, .2, 'ak47', 'fp_r')}
-fig, axs = plt.subplots(len(SPECS), 1, figsize=(9, 4.2 * len(SPECS))); axs = np.atleast_1d(axs)
+cols = 3; rows = (len(SPECS) + cols - 1) // cols
+fig, axs = plt.subplots(rows, cols, figsize=(6 * cols, 3 * rows)); axs = np.atleast_1d(axs).ravel()
 for a, spec in enumerate(SPECS):
     id, f = spec.split(':'); id = int(id); f = float(f)
     gY, gZ, name, cl = GRIP[id]
@@ -93,14 +98,27 @@ for a, spec in enumerate(SPECS):
     hp, mo, bz = pose(id, f, rest)
     off = g[:3, :3] @ (hp - rest)
     pal = np.array([.11, -.20, -.38]) if id else np.array([.07, -.16, -.36])
-    base = np.eye(4); base[:3, 3] = pal
+    tilt = sm(f / .12) * sm((1 - f) / .1)
+    def R(deg, ax):
+        t = math.radians(deg); c, s_ = math.cos(t), math.sin(t); m = np.eye(4)
+        i, j = [(1, 2), (2, 0), (0, 1)][ax]
+        m[i, i] = c; m[i, j] = -s_; m[j, i] = s_; m[j, j] = c
+        return m
+    import os
+    TX, TY, TZ, RX, RY, RZ = [float(v) for v in os.environ.get('TILT', '-0.07,0.09,0.06,15,15,35').split(',')]
+    T = np.eye(4); T[:3, 3] = pal + np.array([tilt * TX, tilt * TY, tilt * TZ])
+    RZ2 = float(os.environ.get('RZ2', '30'))
+    w2 = sm((f - .6) / .08) * sm((.95 - f) / .08)
+    rz = (RZ * (1 - w2) + RZ2 * w2) if id else -40 * (1 - w2)
+    base = T @ R(tilt * RX, 0) @ R(tilt * RY + 2, 1) @ R(tilt * rz, 2)
     sp = skin(M[0], off); sp = (np.hstack([sp, np.ones((nv, 1))]) @ (base @ gi).T)[:, :3]
     img = np.ones((H, W, 3)) * .55; zb = np.full((H, W), 1e9)
     raster(img, zb, sp, np.clip(C * 1.3, 0, 1), armI)
     for role, pp, cc, tt in mdl_parts(name):
-        q = pp + [0, -gY, -gZ] + pal
+        q = pp + [0, -gY, -gZ]
         if role == 1: q = q + mo
         if role == 2: q = q + [0, 0, bz]
+        q = (np.hstack([q, np.ones((len(q), 1))]) @ base.T)[:, :3]
         raster(img, zb, q, cc, tt)
     axs[a].imshow(img); axs[a].set_title(spec + ' hand %s' % np.round(hp, 2)); axs[a].axis('off')
 plt.tight_layout(); plt.savefig(OUT, dpi=60)

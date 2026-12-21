@@ -416,7 +416,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.translate(vw / 2f, 450f)
             c.rotate(Math.toDegrees(ang.toDouble()).toFloat())
             fill.color = Color.argb((230 * a).toInt(), 255, 40, 30)
-            val path = Path()
+            val path = tmpPath.also { it.reset() }
             path.moveTo(0f, -260f)
             path.lineTo(-40f, -200f)
             path.lineTo(40f, -200f)
@@ -470,7 +470,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.save()
             c.translate(jx, jy)
             c.rotate(k * 90f)
-            val tri = Path()
+            val tri = tmpPath.also { it.reset() }
             tri.moveTo(0f, -98f); tri.lineTo(-11f, -82f); tri.lineTo(11f, -82f); tri.close()
             c.drawPath(tri, fill)
             c.restore()
@@ -522,6 +522,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
     // ================= Simgeler =================
 
+    private val tmpPath = Path()
+    private val arcRect = RectF()
+
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -563,7 +566,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fill.color = Color.rgb(170, 130, 50)
         c.drawRect(-w / 2f - 2f, s * 0.54f, w / 2f + 2f, s * 0.62f, fill)
         fill.color = Color.rgb(196, 110, 70)
-        val tip = Path()
+        val tip = tmpPath.also { it.reset() }
         tip.moveTo(-w / 2f, -s * 0.04f)
         tip.cubicTo(-w / 2f, -s * 0.42f, -w * 0.12f, -s * 0.62f, 0f, -s * 0.66f)
         tip.cubicTo(w * 0.12f, -s * 0.62f, w / 2f, -s * 0.42f, w / 2f, -s * 0.04f)
@@ -591,12 +594,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun iconReload(c: Canvas, x: Float, y: Float, s: Float, progress: Float) {
         icon.strokeWidth = 5f
         icon.color = Color.WHITE
-        val r = RectF(x - s, y - s, x + s, y + s)
+        val r = arcRect.also { it.set(x - s, y - s, x + s, y + s) }
         c.drawArc(r, -60f, 300f, false, icon)
         val ang = Math.toRadians(-60.0)
         val ax = x + s * kotlin.math.cos(ang).toFloat()
         val ay = y + s * kotlin.math.sin(ang).toFloat()
-        val head = Path()
+        val head = tmpPath.also { it.reset() }
         head.moveTo(ax + 12f, ay - 2f)
         head.lineTo(ax - 4f, ay - 12f)
         head.lineTo(ax - 6f, ay + 8f)
@@ -609,7 +612,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             icon.color = Color.WHITE
         }
         fill.color = Color.rgb(200, 200, 205)
-        val m = Path()
+        val m = tmpPath.also { it.reset() }
         m.moveTo(x - 8f, y - 13f); m.lineTo(x + 6f, y - 13f); m.lineTo(x + 10f, y + 14f); m.lineTo(x - 4f, y + 14f); m.close()
         c.drawPath(m, fill)
     }
@@ -639,7 +642,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         icon.color = Color.WHITE
         fill.color = Color.WHITE
         c.drawCircle(x + s * 0.1f, y - s * 0.62f, s * 0.2f, fill)
-        val p = Path()
+        val p = tmpPath.also { it.reset() }
         p.moveTo(x - s * 0.15f, y - s * 0.35f)   // omuz
         p.lineTo(x - s * 0.3f, y + s * 0.15f)    // kalça
         p.lineTo(x + s * 0.3f, y + s * 0.2f)     // diz
@@ -663,7 +666,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawLine(x - s * 0.1f, y + s * 0.15f, x + s * 0.2f, y + s * 0.5f, icon)
         icon.strokeWidth = 4f
         c.drawLine(x + s * 0.62f, y + s * 0.6f, x + s * 0.62f, y - s * 0.2f, icon)
-        val a = Path()
+        val a = tmpPath.also { it.reset() }
         a.moveTo(x + s * 0.62f, y - s * 0.45f); a.lineTo(x + s * 0.42f, y - s * 0.15f); a.lineTo(x + s * 0.82f, y - s * 0.15f); a.close()
         c.drawPath(a, fill)
     }
@@ -687,7 +690,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun iconCart(c: Canvas, x: Float, y: Float, s: Float) {
         icon.strokeWidth = 4f
         icon.color = Color.WHITE
-        val p = Path()
+        val p = tmpPath.also { it.reset() }
         p.moveTo(x - s, y - s * 0.7f)
         p.lineTo(x - s * 0.6f, y - s * 0.7f)
         p.lineTo(x - s * 0.3f, y + s * 0.35f)
@@ -778,20 +781,39 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.textAlign = Paint.Align.CENTER
     }
 
+    // Hasar yazısı: boyutu sabit (her karede farklı boyut yazı önbelleğini doldurup oyunu takıltıyordu),
+    // büyüme efekti tuvali ölçekleyerek yapılır; gölge yerine ucuz siyah kontur.
+    private val dmgFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 46f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    private val dmgEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 46f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+        color = Color.BLACK
+    }
+
     /** Rakibin üstünde yükselip kaybolan hasar sayıları. */
     private fun drawDamageTexts(c: Canvas) {
         for (d in game.dmgTexts) {
             if (!d.visible) continue
-            val a = (d.life / 0.4f).coerceIn(0f, 1f)
-            val pop = 1f + (d.life - 0.9f).coerceAtLeast(0f) * 2.5f
-            big.textSize = (if (d.head) 54f else 42f) * pop
-            big.color = if (d.head) Color.argb((255 * a).toInt(), 255, 70, 60) else Color.argb((255 * a).toInt(), 255, 230, 120)
-            big.alpha = (255 * a).toInt()
-            c.drawText(d.amount.toString(), d.sx, d.sy, big)
+            val a = (255 * (d.life / 0.4f).coerceIn(0f, 1f)).toInt()
+            val pop = (if (d.head) 1.25f else 1f) * (1f + (d.life - 0.9f).coerceAtLeast(0f) * 2.5f)
+            dmgFill.color = if (d.head) Color.rgb(255, 70, 60) else Color.rgb(255, 230, 120)
+            dmgFill.alpha = a
+            dmgEdge.alpha = a
+            c.save()
+            c.translate(d.sx, d.sy)
+            c.scale(pop, pop)
+            val s = d.amount.toString()
+            c.drawText(s, 0f, 0f, dmgEdge)
+            c.drawText(s, 0f, 0f, dmgFill)
+            c.restore()
         }
-        big.textSize = 64f
-        big.color = Color.WHITE
-        big.alpha = 255
     }
 
     private fun drawCrosshair(c: Canvas) {
@@ -914,7 +936,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.translate(ox + p.x * k, oy + p.z * k)
         c.rotate(Math.toDegrees(p.yaw.toDouble()).toFloat())
         fill.color = Color.rgb(80, 180, 255)
-        val path = Path()
+        val path = tmpPath.also { it.reset() }
         path.moveTo(0f, -9f)
         path.lineTo(-6f, 6f)
         path.lineTo(6f, 6f)
