@@ -28,3 +28,15 @@ corrugated_iron_02 (1K JPG, oyunda 512 px'e küçültüldü).
 ## Kartal atış sesi
 s_sniper_1/2: audio.zip içindeki M14 atışı (pesleştirilmiş), 7.62 yakın çatırtı ve 7.62 uzak yankı
 katmanlarının karışımı (CC0 kayıtlardan üretildi).
+
+## Bina cepheleri
+ambientCG (ambientcg.com), CC0: Facade018A, Facade006, Facade020A, Facade019A (renk dokuları, 512 px).
+
+## Araçlar
+mint.gg ücretsiz modeller, CC0 1.0 (sitenin yapay zekâ aracıyla üretilmiş): black-sedan-car, black-suv,
+blue-city-car, refrigerated-delivery-van. araclar/export_car.py ile sadeleştirildi (2500 üçgen).
+
+## Silah ve adım sesleri (v0.1.10+)
+araclar/build_sounds.py: audio.zip (CC0) içindeki M9, MP5, HK416, M14 atışları + 9mm/5.56/7.62 çatırtı ve
+dış yankı katmanları. Pompalı sesi M14'ün kalın perdeye çekilmesiyle üretildi.
+Adımlar: OpenGameArt, TinyWorlds "Different steps on wood, stone, leaves, gravel and mud" (CC0).

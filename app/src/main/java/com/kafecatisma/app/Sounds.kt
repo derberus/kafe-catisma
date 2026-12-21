@@ -58,14 +58,14 @@ class Sounds(context: Context) {
         intArrayOf(pool.load(context, R.raw.s_pistol_1, 1), pool.load(context, R.raw.s_pistol_2, 1), pool.load(context, R.raw.s_pistol_3, 1)),
         intArrayOf(pool.load(context, R.raw.s_smg_1, 1), pool.load(context, R.raw.s_smg_2, 1), pool.load(context, R.raw.s_smg_3, 1)),
         intArrayOf(pool.load(context, R.raw.s_rifle_1, 1), pool.load(context, R.raw.s_rifle_2, 1), pool.load(context, R.raw.s_rifle_3, 1)),
-        intArrayOf(),
+        intArrayOf(pool.load(context, R.raw.s_shotgun_1, 1), pool.load(context, R.raw.s_shotgun_2, 1)),
         intArrayOf(pool.load(context, R.raw.s_sniper_1, 1), pool.load(context, R.raw.s_sniper_2, 1))
     )
     private val realFar: IntArray = intArrayOf(
         pool.load(context, R.raw.s_pistol_far, 1),
+        pool.load(context, R.raw.s_smg_far, 1),
         pool.load(context, R.raw.s_rifle_far, 1),
-        pool.load(context, R.raw.s_rifle_far, 1),
-        0,
+        pool.load(context, R.raw.s_shotgun_far, 1),
         pool.load(context, R.raw.s_sniper_far, 1)
     )
     private val magOutId: Int = pool.load(context, R.raw.mag_out, 1)
@@ -92,7 +92,11 @@ class Sounds(context: Context) {
         smgId = load(dir, "smg.wav", synthShot(31, 0.9f, 320f, 16f, 7f, 45.0, 160.0, 9.0, 1.0f, 0.8f, 0.55f, 0.6f, 2.2f))
         rifleId = load(dir, "rifle.wav", synthShot(41, 1.3f, 240f, 11f, 5f, 36.0, 140.0, 6.0, 1.0f, 1.0f, 0.8f, 1.0f, 2.6f))
         shotgunId = load(dir, "shotgun.wav", synthShot(51, 1.8f, 140f, 7f, 3.2f, 28.0, 110.0, 3.8, 0.7f, 1.0f, 1.2f, 1.5f, 2.8f))
-        stepIds = IntArray(4) { load(dir, "step_$it.wav", synthStep(200 + it)) }
+        // Gerçek ayak sesi kayıtları (CC0, TinyWorlds; araclar/build_sounds.py ile işlendi)
+        stepIds = intArrayOf(
+            pool.load(context, R.raw.s_step_1, 1), pool.load(context, R.raw.s_step_2, 1), pool.load(context, R.raw.s_step_3, 1),
+            pool.load(context, R.raw.s_step_4, 1), pool.load(context, R.raw.s_step_5, 1)
+        )
         tickId = load(dir, "tick.wav", synthTick())
         dingId = load(dir, "ding.wav", synthDing())
         hurtId = load(dir, "hurt.wav", synthHurt())

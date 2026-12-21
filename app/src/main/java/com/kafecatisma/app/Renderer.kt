@@ -40,9 +40,16 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     // Harita dokuları (Poly Haven, CC0): sıra Mat.T_* ile aynı; ölçek = bir tekrarın metre boyu
     private val TEX_FILES = arrayOf(
         "brick_wall_001", "plastered_wall_02", "painted_concrete_02", "concrete_floor_worn_001",
-        "asphalt_02", "cobblestone_floor_001", "worn_planks", "rusty_metal_02", "corrugated_iron_02"
+        "asphalt_02", "cobblestone_floor_001", "worn_planks", "rusty_metal_02", "corrugated_iron_02",
+        "facade018a", "facade006", "facade020a", "facade019a"
     )
-    private val TEX_SCALE = floatArrayOf(2.2f, 3f, 3f, 4f, 5f, 2.5f, 2f, 2f, 2.5f)
+    private val TEX_SCALE = floatArrayOf(2.2f, 3f, 3f, 4f, 5f, 2.5f, 2f, 2f, 2.5f, 17f, 21f, 15f, 15f)
+
+    // Haritadaki araçlar (CC0, mint.gg): sıra World.car kind ile aynı
+    private val propModels: Array<TexModel> = arrayOf(
+        ModelLoader.loadMdl(ctx, "car_sedan"), ModelLoader.loadMdl(ctx, "car_suv"),
+        ModelLoader.loadMdl(ctx, "car_city"), ModelLoader.loadMdl(ctx, "car_van")
+    )
     private val texBmp: Array<Bitmap> = Array(TEX_FILES.size) { i ->
         ctx.assets.open("tex/${TEX_FILES[i]}.jpg").use { BitmapFactory.decodeStream(it) }
     }
@@ -61,8 +68,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** Silah modelinde kabzanın yeri (y, z): el bu noktayı kavrar. */
     private fun gripY(id: Int) = when (id) { 0 -> -0.01f; 1 -> 0.0f; 2 -> -0.03f; else -> -0.02f }
     private fun gripZ(id: Int) = when (id) { 0 -> 0.05f; 1 -> 0.06f; 2 -> 0.2f; else -> 0.22f }
-    private var botAnimT = 0f
-    private var botClip = "idle"
     private val gunMat = FloatArray(16)
     private val tmp2 = FloatArray(16)
 
@@ -269,7 +274,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             lightArr[i * 3 + 2] = world.lights[i][2]
         }
         // Silah modelleri ve dokuları
-        for (m in gunModels) {
+        for (m in gunModels.toList() + propModels.toList()) {
             if (m == null) continue
             for (part in m.parts) part.vbo = upload(part.data)
             val ids = IntArray(1)
@@ -360,10 +365,24 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1f(uTSU, TEX_SCALE[t])
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, texStart[t], texCount[t])
         }
+        // Araçlar
+        for (pr in wd.props) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, pr.x, 0f, pr.z)
+            Matrix.rotateM(model, 0, pr.yaw, 0f, 1f, 0f)
+            drawGun(propModels[pr.model], vp, 0.9f)
+        }
 
         bindVbo(cubeVbo)
         if (game.phase != Game.MENU) {
-            drawFighter(game.bot, dt)
+            // Herkes (oyuncu hariç); kameranın arkasında kalanlar çizilmez
+            for (f in game.fighters) {
+                if (f === p) continue
+                val dx = f.x - p.x
+                val dz = f.z - p.z
+                if (dx * fx + dz * fz < -1.5f && dx * dx + dz * dz > 4f) continue
+                drawFighter(f, dt)
+            }
             drawImpacts()
             drawTracers()
             drawGrenades()
@@ -492,9 +511,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             moving -> "walk$hold"
             else -> "idle$hold"
         }
-        if (clipName != botClip) {
-            botClip = clipName
-            botAnimT = 0f
+        if (clipName != f.clip) {
+            f.clip = clipName
+            f.animT = 0f
         }
         val rate = when (clipName.removeSuffix("_r")) {
             "walk" -> (f.speedNow / 1.5f).coerceIn(0.6f, 1.8f)
@@ -502,10 +521,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             "crouchwalk" -> (f.speedNow / 1.2f).coerceIn(0.6f, 1.8f)
             else -> 1f
         }
-        botAnimT += dt * rate
+        f.animT += dt * rate
         val clip = soldier.clips[clipName] ?: return
         val loop = clipName != "death"
-        soldier.skin(clip, botAnimT, loop, skinOut)
+        soldier.skin(clip, f.animT, loop, skinOut)
         skinBuf.position(0)
         skinBuf.put(skinOut)
         skinBuf.position(0)
@@ -518,16 +537,28 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, soldier.nv * 10 * 4, skinBuf)
         bindVbo(skinVbo)
         setModel(model, vp)
-        GLES20.glUniform4f(uTint, 1.15f, 1.15f, 1.15f, 1f)
+        // Takım arkadaşı biraz mavimsi, rakip biraz kırmızımsı görünür
+        val ally = f.team == game.player.team
+        if (ally) GLES20.glUniform4f(uTint, 0.95f, 1.1f, 1.35f, 1f) else GLES20.glUniform4f(uTint, 1.25f, 1.08f, 1.0f, 1f)
         GLES20.glUniform1f(uMatU, 0f)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, soldier.indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         bindVbo(cubeVbo)
+        // Takım arkadaşının başında küçük yeşil işaret (yanlışlıkla nişan alma)
+        if (ally && f.alive) {
+            push()
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, f.x, f.y + f.height + 0.45f, f.z)
+            Matrix.rotateM(model, 0, 45f, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, 45f, 1f, 0f, 0f)
+            part(0f, 0f, 0f, 0.14f, 0.14f, 0.14f, rgb(80, 255, 120), 10f)
+            pop()
+        }
 
         // Elindeki silah
         if (f.alive || f.deadT < 0.4f) {
-            soldier.gun(clip, botAnimT, loop, gunMat)
+            soldier.gun(clip, f.animT, loop, gunMat)
             System.arraycopy(model, 0, tmp2, 0, 16)
             Matrix.multiplyMM(model, 0, tmp2, 0, gunMat, 0)
             val w = f.weapon

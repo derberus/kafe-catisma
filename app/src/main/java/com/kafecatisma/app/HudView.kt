@@ -88,6 +88,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private var joyKx = 0f
     private var joyKy = 0f
     private var joyOn = false
+    private val JOY_CX = 220f
+    private val JOY_CY = 650f
+    private val JOY_R = 110f
 
     // Düğmeler (vw'ye göre her çizimde yerleşir)
     private var fireX = 0f
@@ -109,6 +112,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bMenu = RectF(18f, 12f, 98f, 88f)
     private val nadeRow = RectF()
     private val menuBtns = Array(3) { RectF() }
+    private val teamBtns = Array(4) { RectF() }
     private val endBtns = Array(2) { RectF() }
     private val buyRows = Array(Weapons.all.size) { RectF() }
     private val bReady = RectF()
@@ -127,7 +131,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         slotPrimary.set(vw / 2f - 320f, 752f, vw / 2f - 6f, 830f)
         slotPistol.set(vw / 2f + 6f, 752f, vw / 2f + 320f, 830f)
         bBuy.set(vw / 2f - 150f, 655f, vw / 2f + 150f, 730f)
-        for (i in 0..2) menuBtns[i].set(vw / 2f - 220f, 420f + i * 120f, vw / 2f + 220f, 515f + i * 120f)
+        for (i in 0..2) menuBtns[i].set(vw / 2f - 220f, 445f + i * 108f, vw / 2f + 220f, 535f + i * 108f)
+        for (i in 0..3) teamBtns[i].set(vw / 2f - 340f + i * 172f, 305f, vw / 2f - 180f + i * 172f, 375f)
         endBtns[0].set(vw / 2f - 330f, 600f, vw / 2f - 20f, 700f)
         endBtns[1].set(vw / 2f + 20f, 600f, vw / 2f + 330f, 700f)
         val pw = 900f
@@ -193,6 +198,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         when (game.phase) {
             Game.MENU -> {
                 for (k in 0..2) if (menuBtns[k].contains(x, y)) input.commands.add(Input.START_EASY + k)
+                for (k in 0..3) if (teamBtns[k].contains(x, y)) input.commands.add(Input.TEAM + k)
                 if (bSettings.contains(x, y)) settingsOpen = true
                 return
             }
@@ -236,11 +242,17 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         if (x < vw * 0.42f && y > 250f && !joyOn) {
             roles[id] = ROLE_JOY
+            // Joystick sabit yerinde durur; dokunulan yöne göre hemen yürünür
             joyOn = true
-            joyX = x
-            joyY = y
+            joyX = JOY_CX
+            joyY = JOY_CY
             joyKx = x
             joyKy = y
+            val dx = x - joyX
+            val dy = y - joyY
+            val d = max(JOY_R, hypot(dx, dy))
+            input.moveX = if (hypot(dx, dy) > 18f) dx / d else 0f
+            input.moveY = if (hypot(dx, dy) > 18f) dy / d else 0f
         } else {
             roles[id] = ROLE_LOOK
         }
@@ -254,21 +266,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
         lastY[id] = y
         when (role) {
             ROLE_JOY -> {
-                var dx = x - joyX
-                var dy = y - joyY
-                val d = hypot(dx, dy)
-                val maxR = 110f
-                if (d > maxR) {
-                    // Parmak uzaklaşınca taban peşinden gelir
-                    joyX += dx * (1f - maxR / d)
-                    joyY += dy * (1f - maxR / d)
-                    dx = x - joyX
-                    dy = y - joyY
-                }
+                // Taban yerinden oynamaz; parmak dışarı taşsa da yön korunur
+                val dx = x - joyX
+                val dy = y - joyY
+                val d = max(JOY_R, hypot(dx, dy))
                 joyKx = x
                 joyKy = y
-                input.moveX = dx / maxR
-                input.moveY = dy / maxR
+                input.moveX = dx / d
+                input.moveY = dy / d
             }
             ROLE_LOOK -> input.look(x - lx, y - ly)
             ROLE_FIRE -> {
@@ -371,8 +376,16 @@ class HudView(context: Context, private val game: Game) : View(context) {
         big.textSize = 92f
         c.drawText("KAFE ÇATIŞMA", vw / 2f, 210f, big)
         big.textSize = 64f
-        c.drawText("İnternet kafede birebir çatışma  •  5 roundu ilk alan kazanır", vw / 2f, 280f, small)
-        c.drawText("Zorluk seç:", vw / 2f, 385f, text)
+        c.drawText("Mahallede takım çatışması  •  Takım boyunu ve zorluğu seç  •  5 roundu ilk alan kazanır", vw / 2f, 275f, small)
+        for (i in 0..3) {
+            val on = game.teamSize == i + 1
+            button(c, teamBtns[i], "${i + 1}v${i + 1}", if (on) Color.argb(235, 40, 110, 200) else Color.argb(170, 50, 55, 70), 36f)
+            if (on) {
+                stroke.color = Color.WHITE
+                c.drawRoundRect(teamBtns[i], 14f, 14f, stroke)
+            }
+        }
+        c.drawText("Zorluk seç:", vw / 2f, 425f, text)
         val names = arrayOf("KOLAY", "ORTA", "ZOR")
         val cols = intArrayOf(Color.argb(220, 40, 120, 60), Color.argb(220, 170, 120, 30), Color.argb(220, 160, 40, 40))
         for (i in 0..2) button(c, menuBtns[i], names[i], cols[i], 40f)
@@ -386,9 +399,18 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fill.color = Color.argb(150, 0, 0, 0)
         c.drawRoundRect(vw / 2f - w / 2f, 12f, vw / 2f + w / 2f, 110f, 16f, 16f, fill)
         text.color = Color.rgb(120, 200, 255)
-        c.drawText("SEN ${game.pScore}", vw / 2f - 120f, 58f, text)
+        val solo = game.teamSize == 1
+        c.drawText((if (solo) "SEN " else "TAKIM ") + game.pScore, vw / 2f - 120f, 58f, text)
         text.color = Color.rgb(255, 120, 110)
         c.drawText("${game.bScore} RAKİP", vw / 2f + 120f, 58f, text)
+        if (!solo && game.phase != Game.MENU) {
+            small.textAlign = Paint.Align.CENTER
+            small.color = Color.rgb(150, 210, 255)
+            c.drawText("${game.aliveCount(0)} ayakta", vw / 2f - 120f, 98f, small)
+            small.color = Color.rgb(255, 150, 140)
+            c.drawText("${game.aliveCount(1)} ayakta", vw / 2f + 120f, 98f, small)
+            small.color = Color.WHITE
+        }
         text.color = Color.WHITE
         val t = max(0f, game.phaseT).toInt()
         val time = when (game.phase) {
@@ -457,11 +479,18 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
         drawSlotsAndHealth(c)
 
-        // Joystick: dokununca parmağın altına gelir
-        val jx = if (joyOn) joyX else 220f
-        val jy = if (joyOn) joyY else 650f
-        val kx = if (joyOn) joyKx.coerceIn(joyX - 110f, joyX + 110f) else jx
-        val ky = if (joyOn) joyKy.coerceIn(joyY - 110f, joyY + 110f) else jy
+        // Joystick: sabit yerinde
+        val jx = JOY_CX
+        val jy = JOY_CY
+        var kx = jx
+        var ky = jy
+        if (joyOn) {
+            val dx = joyKx - jx
+            val dy = joyKy - jy
+            val d = max(JOY_R, hypot(dx, dy))
+            kx = jx + dx / d * JOY_R
+            ky = jy + dy / d * JOY_R
+        }
         fill.color = Color.argb(if (joyOn) 70 else 40, 255, 255, 255)
         c.drawCircle(jx, jy, 110f, fill)
         stroke.color = Color.argb(120, 255, 255, 255)
@@ -944,9 +973,16 @@ class HudView(context: Context, private val game: Game) : View(context) {
         path.close()
         c.drawPath(path, fill)
         c.restore()
-        if (game.botSeenT > 0f && game.bot.alive) {
-            fill.color = Color.argb((255 * min(1f, game.botSeenT)).toInt(), 255, 60, 50)
-            c.drawCircle(ox + game.bot.x * k, oy + game.bot.z * k, 6f, fill)
+        for (f in game.fighters) {
+            if (f === p || !f.alive) continue
+            if (f.team == p.team) {
+                // Takım arkadaşları hep görünür
+                fill.color = Color.rgb(80, 230, 120)
+                c.drawCircle(ox + f.x * k, oy + f.z * k, 5f, fill)
+            } else if (f.seenT > 0f) {
+                fill.color = Color.argb((255 * min(1f, f.seenT)).toInt(), 255, 60, 50)
+                c.drawCircle(ox + f.x * k, oy + f.z * k, 6f, fill)
+            }
         }
         // bak yönünü gösteren küçük koni çizgisi
         stroke.strokeWidth = 1.5f

@@ -28,7 +28,15 @@ object Mat {
     const val T_PLANK = 26f
     const val T_RUST = 27f
     const val T_IRON = 28f
+    // Gerçek bina cepheleri (ambientCG, CC0)
+    const val F_BRICK = 29f
+    const val F_GLASS = 30f
+    const val F_BROWN = 31f
+    const val F_GREY = 32f
 }
+
+/** Haritaya yerleşik 3B model (araba vb.): model sırası Renderer.propModels ile aynı. yaw derece. */
+class Prop(val model: Int, val x: Float, val z: Float, val yaw: Float)
 
 /**
  * Eksene hizalı kutu (metre). solid: içinden geçilmez ve mermiyi durdurur.
@@ -58,6 +66,7 @@ class World {
     val boxes = ArrayList<Box>()
     val solids = ArrayList<Box>()
     val lights = ArrayList<FloatArray>()
+    val props = ArrayList<Prop>()
     val W = 64f
     val D = 48f
     val H = 3f
@@ -76,6 +85,13 @@ class World {
     val playerSpawn = floatArrayOf(10f, 26f)
     val playerSpawnYaw = 1.57f
     val botSpawns = arrayOf(floatArrayOf(50f, 27f), floatArrayOf(55f, 10.5f), floatArrayOf(34f, 37.5f))
+    /** Oyuncunun takımı: batı caddesi (ilki oyuncunun yeri). */
+    val allySpawns = arrayOf(floatArrayOf(10f, 26f), floatArrayOf(10f, 24.2f), floatArrayOf(13.8f, 26.2f), floatArrayOf(10f, 27.8f))
+    /** Rakip takım: her round depo ya da arka sokak. */
+    val enemySpawns = arrayOf(
+        arrayOf(floatArrayOf(50f, 27f), floatArrayOf(50f, 25.2f), floatArrayOf(50f, 28.8f), floatArrayOf(52.6f, 27f)),
+        arrayOf(floatArrayOf(34f, 37.5f), floatArrayOf(36.5f, 37.8f), floatArrayOf(32f, 40.5f), floatArrayOf(38.5f, 40f))
+    )
 
     private val rnd = Random(42)
 
@@ -359,7 +375,7 @@ class World {
 
     /** Kenardaki bina bloğu; face: caddeye bakan cephe (0 kuzey sırası → +z, 1 batı → +x, 2 güney → -z). */
     private fun building(x0: Float, z0: Float, x1: Float, z1: Float, h: Float, mat: Float, col: Int, face: Int, sign: Int) {
-        box(x0, 0f, z0, x1, h, z1, col, mat)
+        box(x0, 0f, z0, x1, h, z1, c(170, 170, 170), mat)
         box(x0 - 0.1f, h, z0 - 0.1f, x1 + 0.1f, h + 0.35f, z1 + 0.1f, c(120, 118, 115), Mat.T_PCONC, false)
         val glass = c(38, 52, 66)
         val frame = c(70, 70, 74)
@@ -368,17 +384,6 @@ class World {
         val a1 = if (face == 1) z1 else x1
         val f = when (face) { 0 -> z1; 1 -> x1; else -> z0 }
         val dir = if (face == 2) -1f else 1f
-        var a = a0 + 1.6f
-        var k = 0
-        while (a < a1 - 1.2f) {
-            var y = 3.6f
-            while (y + 1.4f < h - 0.6f) {
-                win(face, f, dir, a, y, 0.6f, 1.4f, glass, frame)
-                y += 3f
-            }
-            k++
-            a += 3f
-        }
         // Zemin kat vitrini ve tabelası
         val mid = (a0 + a1) / 2f
         val half = min(3.5f, (a1 - a0) / 2f - 1f)
@@ -400,31 +405,25 @@ class World {
         }
     }
 
-    /** Park etmiş araba; alongZ: araba z yönünde uzanıyor. */
-    private fun car(cx: Float, cz: Float, alongZ: Boolean, col: Int) {
-        val hl = 2.1f
-        val hw = 0.9f
+    /** Gerçek araba modeli (CC0, mint.gg): kind 0 sedan, 1 SUV, 2 şehir arabası, 3 kamyonet.
+     *  alongZ: araç z yönünde; flip: ön tarafı ters. Görünmez çarpışma kutuları eklenir. */
+    private fun car(kind: Int, cx: Float, cz: Float, alongZ: Boolean, flip: Boolean) {
+        val wl = CAR_SIZE[kind]
+        val hw = wl[0] / 2f - 0.05f
+        val hl = wl[1] / 2f - 0.15f
+        val h = wl[2]
+        val yaw = (if (alongZ) 0f else 90f) + (if (flip) 180f else 0f)
+        props.add(Prop(kind, cx, cz, yaw))
         val lx = if (alongZ) hw else hl
         val lz = if (alongZ) hl else hw
-        box(cx - lx, 0.3f, cz - lz, cx + lx, 1.0f, cz + lz, col, Mat.METAL)
-        val cl = if (alongZ) hw - 0.08f else 1.1f
-        val cw = if (alongZ) 1.1f else hw - 0.08f
-        box(cx - cl, 1.0f, cz - cw, cx + cl, 1.45f, cz + cw, c(30, 40, 50), Mat.GLASS)
-        box(cx - cl + 0.05f, 1.45f, cz - cw + 0.05f, cx + cl - 0.05f, 1.5f, cz + cw - 0.05f, col, Mat.METAL, false)
-        for (sx in floatArrayOf(-1f, 1f)) for (sz in floatArrayOf(-1f, 1f)) {
-            val wx = cx + sx * (lx - if (alongZ) 0.1f else 0.65f)
-            val wz = cz + sz * (lz - if (alongZ) 0.65f else 0.1f)
-            box(wx - 0.18f, 0f, wz - 0.32f, wx + 0.18f, 0.62f, wz + 0.32f, c(22, 22, 24), Mat.PLAIN, false)
-        }
-        // farlar
-        if (alongZ) {
-            box(cx - 0.7f, 0.65f, cz - lz - 0.02f, cx - 0.4f, 0.8f, cz - lz, c(255, 250, 220), Mat.LAMP, false)
-            box(cx + 0.4f, 0.65f, cz - lz - 0.02f, cx + 0.7f, 0.8f, cz - lz, c(255, 250, 220), Mat.LAMP, false)
-        } else {
-            box(cx + lx, 0.65f, cz - 0.7f, cx + lx + 0.02f, 0.8f, cz - 0.4f, c(255, 250, 220), Mat.LAMP, false)
-            box(cx + lx, 0.65f, cz + 0.4f, cx + lx + 0.02f, 0.8f, cz + 0.7f, c(255, 250, 220), Mat.LAMP, false)
-        }
+        // gövde (altından mermi geçer) ve kabin
+        solids.add(Box(cx - lx, 0.25f, cz - lz, cx + lx, h * 0.6f, cz + lz, 0, Mat.PLAIN, true))
+        val cl = if (alongZ) hw - 0.1f else hl * 0.55f
+        val cw = if (alongZ) hl * 0.55f else hw - 0.1f
+        solids.add(Box(cx - cl, h * 0.6f, cz - cw, cx + cl, h - 0.05f, cz + cw, 0, Mat.PLAIN, true))
     }
+
+    private val CAR_SIZE = arrayOf(floatArrayOf(2.02f, 4.8f, 1.53f), floatArrayOf(2.15f, 4.6f, 2.04f), floatArrayOf(1.91f, 3.7f, 1.68f), floatArrayOf(2.4f, 5.2f, 3.28f))
 
     /** Ahşap sandık (kenar s) ve isteğe bağlı üstüne bir tane daha. */
     private fun crate(x: Float, z: Float, s: Float, stack: Int = 1) {
@@ -480,29 +479,29 @@ class World {
         for (k in 0..5) box(17.2f + k * 0.7f, -0.02f, 7.3f, 17.6f + k * 0.7f, 0.0f, 12.2f, c(230, 230, 225), Mat.PLAIN, false)
 
         // ---- Kenardaki binalar (harita sınırı) ----
-        building(0f, 0f, 14f, 5f, 9f, Mat.T_PLASTER, c(215, 200, 170), 0, 0)
-        building(14f, 0f, 27f, 5f, 12f, Mat.T_BRICK, c(180, 160, 150), 0, 1)
-        building(27f, 0f, 38f, 5f, 8f, Mat.T_PCONC, c(190, 190, 200), 0, 2)
-        building(38f, 0f, 50f, 5f, 10f, Mat.T_BRICK, c(140, 125, 120), 0, 3)
-        building(50f, 0f, 64f, 5f, 7f, Mat.T_PLASTER, c(200, 210, 215), 0, 4)
-        building(0f, 5f, 5f, 18f, 10f, Mat.T_BRICK, c(170, 150, 140), 1, 1)
-        building(0f, 18f, 5f, 30f, 8f, Mat.T_PLASTER, c(220, 190, 160), 1, 2)
-        building(0f, 30f, 5f, 48f, 11f, Mat.T_PCONC, c(185, 180, 175), 1, 3)
-        building(5f, 44f, 22f, 48f, 9f, Mat.T_PLASTER, c(205, 205, 190), 2, 0)
-        building(22f, 44f, 40f, 48f, 7f, Mat.T_BRICK, c(165, 145, 140), 2, 4)
-        building(40f, 44f, 47f, 48f, 6f, Mat.T_PCONC, c(170, 170, 175), 2, 1)
+        building(0f, 0f, 14f, 5f, 9f, Mat.F_BROWN, c(215, 200, 170), 0, 0)
+        building(14f, 0f, 27f, 5f, 12f, Mat.F_BRICK, c(180, 160, 150), 0, 1)
+        building(27f, 0f, 38f, 5f, 8f, Mat.F_GLASS, c(190, 190, 200), 0, 2)
+        building(38f, 0f, 50f, 5f, 10f, Mat.F_GREY, c(140, 125, 120), 0, 3)
+        building(50f, 0f, 64f, 5f, 7f, Mat.F_BROWN, c(200, 210, 215), 0, 4)
+        building(0f, 5f, 5f, 18f, 10f, Mat.F_BRICK, c(170, 150, 140), 1, 1)
+        building(0f, 18f, 5f, 30f, 8f, Mat.F_GREY, c(220, 190, 160), 1, 2)
+        building(0f, 30f, 5f, 48f, 11f, Mat.F_GLASS, c(185, 180, 175), 1, 3)
+        building(5f, 44f, 22f, 48f, 9f, Mat.F_BROWN, c(205, 205, 190), 2, 0)
+        building(22f, 44f, 40f, 48f, 7f, Mat.F_BRICK, c(165, 145, 140), 2, 4)
+        building(40f, 44f, 47f, 48f, 6f, Mat.F_GREY, c(170, 170, 175), 2, 1)
         // Doğu ve güneydoğu: konteyner sahası beton duvarı
         box(62f, 0f, 5f, W, 4f, 44f, c(180, 180, 178), Mat.T_PCONC)
         box(47f, 0f, 44f, W, 4f, D, c(180, 180, 178), Mat.T_PCONC)
 
         // ---- Caddeler: arabalar, bariyerler, direkler, durak ----
-        car(16f, 21f, true, c(170, 30, 35))
-        car(16f, 31.5f, true, c(220, 220, 225))
-        car(8.3f, 16f, true, c(30, 60, 140))
-        car(8.3f, 29f, true, c(40, 40, 44))
-        car(26f, 8.3f, false, c(200, 170, 40))
-        car(38f, 8.3f, false, c(60, 110, 70))
-        car(32f, 11.4f, false, c(120, 120, 130))
+        car(0, 16f, 21f, true, false)
+        car(2, 16f, 31.5f, true, true)
+        car(1, 8.3f, 16f, true, true)
+        car(0, 8.3f, 29f, true, false)
+        car(2, 26f, 8.3f, false, true)
+        car(1, 38f, 8.3f, false, false)
+        car(0, 32f, 11.4f, false, true)
         barrier(11.7f, 20f, 12.3f, 23f)
         barrier(11.7f, 30f, 12.3f, 33f)
         barrier(18f, 9.5f, 21f, 10.1f)
@@ -532,10 +531,7 @@ class World {
         dumpster(42.2f, 33.6f, false)
         crate(36f, 33.2f, 1f, 2)
         crate(37.1f, 33.3f, 0.8f)
-        box(24f, 0.25f, 37f, 29.5f, 2.3f, 39.2f, c(235, 235, 235), Mat.METAL)          // kamyonet kasası
-        box(29.5f, 0.25f, 37.1f, 31.2f, 1.8f, 39.1f, c(235, 235, 235), Mat.METAL)
-        box(29.6f, 1.0f, 37.2f, 31.25f, 1.7f, 39f, c(30, 40, 50), Mat.GLASS, false)
-        for (wx in floatArrayOf(25f, 30.3f)) for (wz in floatArrayOf(36.9f, 39.3f)) box(wx - 0.32f, 0f, wz - 0.15f, wx + 0.32f, 0.62f, wz + 0.15f, c(22, 22, 24), Mat.PLAIN, false)
+        car(3, 27.6f, 38.1f, false, false)   // kamyonet
         crate(20f, 41.5f, 1.1f, 2)
         crate(21.3f, 42.2f, 0.9f)
         barrier(33f, 41f, 36f, 41.6f)
