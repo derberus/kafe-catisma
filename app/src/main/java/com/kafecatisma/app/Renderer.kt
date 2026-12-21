@@ -265,6 +265,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val now = System.nanoTime()
         val dt = if (lastNanos == 0L) 0f else ((now - lastNanos) / 1e9f)
         lastNanos = now
+        if (dt > 0f) lastDt = dt
         synchronized(game) { game.update(dt) }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -357,13 +358,27 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Geçerli model matrisinde dokulu silahı çizer; sonra küp tamponuna döner. */
-    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f) {
-        setModel(model, viewProj)
+    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, magOff: FloatArray? = null, boltZ: Float = 0f, hideMag: Boolean = false) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
         for (p in m.parts) {
+            val role = p.mat / 10
+            if (role == 1 && hideMag) continue
+            if (role == 1 && magOff != null) {
+                System.arraycopy(model, 0, tmp, 0, 16)
+                Matrix.translateM(tmp, 0, magOff[0], magOff[1], magOff[2])
+                // çıkarılan şarjör biraz döner
+                Matrix.rotateM(tmp, 0, -magOff[1] * 60f, 1f, 0f, 0f)
+                setModel(tmp, viewProj)
+            } else if (role == 2 && boltZ != 0f) {
+                System.arraycopy(model, 0, tmp, 0, 16)
+                Matrix.translateM(tmp, 0, 0f, 0f, boltZ)
+                setModel(tmp, viewProj)
+            } else {
+                setModel(model, viewProj)
+            }
             bindTexVbo(p.vbo)
-            if (p.mat == 1) {
+            if (p.mat % 10 == 1) {
                 GLES20.glUniform1f(uMatU, 9f)
                 GLES20.glUniform4f(uTint, 0.8f * bright, 0.6f * bright, 0.25f * bright, 1f)
             } else {
@@ -588,34 +603,111 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     // ---------------- Eldeki silah ----------------
 
+    // ---- Doldurma animasyonu: sol el şarjörü çıkarır, yenisini takar, kurma kolunu çekip bırakır ----
+    private var adsK = 0f
+    private var lastDt = 0.016f
+    private val handRestP = FloatArray(3)
+    private val handRestR = FloatArray(3)
+    private var handRestDone = false
+    private val handPos = FloatArray(3)
+    private val magOff = FloatArray(3)
+    private val armOff = FloatArray(3)
+    private var boltZ = 0f
+    private var magHidden = false
+
+    /** Nişanda avucun kameraya göre yeri (x, y, z): gez-arpacık ekran ortasına gelir. */
+    private fun adsPos(id: Int, out: FloatArray) {
+        when (id) {
+            0 -> { out[0] = 0f; out[1] = -0.091f; out[2] = -0.37f }
+            1 -> { out[0] = 0f; out[1] = -0.127f; out[2] = -0.11f }
+            2 -> { out[0] = 0f; out[1] = -0.178f; out[2] = -0.10f }
+            3 -> { out[0] = 0f; out[1] = -0.05f; out[2] = -0.26f }
+            else -> { out[0] = 0f; out[1] = -0.12f; out[2] = -0.2f }
+        }
+    }
+    private val adsTmp = FloatArray(3)
+
+    /** Şarjörü tutma ve kurma kolu noktaları (avuç uzayında) ve kolun geri gitme mesafesi. */
+    private fun magPt(id: Int) = when (id) {
+        0 -> floatArrayOf(0f, -0.11f, 0.02f)
+        1 -> floatArrayOf(0f, -0.13f, -0.18f)
+        2 -> floatArrayOf(0f, -0.12f, -0.2f)
+        else -> floatArrayOf(0f, -0.07f, -0.15f)
+    }
+    private fun boltPt(id: Int) = when (id) {
+        0 -> floatArrayOf(0f, 0.075f, 0.05f)
+        1 -> floatArrayOf(0f, 0.10f, -0.29f)
+        2 -> floatArrayOf(0.035f, 0.12f, -0.17f)
+        else -> floatArrayOf(0.03f, 0.09f, -0.05f)
+    }
+    private fun boltTravel(id: Int) = when (id) { 0 -> 0.045f; 1 -> 0.07f; 2 -> 0.08f; else -> 0.09f }
+
+    private fun mix3(a: FloatArray, b: FloatArray, t: Float, out: FloatArray) {
+        val k = smooth(t.coerceIn(0f, 1f))
+        for (i in 0..2) out[i] = a[i] + (b[i] - a[i]) * k
+    }
+
+    private fun reloadPose(id: Int, f: Float, rest: FloatArray) {
+        magOff[0] = 0f; magOff[1] = 0f; magOff[2] = 0f
+        boltZ = 0f
+        magHidden = false
+        System.arraycopy(rest, 0, handPos, 0, 3)
+        if (f < 0f || id == 3) return
+        val mp = magPt(id)
+        val bp = boltPt(id)
+        val tr = boltTravel(id)
+        val down = floatArrayOf(mp[0] + 0.03f, mp[1] - 0.42f, mp[2] + 0.1f)
+        val near = floatArrayOf(mp[0], mp[1] - 0.05f, mp[2])
+        val back = floatArrayOf(bp[0], bp[1], bp[2] + tr)
+        var held = false
+        when {
+            f < 0.12f -> mix3(rest, mp, f / 0.12f, handPos)
+            f < 0.30f -> { mix3(mp, down, (f - 0.12f) / 0.18f, handPos); held = true }
+            f < 0.40f -> { System.arraycopy(down, 0, handPos, 0, 3); held = true; magHidden = true }
+            f < 0.52f -> { mix3(down, near, (f - 0.40f) / 0.12f, handPos); held = true }
+            f < 0.60f -> { mix3(near, mp, (f - 0.52f) / 0.08f, handPos); held = true }
+            f < 0.68f -> mix3(mp, bp, (f - 0.60f) / 0.08f, handPos)
+            f < 0.80f -> { mix3(bp, back, (f - 0.68f) / 0.12f, handPos); boltZ = handPos[2] - bp[2] }
+            f < 0.84f -> {
+                System.arraycopy(back, 0, handPos, 0, 3)
+                boltZ = tr * (1f - ((f - 0.81f) / 0.015f).coerceIn(0f, 1f))
+            }
+            f < 0.95f -> mix3(back, rest, (f - 0.84f) / 0.11f, handPos)
+        }
+        if (held) for (i in 0..2) magOff[i] = handPos[i] - mp[i]
+    }
+
     private fun drawViewModel(w: Weapon) {
         val p = game.player
-        val reload = if (p.reloadT > 0f) {
-            val f = 1f - p.reloadT / w.reload
-            sin(f * Math.PI.toFloat()).coerceAtLeast(0f)
-        } else 0f
+        val relF = if (p.reloadT > 0f) 1f - p.reloadT / w.reload else -1f
+        // Doldururken silah içe doğru yatar
+        val tilt = if (relF >= 0f) smooth((relF / 0.12f).coerceIn(0f, 1f)) * smooth(((1f - relF) / 0.1f).coerceIn(0f, 1f)) else 0f
         val swapDip = (p.cooldown - w.interval).coerceAtLeast(0f) * 2f
         val mv = min(1f, p.speedNow / 3.5f)
-        val bobX = sin(game.bob) * 0.012f * mv
-        val bobY = abs(cos(game.bob)) * 0.012f * mv
         val ads = game.aiming
+        adsK += ((if (ads) 1f else 0f) - adsK) * min(1f, lastDt * 14f)
+        val bobK = 1f - adsK * 0.8f
+        val bobX = sin(game.bob) * 0.012f * mv * bobK
+        val bobY = abs(cos(game.bob)) * 0.012f * mv * bobK
         val kick = game.gunKick
 
         Matrix.setIdentityM(model, 0)
         System.arraycopy(camWorld, 0, model, 0, 16)
         val vpVm = FloatArray(16)
         Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
-        // Avuç noktasının kameraya göre yeri; nişanda gez-arpa ekranın ortasına gelir
-        val gmv = gunModels[w.id]
-        val sight = if (gmv != null) gmv.maxY - gripY(w.id) - 0.02f else 0.06f
+        // Avuç noktasının kameraya göre yeri: belde ve nişanda (arpacık ekran ortasında)
         val pistol = w.id == 0
-        val gx = if (ads) 0f else if (pistol) 0.07f else 0.11f
-        val gy = if (ads) -sight else if (pistol) -0.16f else -0.20f
-        val gz = if (ads) -0.26f else if (pistol) -0.36f else -0.38f
-        Matrix.translateM(model, 0, gx + bobX, gy - bobY - reload * 0.12f - swapDip * 0.3f, gz + kick * 0.05f)
-        Matrix.rotateM(model, 0, kick * 6f + reload * -25f, 1f, 0f, 0f)
-        Matrix.rotateM(model, 0, reload * 30f, 0f, 0f, 1f)
-        if (!ads) Matrix.rotateM(model, 0, 2f, 0f, 1f, 0f)
+        adsPos(w.id, adsTmp)
+        val hx = if (pistol) 0.07f else 0.11f
+        val hy = if (pistol) -0.16f else -0.20f
+        val hz = if (pistol) -0.36f else -0.38f
+        val gx = hx + (adsTmp[0] - hx) * adsK
+        val gy = hy + (adsTmp[1] - hy) * adsK
+        val gz = hz + (adsTmp[2] - hz) * adsK
+        Matrix.translateM(model, 0, gx + bobX - tilt * 0.045f, gy - bobY - swapDip * 0.3f + tilt * 0.05f, gz + kick * (0.05f - adsK * 0.03f) + tilt * 0.03f)
+        Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + tilt * 8f, 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, -tilt * 10f + (1f - adsK) * 2f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, tilt * 22f, 0f, 0f, 1f)
 
         val vv = vpVm
         // Kollar: askerin birinci şahıs duruşu; silahın avuç noktası buraya gelir
@@ -624,7 +716,21 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             soldier.gun(clip, 0f, false, gunMat)
             Matrix.invertM(gunInv, 0, gunMat, 0)
             Matrix.multiplyMM(armModel, 0, model, 0, gunInv, 0)
-            soldier.skin(clip, 0f, false, skinOut)
+            if (!handRestDone) {
+                soldier.handCenter(soldier.clips["fp_p"]!!, gunInvFor("fp_p"), handRestP)
+                soldier.handCenter(soldier.clips["fp_r"]!!, gunInvFor("fp_r"), handRestR)
+                handRestDone = true
+            }
+            reloadPose(w.id, relF, if (w.id == 0) handRestP else handRestR)
+            val rest = if (w.id == 0) handRestP else handRestR
+            // Sol elin kayması: avuç uzayından askerin model uzayına
+            val dx = handPos[0] - rest[0]
+            val dy = handPos[1] - rest[1]
+            val dz = handPos[2] - rest[2]
+            armOff[0] = gunMat[0] * dx + gunMat[4] * dy + gunMat[8] * dz
+            armOff[1] = gunMat[1] * dx + gunMat[5] * dy + gunMat[9] * dz
+            armOff[2] = gunMat[2] * dx + gunMat[6] * dy + gunMat[10] * dz
+            soldier.skin(clip, 0f, false, skinOut, if (relF >= 0f) armOff else null)
             skinBuf.position(0)
             skinBuf.put(skinOut)
             skinBuf.position(0)
@@ -643,7 +749,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val gm = gunModels[w.id]
         if (gm != null) {
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-            drawGun(gm, vv, 1.1f)
+            drawGun(gm, vv, 1.1f, if (relF >= 0f) magOff else null, boltZ, magHidden)
+            // Tabancanın şarjörü kabzanın içinde: sadece doldururken dışarıda görünür
+            if (pistol && relF in 0.12f..0.6f && !magHidden) {
+                part(magOff[0], -0.05f + magOff[1], 0.075f + magOff[2], 0.024f, 0.11f, 0.034f, rgb(40, 40, 44), 9f, vv)
+                part(magOff[0], 0.008f + magOff[1], 0.072f + magOff[2], 0.012f, 0.008f, 0.02f, rgb(200, 160, 70), 9f, vv)
+            }
             if (p.flash > 0f) {
                 val mz = -gm.length / 2f - 0.04f
                 val my = gm.maxY * 0.45f
@@ -652,12 +763,20 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             }
         } else {
             Matrix.translateM(model, 0, 0f, 0f, -0.1f)
-            shotgunParts(vv, kick)
+            shotgunParts(vv, kick + (if (relF > 0.7f && relF < 0.9f) sin((relF - 0.7f) / 0.2f * Math.PI.toFloat()) * 2f else 0f))
             if (p.flash > 0f) {
                 part(0f, 0.015f, -0.47f, 0.09f, 0.09f, 0.1f, rgb(255, 220, 140), 10f, vv)
                 part(0f, 0.015f, -0.51f, 0.05f, 0.05f, 0.12f, rgb(255, 250, 220), 10f, vv)
             }
         }
+    }
+
+    private val gunInvTmp = FloatArray(16)
+    private val gunMatTmp = FloatArray(16)
+    private fun gunInvFor(name: String): FloatArray {
+        soldier.gun(soldier.clips[name]!!, 0f, false, gunMatTmp)
+        Matrix.invertM(gunInvTmp, 0, gunMatTmp, 0)
+        return gunInvTmp
     }
 
     // ---------------- GL kurulum ----------------

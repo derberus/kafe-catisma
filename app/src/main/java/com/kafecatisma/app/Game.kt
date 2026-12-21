@@ -533,9 +533,18 @@ class Game(private val sounds: Sounds) {
             f.reloadT -= dt
             val frac = 1f - f.reloadT / w.reload
             val vol = if (f === player) 1f else hearVol()
-            if (f.reloadStage == 0 && frac > 0.6f) {
+            // Sesler çizimdeki el hareketiyle aynı anda: şarjör takılır, kurma kolu çekilir, bırakılır
+            if (f.reloadStage == 0 && frac > 0.58f) {
                 f.reloadStage = 1
                 if (vol > 0.05f) sounds.magIn(1f)
+            }
+            if (f.reloadStage == 1 && frac > 0.7f && w.pellets == 1) {
+                f.reloadStage = 2
+                if (vol > 0.05f) sounds.rackBack(1.1f)
+            }
+            if (f.reloadStage == 2 && frac > 0.81f) {
+                f.reloadStage = 3
+                if (vol > 0.05f) sounds.slideForward(1.1f)
             }
             if (f.reloadT <= 0f) {
                 f.reloadT = 0f
@@ -543,7 +552,7 @@ class Game(private val sounds: Sounds) {
                 val take = min(need, f.reserve[f.slot])
                 f.mag[f.slot] += take
                 f.reserve[f.slot] -= take
-                if (vol > 0.05f) sounds.slideForward(1f)
+                if (w.pellets > 1 && vol > 0.05f) sounds.slideForward(1f)
             }
         }
     }

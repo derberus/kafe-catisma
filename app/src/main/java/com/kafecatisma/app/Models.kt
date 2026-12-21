@@ -84,8 +84,16 @@ class SkinModel(
     }
 
     /** Eğilmiş köşeleri 10'luk biçimde yazar: konum, normal, renk, malzeme. */
-    fun skin(c: Clip, t: Float, loop: Boolean, out: FloatArray) {
+    fun skin(c: Clip, t: Float, loop: Boolean, out: FloatArray, leftArmOff: FloatArray? = null) {
         val m = pose(c, t, loop)
+        if (leftArmOff != null) {
+            // sol önkol ve el bütün olarak kayar, üst kol yarı yarıya
+            for ((j, k) in arrayOf(7 to 0.5f, 8 to 1f, 9 to 1f)) {
+                m[j * 12 + 3] += leftArmOff[0] * k
+                m[j * 12 + 7] += leftArmOff[1] * k
+                m[j * 12 + 11] += leftArmOff[2] * k
+            }
+        }
         var o = 0
         for (v in 0 until nv) {
             val b = v * 17
@@ -110,6 +118,23 @@ class SkinModel(
             out[o + 9] = 0f
             o += 10
         }
+    }
+
+    /** Sol elin ortası (avuç uzayında): klibin ilk karesinde el köşelerinin ortalaması. */
+    fun handCenter(c: Clip, gunInv: FloatArray, out: FloatArray) {
+        val tmp = FloatArray(nv * 10)
+        skin(c, 0f, false, tmp)
+        var sx = 0f; var sy = 0f; var sz = 0f; var n = 0
+        for (v in 0 until nv) {
+            if (base[v * 17 + 9].toInt() == 9 && base[v * 17 + 13] > 0.8f) {
+                sx += tmp[v * 10]; sy += tmp[v * 10 + 1]; sz += tmp[v * 10 + 2]; n++
+            }
+        }
+        if (n == 0) { out[0] = 0f; out[1] = 0f; out[2] = -0.3f; return }
+        sx /= n; sy /= n; sz /= n
+        out[0] = gunInv[0] * sx + gunInv[4] * sy + gunInv[8] * sz + gunInv[12]
+        out[1] = gunInv[1] * sx + gunInv[5] * sy + gunInv[9] * sz + gunInv[13]
+        out[2] = gunInv[2] * sx + gunInv[6] * sy + gunInv[10] * sz + gunInv[14]
     }
 
     /** Silahın eldeki duruşu (4x4, sütun öncelikli, OpenGL Matrix biçiminde). */

@@ -2,7 +2,8 @@
 # Kullanım: blender -b --factory-startup --python export_weapon.py -- <fbx> <renk.png> <ao.png|-> <çıktı_adı> <üçgen_hedefi> <doku_boyu> <çıktı_klasörü>
 #
 # Çıktı (<ad>.mdl, little endian):
-#   "MDL1", int parça_sayısı; her parça: int malzeme (0 doku, 1 pirinç mermi), int köşe_sayısı,
+#   "MDL1", int parça_sayısı; her parça: int malzeme (birler: 0 doku, 1 pirinç mermi; onlar: 0 gövde,
+#   1 şarjör, 2 kurma kolu / sürgü), int köşe_sayısı,
 #   köşe başına 8 float: x y z nx ny nz u v  (oyun ekseni: x sağ, y yukarı, -z namlu yönü; metre)
 # ve <ad>.jpg doku (renk x ortam kapatma).
 import bpy, bmesh, sys, struct, os
@@ -73,11 +74,32 @@ def to_game(v):
     x = (v[side_ax] - center[side_ax]) * muzzle_sign
     return (x, y, z)
 
+# Hareketli parçalar: silahın kemik grupları (şarjör, sürgü/kurma kolu)
+MAG = {'MAGAZINE', 'MAGASINE', 'BULLET', 'BULLET_01', 'BULLET_02'}
+BOLT = {'SLIDE', 'BOLT', 'BOLT_02'}
+gname = {g.index: g.name.upper() for g in obj.vertex_groups}
+def vrole(vi):
+    best, bw = None, 0.5
+    for g in me.vertices[vi].groups:
+        if g.weight > bw:
+            best, bw = gname.get(g.group), g.weight
+    if best in MAG:
+        return 1
+    if best in BOLT:
+        return 2
+    return 0
+slide_y = float(a[8]) if len(a) > 8 else None
 uv = me.uv_layers.active.data if me.uv_layers.active else None
 parts = {}
 for lt in me.loop_triangles:
     mat_name = me.materials[lt.material_index].name if me.materials and lt.material_index < len(me.materials) else ''
     m = 1 if 'BULLET' in mat_name.upper() else 0
+    roles = [vrole(v) for v in lt.vertices]
+    role = max(set(roles), key=roles.count)
+    if slide_y is not None:
+        cy = sum(to_game(me.vertices[v].co)[1] for v in lt.vertices) / 3
+        role = 2 if cy > slide_y else 0
+    m += 10 * role
     flat = not lt.use_smooth
     for li in lt.loops:
         l = me.loops[li]
@@ -111,5 +133,6 @@ img.pixels[:] = px
 img.filepath_raw = os.path.join(outdir, name + ".jpg")
 img.file_format = 'JPEG'
 img.save(quality=88)
+print("ROLES", {k: len(v) // 3 for k, v in parts.items()})
 print("DONE", name, "tris", sum(len(v) for v in parts.values()) // 3, "len_m", round(dims[long_ax], 3),
       "height_m", round(dims[up_ax], 3), "muzzle", muzzle_sign, "axes", long_ax, up_ax, side_ax)
