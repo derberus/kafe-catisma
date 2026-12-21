@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(2)
         glView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
-        glView.setRenderer(Renderer(game))
+        glView.setRenderer(Renderer(game, this))
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         val hud = HudView(this, game)
 

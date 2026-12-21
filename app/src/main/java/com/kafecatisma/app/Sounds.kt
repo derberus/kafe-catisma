@@ -47,6 +47,21 @@ class Sounds(context: Context) {
     private val dingId: Int
     private val hurtId: Int
     // Gerçek kayıtlar (CC0): res/raw klasöründe
+    // Gerçek silah kayıtları (CC0): yakın ve uzak sesler ayrı
+    private val realClose: Array<IntArray> = arrayOf(
+        intArrayOf(pool.load(context, R.raw.s_pistol_1, 1), pool.load(context, R.raw.s_pistol_2, 1), pool.load(context, R.raw.s_pistol_3, 1)),
+        intArrayOf(pool.load(context, R.raw.s_smg_1, 1), pool.load(context, R.raw.s_smg_2, 1), pool.load(context, R.raw.s_smg_3, 1)),
+        intArrayOf(pool.load(context, R.raw.s_rifle_1, 1), pool.load(context, R.raw.s_rifle_2, 1), pool.load(context, R.raw.s_rifle_3, 1)),
+        intArrayOf(),
+        intArrayOf(pool.load(context, R.raw.s_sniper_1, 1), pool.load(context, R.raw.s_sniper_2, 1))
+    )
+    private val realFar: IntArray = intArrayOf(
+        pool.load(context, R.raw.s_pistol_far, 1),
+        pool.load(context, R.raw.s_rifle_far, 1),
+        pool.load(context, R.raw.s_rifle_far, 1),
+        0,
+        pool.load(context, R.raw.s_sniper_far, 1)
+    )
     private val magOutId: Int = pool.load(context, R.raw.mag_out, 1)
     private val magInId: Int = pool.load(context, R.raw.mag_in, 1)
     private val rackBackId: Int = pool.load(context, R.raw.rack_back, 1)
@@ -126,6 +141,15 @@ class Sounds(context: Context) {
 
     /** Silah sesi, mesafeye göre kısılır: 0 tabanca, 1 makineli, 2 piyade tüfeği, 3 pompalı, 4 keskin nişancı. */
     fun weapon(kind: Int, volume: Float) {
+        val v0 = volume.coerceIn(0f, 1f)
+        val close = realClose.getOrNull(kind)
+        if (close != null && close.isNotEmpty()) {
+            // uzaktaki silah: boğuk uzak kayıt
+            val id = if (v0 < 0.45f && realFar[kind] != 0) realFar[kind] else close[Random.nextInt(close.size)]
+            val vv = if (v0 < 0.45f) (v0 * 1.8f).coerceAtMost(1f) else v0
+            pool.play(id, vv, vv, 3, 0, 0.97f + Random.nextFloat() * 0.06f)
+            return
+        }
         val id = when (kind) {
             0 -> shotId
             1 -> smgId

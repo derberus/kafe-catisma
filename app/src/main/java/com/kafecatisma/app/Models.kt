@@ -1,0 +1,198 @@
+package com.kafecatisma.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+
+/**
+ * Dokulu, durağan model (silahlar). Dosya biçimi araclar/export_weapon.py içinde anlatılıyor.
+ * Köşe başına 8 float: konum, normal, doku koordinatı.
+ */
+class TexModel(val parts: List<Part>, val bitmap: Bitmap) {
+    class Part(val mat: Int, val data: FloatBuffer, val count: Int) {
+        var vbo = 0
+    }
+    var tex = 0
+    /** En uzun eksendeki boy (namlu ucu z = -length/2). */
+    var length = 0f
+    var minY = 0f
+    var maxY = 0f
+}
+
+/**
+ * İskeletli asker modeli. Kemik matrisleri her animasyon karesi için hazır (export_soldier.py);
+ * oyunda iki kare arası karıştırılıp köşeler işlemcide eğilir.
+ */
+class SkinModel(
+    val nv: Int,
+    val nb: Int,
+    val base: FloatArray,
+    val indices: ShortArray,
+    val clips: Map<String, Clip>
+) {
+    class Clip(val frames: Int, val fps: Float, val mats: FloatArray, val gun: FloatArray) {
+        val duration get() = frames / fps
+    }
+
+    private val blend = FloatArray(nb * 12)
+
+    /** Sadece önkol ve el üçgenleri (birinci şahıs görünümü için). */
+    val armIndices: ShortArray = run {
+        val arm = intArrayOf(8, 9, 12, 13)
+        val armW = FloatArray(nv)
+        for (v in 0 until nv) {
+            var a = 0f
+            for (k in 0 until 4) {
+                val j = base[v * 17 + 9 + k].toInt()
+                if (j in arm) a += base[v * 17 + 13 + k]
+            }
+            armW[v] = a
+        }
+        val out = ArrayList<Short>()
+        var i = 0
+        while (i < indices.size) {
+            val a = indices[i].toInt() and 0xFFFF
+            val b = indices[i + 1].toInt() and 0xFFFF
+            val c = indices[i + 2].toInt() and 0xFFFF
+            if (armW[a] > 0.5f && armW[b] > 0.5f && armW[c] > 0.5f) {
+                out.add(indices[i]); out.add(indices[i + 1]); out.add(indices[i + 2])
+            }
+            i += 3
+        }
+        out.toShortArray()
+    }
+
+    /** Belirli zamandaki kemik matrislerini (iki kare arası) hazırlar. */
+    private fun pose(c: Clip, t: Float, loop: Boolean): FloatArray {
+        var f = t * c.fps
+        if (loop) {
+            f %= c.frames.toFloat()
+            if (f < 0f) f += c.frames
+        } else {
+            f = f.coerceIn(0f, (c.frames - 1).toFloat())
+        }
+        val f0 = f.toInt().coerceIn(0, c.frames - 1)
+        val f1 = if (loop) (f0 + 1) % c.frames else (f0 + 1).coerceAtMost(c.frames - 1)
+        val k = f - f0
+        val o0 = f0 * nb * 12
+        val o1 = f1 * nb * 12
+        for (i in 0 until nb * 12) blend[i] = c.mats[o0 + i] * (1f - k) + c.mats[o1 + i] * k
+        return blend
+    }
+
+    /** Eğilmiş köşeleri 10'luk biçimde yazar: konum, normal, renk, malzeme. */
+    fun skin(c: Clip, t: Float, loop: Boolean, out: FloatArray) {
+        val m = pose(c, t, loop)
+        var o = 0
+        for (v in 0 until nv) {
+            val b = v * 17
+            val px = base[b]; val py = base[b + 1]; val pz = base[b + 2]
+            val nx = base[b + 3]; val ny = base[b + 4]; val nz = base[b + 5]
+            var rx = 0f; var ry = 0f; var rz = 0f
+            var qx = 0f; var qy = 0f; var qz = 0f
+            for (k in 0 until 4) {
+                val w = base[b + 13 + k]
+                if (w <= 0f) continue
+                val j = base[b + 9 + k].toInt() * 12
+                rx += w * (m[j] * px + m[j + 1] * py + m[j + 2] * pz + m[j + 3])
+                ry += w * (m[j + 4] * px + m[j + 5] * py + m[j + 6] * pz + m[j + 7])
+                rz += w * (m[j + 8] * px + m[j + 9] * py + m[j + 10] * pz + m[j + 11])
+                qx += w * (m[j] * nx + m[j + 1] * ny + m[j + 2] * nz)
+                qy += w * (m[j + 4] * nx + m[j + 5] * ny + m[j + 6] * nz)
+                qz += w * (m[j + 8] * nx + m[j + 9] * ny + m[j + 10] * nz)
+            }
+            out[o] = rx; out[o + 1] = ry; out[o + 2] = rz
+            out[o + 3] = qx; out[o + 4] = qy; out[o + 5] = qz
+            out[o + 6] = base[b + 6]; out[o + 7] = base[b + 7]; out[o + 8] = base[b + 8]
+            out[o + 9] = 0f
+            o += 10
+        }
+    }
+
+    /** Silahın eldeki duruşu (4x4, sütun öncelikli, OpenGL Matrix biçiminde). */
+    fun gun(c: Clip, t: Float, loop: Boolean, out: FloatArray) {
+        var f = t * c.fps
+        f = if (loop) ((f % c.frames) + c.frames) % c.frames else f.coerceIn(0f, (c.frames - 1).toFloat())
+        val f0 = f.toInt().coerceIn(0, c.frames - 1)
+        val f1 = if (loop) (f0 + 1) % c.frames else (f0 + 1).coerceAtMost(c.frames - 1)
+        val k = f - f0
+        for (r in 0 until 3) for (col in 0 until 4) {
+            val a = c.gun[f0 * 12 + r * 4 + col]
+            val b = c.gun[f1 * 12 + r * 4 + col]
+            out[col * 4 + r] = a * (1f - k) + b * k
+        }
+        out[3] = 0f; out[7] = 0f; out[11] = 0f; out[15] = 1f
+    }
+}
+
+object ModelLoader {
+
+    private fun read(ctx: Context, path: String): ByteBuffer {
+        val bytes = ctx.assets.open(path).use { it.readBytes() }
+        return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    }
+
+    fun loadMdl(ctx: Context, name: String): TexModel {
+        val bb = read(ctx, "models/$name.mdl")
+        val magic = ByteArray(4)
+        bb.get(magic)
+        val n = bb.int
+        val parts = ArrayList<TexModel.Part>()
+        var minZ = Float.MAX_VALUE
+        var maxZ = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        repeat(n) {
+            val mat = bb.int
+            val count = bb.int
+            val fb = ByteBuffer.allocateDirect(count * 8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            for (i in 0 until count) {
+                for (k in 0 until 8) {
+                    val v = bb.float
+                    fb.put(v)
+                    if (k == 2) { minZ = minOf(minZ, v); maxZ = maxOf(maxZ, v) }
+                    if (k == 1) { minY = minOf(minY, v); maxY = maxOf(maxY, v) }
+                }
+            }
+            fb.position(0)
+            parts.add(TexModel.Part(mat, fb, count))
+        }
+        val bmp = ctx.assets.open("models/$name.jpg").use { BitmapFactory.decodeStream(it) }
+        return TexModel(parts, bmp).also {
+            it.length = maxZ - minZ
+            it.minY = minY
+            it.maxY = maxY
+        }
+    }
+
+    fun loadSkn(ctx: Context, name: String): SkinModel {
+        val bb = read(ctx, "models/$name.skn")
+        val magic = ByteArray(4)
+        bb.get(magic)
+        val nv = bb.int
+        val nb = bb.int
+        val ni = bb.int
+        val nc = bb.int
+        val base = FloatArray(nv * 17)
+        for (i in base.indices) base[i] = bb.float
+        val idx = ShortArray(ni)
+        for (i in 0 until ni) idx[i] = bb.short
+        val clips = HashMap<String, SkinModel.Clip>()
+        repeat(nc) {
+            val len = bb.int
+            val nameBytes = ByteArray(len)
+            bb.get(nameBytes)
+            val frames = bb.int
+            val fps = bb.float
+            val mats = FloatArray(frames * nb * 12)
+            for (i in mats.indices) mats[i] = bb.float
+            val gun = FloatArray(frames * 12)
+            for (i in gun.indices) gun[i] = bb.float
+            clips[String(nameBytes)] = SkinModel.Clip(frames, fps, mats, gun)
+        }
+        return SkinModel(nv, nb, base, idx, clips)
+    }
+}
