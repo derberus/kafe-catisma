@@ -42,6 +42,18 @@ jobs:
       - name: APK derle
         run: gradle assembleDebug --no-daemon
 
+      - name: Harita dökümü (önizleme için)
+        continue-on-error: true
+        run: |
+          kotlinc app/src/main/java/com/kafecatisma/app/World.kt araclar/WorldDump.kt -include-runtime -d wd.jar
+          java -cp wd.jar com.kafecatisma.app.WorldDumpKt > world_dump.txt
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: harita
+          path: world_dump.txt
+
       - name: APK dosyasını adlandır
         run: cp app/build/outputs/apk/debug/app-debug.apk KafeCatisma.apk
 

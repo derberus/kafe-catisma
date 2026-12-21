@@ -10,6 +10,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import javax.microedition.khronos.egl.EGL10
 import kotlin.math.min
 
 class MainActivity : Activity() {
@@ -31,7 +32,19 @@ class MainActivity : Activity() {
 
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(2)
-        glView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        // Büyük haritada uzak yüzeyler titremesin diye 24 bit derinlik; yoksa 16 bit
+        glView.setEGLConfigChooser { egl, display ->
+            fun pick(depth: Int): javax.microedition.khronos.egl.EGLConfig? {
+                val attrs = intArrayOf(
+                    EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
+                    EGL10.EGL_DEPTH_SIZE, depth, EGL10.EGL_RENDERABLE_TYPE, 4, EGL10.EGL_NONE
+                )
+                val out = arrayOfNulls<javax.microedition.khronos.egl.EGLConfig>(1)
+                val n = IntArray(1)
+                return if (egl.eglChooseConfig(display, attrs, out, 1, n) && n[0] > 0) out[0] else null
+            }
+            pick(24) ?: pick(16) ?: throw RuntimeException("Uygun ekran ayarı bulunamadı")
+        }
         glView.setRenderer(Renderer(game, this))
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         val hud = HudView(this, game)

@@ -1,6 +1,8 @@
 package com.kafecatisma.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
@@ -34,6 +36,20 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         ModelLoader.loadMdl(ctx, "m700")
     )
     private val soldier: SkinModel = ModelLoader.loadSkn(ctx, "soldier")
+
+    // Harita dokuları (Poly Haven, CC0): sıra Mat.T_* ile aynı; ölçek = bir tekrarın metre boyu
+    private val TEX_FILES = arrayOf(
+        "brick_wall_001", "plastered_wall_02", "painted_concrete_02", "concrete_floor_worn_001",
+        "asphalt_02", "cobblestone_floor_001", "worn_planks", "rusty_metal_02", "corrugated_iron_02"
+    )
+    private val TEX_SCALE = floatArrayOf(2.2f, 3f, 3f, 4f, 5f, 2.5f, 2f, 2f, 2.5f)
+    private val texBmp: Array<Bitmap> = Array(TEX_FILES.size) { i ->
+        ctx.assets.open("tex/${TEX_FILES[i]}.jpg").use { BitmapFactory.decodeStream(it) }
+    }
+    private val worldTex = IntArray(TEX_FILES.size)
+    private val texStart = IntArray(TEX_FILES.size)
+    private val texCount = IntArray(TEX_FILES.size)
+    private var worldPlain = 0
     private val skinOut = FloatArray(soldier.nv * 10)
     private var skinBuf: FloatBuffer = ByteBuffer.allocateDirect(soldier.nv * 10 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var skinVbo = 0
@@ -85,6 +101,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uniform vec3 uCam;
         uniform vec3 uL[8];
         uniform sampler2D uTex;
+        uniform float uTS;
+        uniform vec4 uIn;
         varying vec3 vW;
         varying vec3 vN;
         varying vec3 vC;
@@ -110,6 +128,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (m == 12.0) {
                 base = texture2D(uTex, vUV).rgb * uTint.rgb * 1.25;
                 spec = 0.35;
+            } else if (m == 13.0) {
+                // Harita dokusu: yüzeyin yönüne göre dünya koordinatından doku koordinatı
+                vec3 an = abs(n);
+                vec2 uv = an.y > 0.5 ? vW.xz : (an.x > 0.5 ? vec2(vW.z, -vW.y) : vec2(vW.x, -vW.y));
+                base = texture2D(uTex, uv / uTS).rgb * vC * 1.55;
+                spec = 0.08;
             } else if (m == 1.0) {
                 vec2 uv = vW.xz / 0.6;
                 vec2 f = fract(uv);
@@ -147,9 +171,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 vec3 h = normalize(l + V);
                 sp += pow(max(dot(n, h), 0.0), 40.0) * att;
             }
-            vec3 col = base * lit + vec3(1.0, 0.97, 0.9) * sp * spec;
-            float fog = smoothstep(14.0, 40.0, length(uCam - vW));
-            col = mix(col, vec3(0.08, 0.08, 0.1), fog);
+            // Dışarıda güneş ve gökyüzü ışığı; kafenin içinde lambalar
+            float inside = step(uIn.x, vW.x) * step(vW.x, uIn.z) * step(uIn.y, vW.z) * step(vW.z, uIn.w) * step(vW.y, 3.2);
+            vec3 sunD = vec3(0.42, 0.82, 0.38);
+            float sun = 0.46 + 0.16 * (n.y * 0.5 + 0.5) + max(dot(n, sunD), 0.0) * 0.75;
+            vec3 outLit = vec3(1.02, 0.99, 0.93) * sun + vec3(0.1) * min(lit - 0.3, 1.0);
+            vec3 L3 = mix(outLit, vec3(lit), inside);
+            vec3 col = base * L3 + vec3(1.0, 0.97, 0.9) * sp * spec * (0.3 + 0.7 * inside);
+            float fog = smoothstep(28.0, 110.0, length(uCam - vW));
+            col = mix(col, vec3(0.66, 0.73, 0.82), fog * (1.0 - inside));
             gl_FragColor = vec4(col, 1.0);
         }
     """
@@ -167,6 +197,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var uTint = 0
     private var uCam = 0
     private var uL = 0
+    private var uTSU = 0
+    private var uInU = 0
     private var worldVbo = 0
     private var worldCount = 0
     private var cubeVbo = 0
@@ -187,7 +219,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var lastNanos = 0L
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.05f, 0.05f, 0.07f, 1f)
+        GLES20.glClearColor(0.62f, 0.72f, 0.86f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         prog = link(VS, FS)
@@ -203,11 +235,30 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uTint = GLES20.glGetUniformLocation(prog, "uTint")
         uCam = GLES20.glGetUniformLocation(prog, "uCam")
         uL = GLES20.glGetUniformLocation(prog, "uL")
+        uTSU = GLES20.glGetUniformLocation(prog, "uTS")
+        uInU = GLES20.glGetUniformLocation(prog, "uIn")
 
         val world = game.world
         val data = MeshBuilder()
-        for (b in world.boxes) data.box(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, b.color, b.mat)
+        // Önce düz renkli kutular, sonra her doku için ayrı bir parça (tek tamponda)
+        for (b in world.boxes) if (b.mat < 19.5f) data.box(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, b.color, b.mat)
+        worldPlain = data.count
+        for (t in TEX_FILES.indices) {
+            texStart[t] = data.count
+            for (b in world.boxes) if (b.mat > 19.5f && (b.mat - 20f + 0.5f).toInt() == t) data.box(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, b.color, 13f)
+            texCount[t] = data.count - texStart[t]
+        }
         worldCount = data.count
+        GLES20.glGenTextures(TEX_FILES.size, worldTex, 0)
+        for (t in TEX_FILES.indices) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, worldTex[t])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, texBmp[t], 0)
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+        }
         worldVbo = upload(data.buffer())
         val cube = MeshBuilder()
         cube.box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f, 0xFFFFFF, -1f)
@@ -271,11 +322,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(prog)
         GLES20.glUniform3fv(uL, 8, lightArr, 0)
+        val wd = game.world
+        GLES20.glUniform4f(uInU, wd.cafeX, wd.cafeZ, wd.cafeX + 24f, wd.cafeZ + 16f)
 
         val p = game.player
         val w = p.weapon
         val fov = if (game.aiming) w.zoomFov else 72f
-        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.05f, 80f)
+        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.08f, 150f)
         Matrix.perspectiveM(projVm, 0, 52f, aspect, 0.01f, 10f)
 
         // Kamera: ölünce yere çöker
@@ -299,7 +352,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         setModel(identity, vp)
         GLES20.glUniform4f(uTint, 1f, 1f, 1f, 1f)
         GLES20.glUniform1f(uMatU, 0f)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, worldCount)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, worldPlain)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        for (t in TEX_FILES.indices) {
+            if (texCount[t] == 0) continue
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, worldTex[t])
+            GLES20.glUniform1f(uTSU, TEX_SCALE[t])
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, texStart[t], texCount[t])
+        }
 
         bindVbo(cubeVbo)
         if (game.phase != Game.MENU) {

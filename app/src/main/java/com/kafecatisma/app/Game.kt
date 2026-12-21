@@ -1005,7 +1005,7 @@ class Game(private val sounds: Sounds) {
             val ang = atan2(player.x - b.x, -(player.z - b.z))
             val fov = angDiff(ang, b.yaw)
             val inFov = abs(fov) < 1.25f || botState == B_FIGHT || dToP < 2.5f
-            if (inFov && dToP < 40f) seen = botVisiblePoint()
+            if (inFov && dToP < 60f) seen = botVisiblePoint()
         }
         botSeesPlayer = seen >= 0f
         if (botSeesPlayer) {

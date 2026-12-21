@@ -920,7 +920,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
     /** Sol üstte haritanın kuşbakışı: duvarlar, sen (mavi ok) ve duyduğun / gördüğün rakip (kırmızı). */
     private fun drawMiniMap(c: Canvas) {
-        val k = 10f
+        val k = min(10f, 290f / game.world.W)
         val ox = 20f
         val oy = 95f
         val world = game.world
