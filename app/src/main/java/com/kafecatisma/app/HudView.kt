@@ -62,6 +62,24 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val ROLE_JOY = 1
     private val ROLE_LOOK = 2
     private val ROLE_FIRE = 3
+    private val ROLE_SLIDER = 10
+    private val downX = HashMap<Int, Float>()
+    private val downY = HashMap<Int, Float>()
+    /** Ateş düğmesine basan parmak biraz kaymadan bakışı çevirmez (basarken nişan kaymasın). */
+    private val fireLooking = HashSet<Int>()
+    private val prefs = context.getSharedPreferences("ayarlar", Context.MODE_PRIVATE)
+    private var settingsOpen = false
+    private val sliders = Array(2) { RectF() }
+    private val bResume = RectF()
+    private val bQuit = RectF()
+    private val bSettings = RectF()
+    private val SENS_MIN = 0.2f
+    private val SENS_MAX = 2.5f
+
+    init {
+        game.lookSens = prefs.getFloat("bakma", 1f)
+        game.aimSens = prefs.getFloat("nisan", 1f)
+    }
     private val roles = HashMap<Int, Int>()
     private val lastX = HashMap<Int, Float>()
     private val lastY = HashMap<Int, Float>()
@@ -108,6 +126,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val pw = 900f
         for (i in buyRows.indices) buyRows[i].set(vw / 2f - pw / 2f + 30f, 190f + i * 92f, vw / 2f + pw / 2f - 30f, 270f + i * 92f)
         bReady.set(vw / 2f + 40f, 680f, vw / 2f + 400f, 760f)
+        for (i in 0..1) sliders[i].set(vw / 2f - 380f, 300f + i * 170f, vw / 2f + 380f, 360f + i * 170f)
+        bResume.set(vw / 2f + 30f, 680f, vw / 2f + 380f, 770f)
+        bQuit.set(vw / 2f - 380f, 680f, vw / 2f - 30f, 770f)
+        bSettings.set(vw / 2f - 220f, 780f, vw / 2f + 220f, 860f)
         bClose.set(vw / 2f - 400f, 680f, vw / 2f - 40f, 760f)
     }
 
@@ -142,9 +164,28 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun down(id: Int, x: Float, y: Float) {
         lastX[id] = x
         lastY[id] = y
+        downX[id] = x
+        downY[id] = y
+        if (settingsOpen) {
+            for (k in 0..1) {
+                val r = sliders[k]
+                if (x in r.left - 30f..r.right + 30f && y in r.top - 40f..r.bottom + 40f) {
+                    roles[id] = ROLE_SLIDER + k
+                    setSlider(k, x)
+                    return
+                }
+            }
+            if (bResume.contains(x, y)) closeSettings()
+            if (game.phase != Game.MENU && bQuit.contains(x, y)) {
+                closeSettings()
+                input.commands.add(Input.TO_MENU)
+            }
+            return
+        }
         when (game.phase) {
             Game.MENU -> {
                 for (k in 0..2) if (menuBtns[k].contains(x, y)) input.commands.add(Input.START_EASY + k)
+                if (bSettings.contains(x, y)) settingsOpen = true
                 return
             }
             Game.MATCH_END -> {
@@ -159,7 +200,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (bClose.contains(x, y)) { game.buyOpen = false; return }
         }
         when {
-            bMenu.contains(x, y) -> { input.commands.add(Input.TO_MENU); return }
+            bMenu.contains(x, y) -> {
+                settingsOpen = true
+                game.paused = true
+                input.fire = false
+                input.moveX = 0f
+                input.moveY = 0f
+                return
+            }
             game.phase == Game.BUY && bBuy.contains(x, y) -> { game.buyOpen = !game.buyOpen; return }
             inCircle(x, y, fireX, fireY, fireR) || inCircle(x, y, fire2X, fire2Y, fire2R) -> {
                 roles[id] = ROLE_FIRE
@@ -208,7 +256,16 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 input.moveX = dx / maxR
                 input.moveY = dy / maxR
             }
-            ROLE_LOOK, ROLE_FIRE -> input.look(x - lx, y - ly)
+            ROLE_LOOK -> input.look(x - lx, y - ly)
+            ROLE_FIRE -> {
+                if (id !in fireLooking) {
+                    val ox = downX[id] ?: x
+                    val oy = downY[id] ?: y
+                    if (hypot(x - ox, y - oy) > 14f) fireLooking.add(id)
+                }
+                if (id in fireLooking) input.look(x - lx, y - ly)
+            }
+            ROLE_SLIDER, ROLE_SLIDER + 1 -> setSlider(role - ROLE_SLIDER, x)
         }
     }
 
@@ -223,6 +280,49 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         lastX.remove(id)
         lastY.remove(id)
+        downX.remove(id)
+        downY.remove(id)
+        fireLooking.remove(id)
+    }
+
+    private fun setSlider(k: Int, x: Float) {
+        val r = sliders[k]
+        val f = ((x - r.left) / r.width()).coerceIn(0f, 1f)
+        val v = ((SENS_MIN + f * (SENS_MAX - SENS_MIN)) * 20f).toInt() / 20f
+        if (k == 0) game.lookSens = v else game.aimSens = v
+        prefs.edit().putFloat(if (k == 0) "bakma" else "nisan", v).apply()
+    }
+
+    private fun closeSettings() {
+        settingsOpen = false
+        game.paused = false
+    }
+
+    private fun drawSettings(c: Canvas) {
+        fill.color = Color.argb(235, 18, 20, 26)
+        c.drawRoundRect(vw / 2f - 450f, 130f, vw / 2f + 450f, 800f, 24f, 24f, fill)
+        c.drawText("AYARLAR", vw / 2f, 200f, big)
+        val labels = arrayOf("Bakma hassasiyeti", "Nişan / dürbün hassasiyeti")
+        val vals = floatArrayOf(game.lookSens, game.aimSens)
+        for (k in 0..1) {
+            val r = sliders[k]
+            text.textAlign = Paint.Align.LEFT
+            c.drawText(labels[k], r.left, r.top - 22f, text)
+            text.textAlign = Paint.Align.RIGHT
+            c.drawText("%.2f".format(vals[k]), r.right, r.top - 22f, text)
+            text.textAlign = Paint.Align.CENTER
+            fill.color = Color.argb(160, 90, 90, 100)
+            c.drawRoundRect(r.left, r.centerY() - 8f, r.right, r.centerY() + 8f, 8f, 8f, fill)
+            val f = (vals[k] - SENS_MIN) / (SENS_MAX - SENS_MIN)
+            fill.color = Color.rgb(90, 180, 255)
+            c.drawRoundRect(r.left, r.centerY() - 8f, r.left + r.width() * f, r.centerY() + 8f, 8f, 8f, fill)
+            fill.color = Color.WHITE
+            c.drawCircle(r.left + r.width() * f, r.centerY(), 26f, fill)
+        }
+        small.textAlign = Paint.Align.CENTER
+        c.drawText("Düşük değer: daha yavaş ve hassas nişan. 1.00 varsayılan.", vw / 2f, 640f, small)
+        button(c, bResume, if (game.phase == Game.MENU) "TAMAM" else "DEVAM", Color.argb(220, 40, 120, 60), 32f)
+        if (game.phase != Game.MENU) button(c, bQuit, "MAÇTAN ÇIK", Color.argb(220, 150, 40, 40), 30f)
     }
 
     // ================= Çizim =================
@@ -238,6 +338,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             else -> drawPlay(c)
         }
+        if (settingsOpen) drawSettings(c)
         c.restore()
         postInvalidateOnAnimation()
     }
@@ -261,8 +362,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val names = arrayOf("KOLAY", "ORTA", "ZOR")
         val cols = intArrayOf(Color.argb(220, 40, 120, 60), Color.argb(220, 170, 120, 30), Color.argb(220, 160, 40, 40))
         for (i in 0..2) button(c, menuBtns[i], names[i], cols[i], 40f)
+        button(c, bSettings, "AYARLAR", Color.argb(200, 50, 55, 70), 32f)
         small.textAlign = Paint.Align.CENTER
-        c.drawText("Sol taraf: yürü   •   Sağ taraf: bak   •   ATEŞ düğmesini basılı tutup kaydırarak hem ateş edip hem nişan alabilirsin", vw / 2f, 830f, small)
+        c.drawText("Sol taraf: yürü   •   Sağ taraf: bak   •   ATEŞ'e basılı tutup kaydırarak hem ateş et hem nişan al", vw / 2f, 885f, small)
     }
 
     private fun drawTop(c: Canvas) {
@@ -327,7 +429,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
         drawTop(c)
         drawMiniMap(c)
-        button(c, bMenu, "MENÜ", Color.argb(150, 30, 30, 35))
+        button(c, bMenu, "AYAR", Color.argb(150, 30, 30, 35))
 
         // Can ve para
         fill.color = Color.argb(150, 0, 0, 0)

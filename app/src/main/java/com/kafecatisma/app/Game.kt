@@ -143,6 +143,13 @@ class Game(private val sounds: Sounds) {
     var menuSpin = 0f
     var aiming = false
     var buyOpen = false
+    /** Ayarlardan: bakma ve nişan alırken bakma hassasiyeti (1 = varsayılan). */
+    @Volatile var lookSens = 1f
+    @Volatile var aimSens = 1f
+    /** Ayarlar açıkken oyun durur. */
+    @Volatile var paused = false
+    private var pendX = 0f
+    private var pendY = 0f
 
     val impacts = ArrayList<Impact>()
     val tracers = ArrayList<Tracer>()
@@ -300,6 +307,19 @@ class Game(private val sounds: Sounds) {
             command(c)
         }
         input.takeLook(look)
+        if (paused && phase != MENU) {
+            pendX = 0f
+            pendY = 0f
+            return
+        }
+        // Parmak hareketi birkaç kareye yayılarak uygulanır: titreme süzülür, bakış akıcı olur
+        pendX += look[0]
+        pendY += look[1]
+        val k = 1f - kotlin.math.exp(-dt * 30f)
+        look[0] = pendX * k
+        look[1] = pendY * k
+        pendX -= look[0]
+        pendY -= look[1]
         if (messageT > 0f) messageT -= dt
         if (hurtT > 0f) hurtT -= dt
         if (hitMark > 0f) hitMark -= dt
@@ -395,9 +415,9 @@ class Game(private val sounds: Sounds) {
     }
 
     private fun applyLook() {
-        val sens = if (aiming) player.weapon.zoomFov / 70f else 1f
-        player.yaw += look[0] * 0.0042f * sens
-        player.pitch = (player.pitch - look[1] * 0.0042f * sens).coerceIn(-1.45f, 1.45f)
+        val sens = 0.0026f * lookSens * (if (aiming) aimSens * player.weapon.zoomFov / 72f else 1f)
+        player.yaw += look[0] * sens
+        player.pitch = (player.pitch - look[1] * sens).coerceIn(-1.45f, 1.45f)
     }
 
     private fun updateDeath(f: Fighter, dt: Float) {
