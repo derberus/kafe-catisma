@@ -641,7 +641,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         2 -> floatArrayOf(0.07f, 0.11f, -0.17f)
         else -> floatArrayOf(0.05f, 0.09f, -0.05f)
     }
-    private fun boltTravel(id: Int) = when (id) { 0 -> 0.045f; 1 -> 0.07f; 2 -> 0.08f; else -> 0.09f }
+    private fun boltTravel(id: Int) = when (id) { 0 -> 0.045f; 1 -> 0.085f; 2 -> 0.1f; else -> 0.1f }
 
     private fun mix3(a: FloatArray, b: FloatArray, t: Float, out: FloatArray) {
         val k = smooth(t.coerceIn(0f, 1f))
@@ -671,8 +671,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 // Tabanca: el kabzaya döner; geride kilitli sürgü şarjör girince öne fırlar
                 if (f < 0.75f) mix3(mp, rest, (f - 0.60f) / 0.15f, handPos)
             }
-            f < 0.68f -> mix3(mp, bp, (f - 0.60f) / 0.08f, handPos)
-            f < 0.80f -> { mix3(bp, back, (f - 0.68f) / 0.12f, handPos); boltZ = handPos[2] - bp[2] }
+            f < 0.67f -> mix3(mp, bp, (f - 0.60f) / 0.07f, handPos)
+            f < 0.70f -> System.arraycopy(bp, 0, handPos, 0, 3)
+            f < 0.80f -> { mix3(bp, back, (f - 0.70f) / 0.10f, handPos); boltZ = handPos[2] - bp[2] }
             f < 0.84f -> {
                 System.arraycopy(back, 0, handPos, 0, 3)
                 boltZ = tr * (1f - ((f - 0.81f) / 0.015f).coerceIn(0f, 1f))
@@ -717,6 +718,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + tilt * 20f, 1f, 0f, 0f)
         Matrix.rotateM(model, 0, tilt * 10f + (1f - adsK) * 2f, 0f, 1f, 0f)
         Matrix.rotateM(model, 0, tilt * roll, 0f, 0f, 1f)
+        // Kurma kolu çekilirken silah ele doğru çekilir, bırakılınca sarsılır
+        if (relF >= 0f && w.id != 3) {
+            val pull = if (w.id != 0 && relF in 0.70f..0.81f) smooth(((relF - 0.70f) / 0.10f).coerceIn(0f, 1f)) else 0f
+            val snapT = (relF - 0.81f) / 0.07f
+            val snap = if (snapT in 0f..1f) sin(snapT * Math.PI.toFloat()) * (1f - snapT) else 0f
+            Matrix.translateM(model, 0, 0f, 0f, pull * 0.025f - snap * 0.03f)
+            Matrix.rotateM(model, 0, -pull * 4f + snap * 9f, 1f, 0f, 0f)
+            Matrix.rotateM(model, 0, snap * 4f, 0f, 1f, 0f)
+        }
 
         val vv = vpVm
         // Kollar: askerin birinci şahıs duruşu; silahın avuç noktası buraya gelir

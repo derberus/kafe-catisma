@@ -547,7 +547,7 @@ class Game(private val sounds: Sounds) {
                 f.reloadStage = 1
                 if (vol > 0.05f) sounds.magIn(1f)
             }
-            if (f.reloadStage == 1 && frac > 0.7f && w.pellets == 1) {
+            if (f.reloadStage == 1 && frac > 0.7f && w.pellets == 1 && w.id != 0) {
                 f.reloadStage = 2
                 if (vol > 0.05f) sounds.rackBack(1.1f)
             }
@@ -624,7 +624,8 @@ class Game(private val sounds: Sounds) {
         var s = w.spread + w.moveSpread * moveK + f.spreadHeat * (if (w.auto) 0.35f else 0.6f)
         if (!f.onGround) s += 6f
         s *= 1f - 0.3f * f.crouch
-        if (f === player && aiming) s *= if (w.scope) 0.01f else 0.55f
+        // Nişanda mermi arpacığın gösterdiği yere gider (pompalının saçması yine dağılır)
+        if (f === player && aiming) s *= if (w.scope) 0.01f else if (w.pellets > 1) 0.7f else 0.08f
         return s
     }
 

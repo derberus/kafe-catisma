@@ -429,7 +429,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawRect(0f, 0f, vw, 900f, fill)
         }
 
-        if (p.alive && !scoped) drawCrosshair(c)
+        // Nişan alınca artı kaybolur: hedef arpacıkla alınır
+        if (p.alive && !scoped && !game.aiming) drawCrosshair(c)
         if (game.hitMark > 0f) {
             cross.color = if (game.hitHead) Color.rgb(255, 60, 50) else Color.WHITE
             cross.strokeWidth = 4f
