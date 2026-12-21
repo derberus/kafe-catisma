@@ -1,0 +1,99 @@
+package com.kafecatisma.app
+
+import android.app.Activity
+import android.media.AudioManager
+import android.opengl.GLSurfaceView
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.widget.FrameLayout
+import kotlin.math.min
+
+class MainActivity : Activity() {
+
+    private lateinit var sounds: Sounds
+    private lateinit var game: Game
+    private lateinit var glView: GLSurfaceView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        sounds = Sounds(this)
+        game = Game(sounds)
+
+        glView = GLSurfaceView(this)
+        glView.setEGLContextClientVersion(2)
+        glView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        glView.setRenderer(Renderer(game))
+        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        val hud = HudView(this, game)
+
+        val root = FrameLayout(this)
+        root.addView(glView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(hud, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        // Çok yüksek çözünürlüklü ekranlarda daha akıcı olsun diye 3B görüntü biraz düşük çözünürlükte çizilir
+        glView.post {
+            val w = glView.width
+            val h = glView.height
+            if (w > 0 && h > 0) {
+                val k = min(1f, 1440f / w)
+                if (k < 1f) glView.holder.setFixedSize((w * k).toInt(), (h * k).toInt())
+            }
+        }
+        hideSystemBars()
+    }
+
+    @Deprecated("Geri tuşu: maçtan menüye döner")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (game.phase == Game.MENU) super.onBackPressed()
+        else game.input.commands.add(Input.TO_MENU)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        glView.onPause()
+        game.input.fire = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glView.onResume()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        sounds.release()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        }
+    }
+}
