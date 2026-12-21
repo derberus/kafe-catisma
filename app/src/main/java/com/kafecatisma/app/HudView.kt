@@ -96,13 +96,18 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private var fire2X = 0f
     private var fire2Y = 0f
     private val fire2R = 62f
-    private val bAim = RectF()
-    private val bCrouch = RectF()
-    private val bJump = RectF()
-    private val bReload = RectF()
-    private val bSwap = RectF()
+    /** Yuvarlak, simgeli düğme. */
+    private class Btn { var x = 0f; var y = 0f; var r = 50f; fun hit(px: Float, py: Float) = hypot(px - x, py - y) <= r + 12f }
+    private val bAim = Btn()
+    private val bCrouch = Btn()
+    private val bJump = Btn()
+    private val bReload = Btn()
+    private val bNade = Btn()
+    private val slotPrimary = RectF()
+    private val slotPistol = RectF()
     private val bBuy = RectF()
-    private val bMenu = RectF(20f, 20f, 150f, 80f)
+    private val bMenu = RectF(18f, 12f, 98f, 88f)
+    private val nadeRow = RectF()
     private val menuBtns = Array(3) { RectF() }
     private val endBtns = Array(2) { RectF() }
     private val buyRows = Array(Weapons.all.size) { RectF() }
@@ -110,27 +115,30 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bClose = RectF()
 
     private fun layout() {
-        fireX = vw - 190f
-        fireY = 610f
+        fireX = vw - 205f
+        fireY = 615f
         fire2X = 120f
         fire2Y = 330f
-        bAim.set(vw - 150f, 360f, vw - 30f, 450f)
-        bJump.set(vw - 150f, 770f, vw - 30f, 870f)
-        bCrouch.set(vw - 300f, 790f, vw - 175f, 880f)
-        bReload.set(vw - 400f, 560f, vw - 300f, 650f)
-        bSwap.set(vw - 330f, 150f, vw - 30f, 230f)
-        bBuy.set(vw / 2f - 140f, 780f, vw / 2f + 140f, 860f)
+        bAim.apply { x = vw - 105f; y = 400f; r = 58f }
+        bNade.apply { x = vw - 250f; y = 330f; r = 54f }
+        bReload.apply { x = vw - 375f; y = 590f; r = 52f }
+        bJump.apply { x = vw - 92f; y = 815f; r = 58f }
+        bCrouch.apply { x = vw - 238f; y = 830f; r = 54f }
+        slotPrimary.set(vw / 2f - 320f, 752f, vw / 2f - 6f, 830f)
+        slotPistol.set(vw / 2f + 6f, 752f, vw / 2f + 320f, 830f)
+        bBuy.set(vw / 2f - 150f, 655f, vw / 2f + 150f, 730f)
         for (i in 0..2) menuBtns[i].set(vw / 2f - 220f, 420f + i * 120f, vw / 2f + 220f, 515f + i * 120f)
         endBtns[0].set(vw / 2f - 330f, 600f, vw / 2f - 20f, 700f)
         endBtns[1].set(vw / 2f + 20f, 600f, vw / 2f + 330f, 700f)
         val pw = 900f
-        for (i in buyRows.indices) buyRows[i].set(vw / 2f - pw / 2f + 30f, 190f + i * 92f, vw / 2f + pw / 2f - 30f, 270f + i * 92f)
-        bReady.set(vw / 2f + 40f, 680f, vw / 2f + 400f, 760f)
+        for (i in buyRows.indices) buyRows[i].set(vw / 2f - pw / 2f + 30f, 186f + i * 84f, vw / 2f + pw / 2f - 30f, 262f + i * 84f)
+        nadeRow.set(vw / 2f - pw / 2f + 30f, 186f + buyRows.size * 84f, vw / 2f + pw / 2f - 30f, 262f + buyRows.size * 84f)
+        bReady.set(vw / 2f + 40f, 696f, vw / 2f + 400f, 770f)
         for (i in 0..1) sliders[i].set(vw / 2f - 380f, 300f + i * 170f, vw / 2f + 380f, 360f + i * 170f)
         bResume.set(vw / 2f + 30f, 680f, vw / 2f + 380f, 770f)
         bQuit.set(vw / 2f - 380f, 680f, vw / 2f - 30f, 770f)
         bSettings.set(vw / 2f - 220f, 780f, vw / 2f + 220f, 860f)
-        bClose.set(vw / 2f - 400f, 680f, vw / 2f - 40f, 760f)
+        bClose.set(vw / 2f - 400f, 696f, vw / 2f - 40f, 770f)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -196,6 +204,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         if (game.buyOpen && game.phase == Game.BUY) {
             for (k in buyRows.indices) if (buyRows[k].contains(x, y)) { input.commands.add(Input.BUY + k); return }
+            if (nadeRow.contains(x, y)) { input.commands.add(Input.BUY + Input.BUY_GRENADE); return }
             if (bReady.contains(x, y)) { input.commands.add(Input.READY); return }
             if (bClose.contains(x, y)) { game.buyOpen = false; return }
         }
@@ -214,11 +223,16 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 input.fire = true
                 return
             }
-            bAim.contains(x, y) -> { input.aim = !input.aim; return }
-            bCrouch.contains(x, y) -> { input.crouch = !input.crouch; return }
-            bJump.contains(x, y) -> { input.commands.add(Input.JUMP); return }
-            bReload.contains(x, y) -> { input.commands.add(Input.RELOAD); return }
-            bSwap.contains(x, y) -> { input.commands.add(Input.SWAP); return }
+            bAim.hit(x, y) -> { input.aim = !input.aim; return }
+            bCrouch.hit(x, y) -> { input.crouch = !input.crouch; return }
+            bJump.hit(x, y) -> { input.commands.add(Input.JUMP); return }
+            bReload.hit(x, y) -> { input.commands.add(Input.RELOAD); return }
+            bNade.hit(x, y) -> { input.commands.add(Input.GRENADE); return }
+            slotPrimary.contains(x, y) -> {
+                input.commands.add(if (game.player.slot == 1) Input.FIRE_MODE else Input.SLOT_PRIMARY)
+                return
+            }
+            slotPistol.contains(x, y) -> { input.commands.add(Input.SLOT_PISTOL); return }
         }
         if (x < vw * 0.42f && y > 250f && !joyOn) {
             roles[id] = ROLE_JOY
@@ -364,7 +378,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         for (i in 0..2) button(c, menuBtns[i], names[i], cols[i], 40f)
         button(c, bSettings, "AYARLAR", Color.argb(200, 50, 55, 70), 32f)
         small.textAlign = Paint.Align.CENTER
-        c.drawText("Sol taraf: yürü   •   Sağ taraf: bak   •   ATEŞ'e basılı tutup kaydırarak hem ateş et hem nişan al", vw / 2f, 885f, small)
+        c.drawText("Sol: yürü  •  Sağ: bak  •  Mermi düğmesine basılı tutup kaydırarak ateş ederken nişan al  •  Silah kutusuna dokun: değiştir / tekli-otomatik", vw / 2f, 885f, small)
     }
 
     private fun drawTop(c: Canvas) {
@@ -427,61 +441,72 @@ class HudView(context: Context, private val game: Game) : View(context) {
             cross.strokeWidth = 3f
         }
 
+        drawDamageTexts(c)
         drawTop(c)
         drawMiniMap(c)
-        button(c, bMenu, "AYAR", Color.argb(150, 30, 30, 35))
-
-        // Can ve para
-        fill.color = Color.argb(150, 0, 0, 0)
-        c.drawRoundRect(20f, 820f, 330f, 885f, 14f, 14f, fill)
-        fill.color = if (p.hp > 50f) Color.rgb(90, 210, 110) else if (p.hp > 25f) Color.rgb(230, 180, 50) else Color.rgb(230, 60, 50)
-        c.drawRect(36f, 862f, 36f + 280f * p.hp / 100f, 874f, fill)
+        // Ayar (dişli) ve para
+        fill.color = Color.argb(150, 20, 22, 28)
+        c.drawCircle(bMenu.centerX(), bMenu.centerY(), 36f, fill)
+        iconGear(c, bMenu.centerX(), bMenu.centerY(), 26f)
         text.textAlign = Paint.Align.LEFT
-        c.drawText("✚ ${p.hp.toInt()}", 36f, 855f, text)
         text.color = Color.rgb(140, 230, 140)
-        c.drawText("$${p.money}", 190f, 855f, text)
+        c.drawText("$${p.money}", 120f, 62f, text)
         text.color = Color.WHITE
-
-        // Mermi
-        text.textAlign = Paint.Align.RIGHT
-        val ammo = if (p.reloadT > 0f) "DOLDURULUYOR" else "${p.mag[p.slot]} / ${p.reserve[p.slot]}"
-        c.drawText(ammo, vw - 330f, 860f, text)
-        small.textAlign = Paint.Align.RIGHT
-        c.drawText(w.name, vw - 330f, 820f, small)
-        small.textAlign = Paint.Align.CENTER
         text.textAlign = Paint.Align.CENTER
 
-        // Joystick
-        if (joyOn) {
-            fill.color = Color.argb(60, 255, 255, 255)
-            c.drawCircle(joyX, joyY, 110f, fill)
-            fill.color = Color.argb(150, 255, 255, 255)
-            c.drawCircle(joyKx.coerceIn(joyX - 110f, joyX + 110f), joyKy.coerceIn(joyY - 110f, joyY + 110f), 50f, fill)
-        } else {
-            fill.color = Color.argb(35, 255, 255, 255)
-            c.drawCircle(220f, 650f, 110f, fill)
-            c.drawText("YÜRÜ", 220f, 662f, small)
-        }
+        drawSlotsAndHealth(c)
 
-        // Düğmeler
+        // Joystick: dokununca parmağın altına gelir
+        val jx = if (joyOn) joyX else 220f
+        val jy = if (joyOn) joyY else 650f
+        val kx = if (joyOn) joyKx.coerceIn(joyX - 110f, joyX + 110f) else jx
+        val ky = if (joyOn) joyKy.coerceIn(joyY - 110f, joyY + 110f) else jy
+        fill.color = Color.argb(if (joyOn) 70 else 40, 255, 255, 255)
+        c.drawCircle(jx, jy, 110f, fill)
+        stroke.color = Color.argb(120, 255, 255, 255)
+        c.drawCircle(jx, jy, 110f, stroke)
+        fill.color = Color.argb(170, 255, 255, 255)
+        for (k in 0 until 4) {
+            c.save()
+            c.translate(jx, jy)
+            c.rotate(k * 90f)
+            val tri = Path()
+            tri.moveTo(0f, -98f); tri.lineTo(-11f, -82f); tri.lineTo(11f, -82f); tri.close()
+            c.drawPath(tri, fill)
+            c.restore()
+        }
+        fill.color = Color.argb(if (joyOn) 200 else 120, 230, 230, 235)
+        c.drawCircle(kx, ky, 48f, fill)
+        stroke.color = Color.argb(200, 255, 255, 255)
+
+        // Ateş düğmeleri (mermi simgesi)
         val firing = input.fire
-        fill.color = if (firing) Color.argb(220, 230, 60, 40) else Color.argb(170, 190, 40, 30)
+        fill.color = if (firing) Color.argb(200, 70, 70, 76) else Color.argb(120, 20, 20, 24)
         c.drawCircle(fireX, fireY, fireR, fill)
-        c.drawCircle(fireX, fireY, fireR, stroke)
-        c.drawText("ATEŞ", fireX, fireY + 12f, text)
-        fill.color = Color.argb(120, 190, 40, 30)
+        ring(c, fireX, fireY, fireR, if (firing) Color.rgb(255, 200, 80) else Color.argb(220, 255, 255, 255))
+        iconBullet(c, fireX, fireY, 62f)
+        fill.color = Color.argb(100, 20, 20, 24)
         c.drawCircle(fire2X, fire2Y, fire2R, fill)
-        c.drawCircle(fire2X, fire2Y, fire2R, stroke)
-        c.drawText("ATEŞ", fire2X, fire2Y + 10f, small)
-        button(c, bAim, if (w.scope) "DÜRBÜN" else "NİŞAN", if (input.aim) Color.argb(200, 40, 140, 70) else Color.argb(140, 30, 30, 35), 26f)
-        button(c, bCrouch, "EĞİL", if (input.crouch) Color.argb(200, 40, 140, 70) else Color.argb(140, 30, 30, 35), 26f)
-        button(c, bJump, "ZIPLA", Color.argb(140, 30, 30, 35), 26f)
-        button(c, bReload, "DOLDUR", Color.argb(140, 30, 30, 35), 24f)
-        val other = if (p.slot == 1) "Tabanca" else (p.primary?.name ?: "—")
-        button(c, bSwap, "⇄ $other", Color.argb(140, 30, 30, 35), 26f)
+        ring(c, fire2X, fire2Y, fire2R, Color.argb(200, 255, 200, 80))
+        iconBullet(c, fire2X, fire2Y, 40f)
+
+        roundBtn(c, bAim, input.aim)
+        iconScope(c, bAim.x, bAim.y, 34f, w.scope)
+        roundBtn(c, bReload, p.reloadT > 0f)
+        iconReload(c, bReload.x, bReload.y, 30f, if (p.reloadT > 0f) 1f - p.reloadT / w.reload else -1f)
+        roundBtn(c, bNade, false, p.grenades > 0)
+        iconGrenade(c, bNade.x, bNade.y, 32f, p.grenades > 0)
+        badge(c, bNade.x + 38f, bNade.y + 38f, p.grenades.toString())
+        roundBtn(c, bCrouch, input.crouch)
+        iconCrouch(c, bCrouch.x, bCrouch.y, 32f)
+        roundBtn(c, bJump, false)
+        iconJump(c, bJump.x, bJump.y, 34f)
 
         if (game.phase == Game.BUY) {
-            if (game.buyOpen) drawBuy(c) else button(c, bBuy, "SATIN AL", Color.argb(210, 40, 120, 60), 32f)
+            if (game.buyOpen) drawBuy(c) else {
+                button(c, bBuy, "      SATIN AL", Color.argb(210, 40, 120, 60), 32f)
+                iconCart(c, bBuy.left + 62f, bBuy.centerY(), 26f)
+            }
         }
         if (!p.alive) {
             big.color = Color.rgb(255, 90, 80)
@@ -493,6 +518,280 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText(game.message, vw / 2f, 200f, text)
             text.alpha = 255
         }
+    }
+
+    // ================= Simgeler =================
+
+    private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Color.WHITE
+    }
+
+    private fun ring(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+        stroke.color = color
+        stroke.strokeWidth = 4f
+        c.drawCircle(x, y, r, stroke)
+        stroke.strokeWidth = 3f
+        stroke.color = Color.argb(200, 255, 255, 255)
+    }
+
+    private fun roundBtn(c: Canvas, b: Btn, on: Boolean, enabled: Boolean = true) {
+        fill.color = if (on) Color.argb(200, 40, 140, 70) else Color.argb(120, 20, 20, 24)
+        c.drawCircle(b.x, b.y, b.r, fill)
+        ring(c, b.x, b.y, b.r, if (enabled) Color.argb(200, 255, 255, 255) else Color.argb(90, 255, 255, 255))
+    }
+
+    private fun badge(c: Canvas, x: Float, y: Float, s: String) {
+        fill.color = Color.rgb(230, 150, 40)
+        c.drawCircle(x, y, 18f, fill)
+        small.textSize = 24f
+        small.textAlign = Paint.Align.CENTER
+        c.drawText(s, x, y + 8f, small)
+        small.textSize = 26f
+    }
+
+    /** Fişek: pirinç kovan, bakır çekirdek; 45 derece eğik. */
+    private fun iconBullet(c: Canvas, x: Float, y: Float, s: Float) {
+        c.save()
+        c.translate(x, y)
+        c.rotate(45f)
+        val w = s * 0.32f
+        fill.color = Color.rgb(212, 168, 70)
+        c.drawRoundRect(-w / 2f, -s * 0.05f, w / 2f, s * 0.62f, 4f, 4f, fill)
+        fill.color = Color.rgb(170, 130, 50)
+        c.drawRect(-w / 2f - 2f, s * 0.54f, w / 2f + 2f, s * 0.62f, fill)
+        fill.color = Color.rgb(196, 110, 70)
+        val tip = Path()
+        tip.moveTo(-w / 2f, -s * 0.04f)
+        tip.cubicTo(-w / 2f, -s * 0.42f, -w * 0.12f, -s * 0.62f, 0f, -s * 0.66f)
+        tip.cubicTo(w * 0.12f, -s * 0.62f, w / 2f, -s * 0.42f, w / 2f, -s * 0.04f)
+        tip.close()
+        c.drawPath(tip, fill)
+        fill.color = Color.argb(110, 255, 255, 255)
+        c.drawRect(-w / 2f + 3f, 0f, -w / 2f + 7f, s * 0.5f, fill)
+        c.restore()
+    }
+
+    /** Nişan / dürbün: daire ve artı. */
+    private fun iconScope(c: Canvas, x: Float, y: Float, s: Float, scope: Boolean) {
+        icon.strokeWidth = 4f
+        icon.color = Color.WHITE
+        c.drawCircle(x, y, s * 0.72f, icon)
+        c.drawLine(x - s, y, x - s * 0.3f, y, icon)
+        c.drawLine(x + s * 0.3f, y, x + s, y, icon)
+        c.drawLine(x, y - s, x, y - s * 0.3f, icon)
+        c.drawLine(x, y + s * 0.3f, x, y + s, icon)
+        fill.color = if (scope) Color.rgb(255, 80, 70) else Color.WHITE
+        c.drawCircle(x, y, 4f, fill)
+    }
+
+    /** Doldurma: dönen ok (doldururken ilerlemeyi gösterir) ve ortada şarjör. */
+    private fun iconReload(c: Canvas, x: Float, y: Float, s: Float, progress: Float) {
+        icon.strokeWidth = 5f
+        icon.color = Color.WHITE
+        val r = RectF(x - s, y - s, x + s, y + s)
+        c.drawArc(r, -60f, 300f, false, icon)
+        val ang = Math.toRadians(-60.0)
+        val ax = x + s * kotlin.math.cos(ang).toFloat()
+        val ay = y + s * kotlin.math.sin(ang).toFloat()
+        val head = Path()
+        head.moveTo(ax + 12f, ay - 2f)
+        head.lineTo(ax - 4f, ay - 12f)
+        head.lineTo(ax - 6f, ay + 8f)
+        head.close()
+        fill.color = Color.WHITE
+        c.drawPath(head, fill)
+        if (progress >= 0f) {
+            icon.color = Color.rgb(255, 200, 80)
+            c.drawArc(r, -90f, 360f * progress, false, icon)
+            icon.color = Color.WHITE
+        }
+        fill.color = Color.rgb(200, 200, 205)
+        val m = Path()
+        m.moveTo(x - 8f, y - 13f); m.lineTo(x + 6f, y - 13f); m.lineTo(x + 10f, y + 14f); m.lineTo(x - 4f, y + 14f); m.close()
+        c.drawPath(m, fill)
+    }
+
+    /** El bombası: yeşil gövde, kol ve pim halkası. */
+    private fun iconGrenade(c: Canvas, x: Float, y: Float, s: Float, enabled: Boolean) {
+        val a = if (enabled) 255 else 110
+        fill.color = Color.argb(a, 92, 112, 62)
+        c.drawOval(x - s * 0.55f, y - s * 0.35f, x + s * 0.55f, y + s * 0.85f, fill)
+        icon.strokeWidth = 2.5f
+        icon.color = Color.argb(a / 2, 30, 40, 20)
+        c.drawLine(x - s * 0.5f, y + s * 0.25f, x + s * 0.5f, y + s * 0.25f, icon)
+        c.drawLine(x, y - s * 0.3f, x, y + s * 0.8f, icon)
+        fill.color = Color.argb(a, 150, 150, 155)
+        c.drawRect(x - s * 0.22f, y - s * 0.6f, x + s * 0.22f, y - s * 0.3f, fill)
+        icon.color = Color.argb(a, 190, 190, 195)
+        icon.strokeWidth = 5f
+        c.drawLine(x + s * 0.15f, y - s * 0.55f, x + s * 0.55f, y - s * 0.1f, icon)
+        icon.strokeWidth = 3f
+        c.drawCircle(x - s * 0.42f, y - s * 0.62f, s * 0.2f, icon)
+        icon.color = Color.WHITE
+    }
+
+    /** Çömelmiş insan. */
+    private fun iconCrouch(c: Canvas, x: Float, y: Float, s: Float) {
+        icon.strokeWidth = 6f
+        icon.color = Color.WHITE
+        fill.color = Color.WHITE
+        c.drawCircle(x + s * 0.1f, y - s * 0.62f, s * 0.2f, fill)
+        val p = Path()
+        p.moveTo(x - s * 0.15f, y - s * 0.35f)   // omuz
+        p.lineTo(x - s * 0.3f, y + s * 0.15f)    // kalça
+        p.lineTo(x + s * 0.3f, y + s * 0.2f)     // diz
+        p.lineTo(x + s * 0.15f, y + s * 0.75f)   // ayak
+        c.drawPath(p, icon)
+        c.drawLine(x - s * 0.15f, y - s * 0.25f, x + s * 0.5f, y - s * 0.2f, icon) // kol
+        c.drawLine(x - s * 0.3f, y + s * 0.15f, x - s * 0.5f, y + s * 0.75f, icon)
+    }
+
+    /** Zıplayan insan ve yukarı ok. */
+    private fun iconJump(c: Canvas, x: Float, y: Float, s: Float) {
+        icon.strokeWidth = 6f
+        icon.color = Color.WHITE
+        fill.color = Color.WHITE
+        c.drawCircle(x - s * 0.1f, y - s * 0.62f, s * 0.2f, fill)
+        c.drawLine(x - s * 0.1f, y - s * 0.38f, x - s * 0.1f, y + s * 0.15f, icon)
+        c.drawLine(x - s * 0.1f, y - s * 0.3f, x - s * 0.5f, y - s * 0.65f, icon)
+        c.drawLine(x - s * 0.1f, y - s * 0.3f, x + s * 0.3f, y - s * 0.65f, icon)
+        c.drawLine(x - s * 0.1f, y + s * 0.15f, x - s * 0.4f, y + s * 0.45f, icon)
+        c.drawLine(x - s * 0.4f, y + s * 0.45f, x - s * 0.2f, y + s * 0.75f, icon)
+        c.drawLine(x - s * 0.1f, y + s * 0.15f, x + s * 0.2f, y + s * 0.5f, icon)
+        icon.strokeWidth = 4f
+        c.drawLine(x + s * 0.62f, y + s * 0.6f, x + s * 0.62f, y - s * 0.2f, icon)
+        val a = Path()
+        a.moveTo(x + s * 0.62f, y - s * 0.45f); a.lineTo(x + s * 0.42f, y - s * 0.15f); a.lineTo(x + s * 0.82f, y - s * 0.15f); a.close()
+        c.drawPath(a, fill)
+    }
+
+    /** Ayar dişlisi. */
+    private fun iconGear(c: Canvas, x: Float, y: Float, s: Float) {
+        fill.color = Color.WHITE
+        for (k in 0 until 8) {
+            c.save()
+            c.translate(x, y)
+            c.rotate(k * 45f)
+            c.drawRect(-s * 0.16f, -s, s * 0.16f, -s * 0.6f, fill)
+            c.restore()
+        }
+        c.drawCircle(x, y, s * 0.72f, fill)
+        fill.color = Color.argb(255, 40, 42, 50)
+        c.drawCircle(x, y, s * 0.3f, fill)
+    }
+
+    /** Alışveriş arabası. */
+    private fun iconCart(c: Canvas, x: Float, y: Float, s: Float) {
+        icon.strokeWidth = 4f
+        icon.color = Color.WHITE
+        val p = Path()
+        p.moveTo(x - s, y - s * 0.7f)
+        p.lineTo(x - s * 0.6f, y - s * 0.7f)
+        p.lineTo(x - s * 0.3f, y + s * 0.35f)
+        p.lineTo(x + s * 0.8f, y + s * 0.35f)
+        p.lineTo(x + s, y - s * 0.4f)
+        p.lineTo(x - s * 0.5f, y - s * 0.4f)
+        c.drawPath(p, icon)
+        fill.color = Color.WHITE
+        c.drawCircle(x - s * 0.2f, y + s * 0.7f, s * 0.15f, fill)
+        c.drawCircle(x + s * 0.65f, y + s * 0.7f, s * 0.15f, fill)
+    }
+
+    /** Alt ortada silah yuvaları (ateş biçimi ve mermi) ve büyük can çubuğu. */
+    private fun drawSlotsAndHealth(c: Canvas) {
+        val p = game.player
+        val prim = p.primary
+        for (k in 0..1) {
+            val r = if (k == 0) slotPrimary else slotPistol
+            val w = if (k == 0) prim else Weapons.pistol
+            val active = (k == 0 && p.slot == 1) || (k == 1 && p.slot == 0)
+            fill.color = if (active) Color.argb(170, 25, 27, 32) else Color.argb(110, 10, 10, 12)
+            c.drawRect(r, fill)
+            // üstteki ince çerçeve ve etkin yuvanın turuncu alt çizgisi
+            stroke.color = Color.argb(if (active) 220 else 90, 255, 255, 255)
+            stroke.strokeWidth = 2f
+            c.drawRect(r, stroke)
+            stroke.strokeWidth = 3f
+            stroke.color = Color.argb(200, 255, 255, 255)
+            if (active) {
+                fill.color = Color.rgb(240, 160, 40)
+                val segW = (r.width() - 8f) / 4f
+                for (q in 0 until 4) c.drawRect(r.left + 4f + q * segW + 2f, r.bottom - 7f, r.left + 4f + (q + 1) * segW - 2f, r.bottom - 2f, fill)
+            }
+            if (w == null) {
+                small.textAlign = Paint.Align.CENTER
+                small.color = Color.argb(120, 255, 255, 255)
+                c.drawText("Ana silah yok", r.centerX(), r.centerY() + 8f, small)
+                small.color = Color.argb(230, 255, 255, 255)
+                continue
+            }
+            val slot = if (k == 0) 1 else 0
+            // Ateş biçimi: "Otomatik ››" veya "Tekli ›"
+            val auto = w.auto && !p.singleMode
+            val mode = when {
+                w.pellets > 1 -> "Pompalı"
+                w.scope -> "Tekli • Dürbün"
+                auto -> "Otomatik  ⇄"
+                w.auto -> "Tekli  ⇄"
+                else -> "Tekli"
+            }
+            small.textAlign = Paint.Align.LEFT
+            small.textSize = 24f
+            small.color = if (active) Color.rgb(255, 210, 120) else Color.argb(180, 255, 255, 255)
+            c.drawText(mode, r.left + 14f, r.top + 30f, small)
+            small.color = Color.argb(230, 255, 255, 255)
+            text.textAlign = Paint.Align.LEFT
+            text.textSize = 30f
+            c.drawText(w.name, r.left + 14f, r.bottom - 18f, text)
+            text.textAlign = Paint.Align.RIGHT
+            val ammo = if (active && p.reloadT > 0f) "DOLUYOR" else "${p.mag[slot]} / ${p.reserve[slot]}"
+            text.color = if (p.mag[slot] == 0) Color.rgb(255, 110, 100) else Color.WHITE
+            c.drawText(ammo, r.right - 14f, r.bottom - 18f, text)
+            text.color = Color.WHITE
+            text.textSize = 34f
+            text.textAlign = Paint.Align.CENTER
+            small.textSize = 26f
+            small.textAlign = Paint.Align.CENTER
+        }
+        // Can çubuğu
+        val l = slotPrimary.left
+        val rr = slotPistol.right
+        val top = 846f
+        fill.color = Color.argb(150, 0, 0, 0)
+        c.drawRect(l, top, rr, top + 26f, fill)
+        val f = (p.hp / 100f).coerceIn(0f, 1f)
+        fill.color = when {
+            p.hp > 50f -> Color.rgb(240, 240, 240)
+            p.hp > 25f -> Color.rgb(240, 190, 60)
+            else -> Color.rgb(235, 60, 50)
+        }
+        if (game.hurtT > 0.4f) fill.color = Color.rgb(255, 90, 80)
+        c.drawRect(l + 3f, top + 3f, l + 3f + (rr - l - 6f) * f, top + 23f, fill)
+        text.textAlign = Paint.Align.RIGHT
+        text.textSize = 34f
+        text.color = if (p.hp > 25f) Color.WHITE else Color.rgb(255, 110, 100)
+        c.drawText("✚ ${p.hp.toInt()}", l - 14f, top + 25f, text)
+        text.color = Color.WHITE
+        text.textAlign = Paint.Align.CENTER
+    }
+
+    /** Rakibin üstünde yükselip kaybolan hasar sayıları. */
+    private fun drawDamageTexts(c: Canvas) {
+        for (d in game.dmgTexts) {
+            if (!d.visible) continue
+            val a = (d.life / 0.4f).coerceIn(0f, 1f)
+            val pop = 1f + (d.life - 0.9f).coerceAtLeast(0f) * 2.5f
+            big.textSize = (if (d.head) 54f else 42f) * pop
+            big.color = if (d.head) Color.argb((255 * a).toInt(), 255, 70, 60) else Color.argb((255 * a).toInt(), 255, 230, 120)
+            big.alpha = (255 * a).toInt()
+            c.drawText(d.amount.toString(), d.sx, d.sy, big)
+        }
+        big.textSize = 64f
+        big.color = Color.WHITE
+        big.alpha = 255
     }
 
     private fun drawCrosshair(c: Canvas) {
@@ -534,8 +833,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun drawBuy(c: Canvas) {
         val p = game.player
         fill.color = Color.argb(225, 18, 20, 26)
-        c.drawRoundRect(vw / 2f - 450f, 120f, vw / 2f + 450f, 780f, 24f, 24f, fill)
-        c.drawText("SATIN AL  •  Paran: $${p.money}", vw / 2f, 170f, text)
+        c.drawRoundRect(vw / 2f - 450f, 116f, vw / 2f + 450f, 790f, 24f, 24f, fill)
+        c.drawText("SATIN AL  •  Paran: $${p.money}", vw / 2f, 164f, text)
         for (i in buyRows.indices) {
             val w = Weapons.all[i]
             val r = buyRows[i]
@@ -556,6 +855,26 @@ class HudView(context: Context, private val game: Game) : View(context) {
             text.textAlign = Paint.Align.RIGHT
             text.color = if (can) Color.rgb(140, 230, 140) else Color.rgb(230, 110, 100)
             c.drawText(if (owned) "SENDE" else "$${w.price}", r.right - 24f, r.centerY() + 12f, text)
+            text.color = Color.WHITE
+            text.textAlign = Paint.Align.CENTER
+            small.textAlign = Paint.Align.CENTER
+        }
+        run {
+            val r = nadeRow
+            val full = p.grenades >= 2
+            val can = !full && p.money >= 300
+            fill.color = if (can) Color.argb(200, 45, 50, 62) else Color.argb(160, 50, 30, 30)
+            c.drawRoundRect(r, 14f, 14f, fill)
+            iconGrenade(c, r.left + 50f, r.centerY(), 26f, true)
+            text.textAlign = Paint.Align.LEFT
+            c.drawText("El bombası", r.left + 90f, r.centerY() + 2f, text)
+            small.textAlign = Paint.Align.LEFT
+            small.textSize = 22f
+            c.drawText("Sende: ${p.grenades} / 2   •   5 metreye kadar hasar verir", r.left + 290f, r.centerY() + 8f, small)
+            small.textSize = 26f
+            text.textAlign = Paint.Align.RIGHT
+            text.color = if (can) Color.rgb(140, 230, 140) else Color.rgb(230, 110, 100)
+            c.drawText(if (full) "DOLU" else "$300", r.right - 24f, r.centerY() + 12f, text)
             text.color = Color.WHITE
             text.textAlign = Paint.Align.CENTER
             small.textAlign = Paint.Align.CENTER

@@ -39,6 +39,9 @@ class Fighter {
     var walkPhase = 0f
     var deadT = 0f
     var flash = 0f
+    var grenades = 0
+    /** Otomatik silahı tek tek ateşleme (oyuncu seçer). */
+    var singleMode = false
     val alive get() = hp > 0f
 
     val weapon: Weapon get() = if (slot == 1) primary ?: Weapons.pistol else Weapons.pistol
@@ -90,6 +93,11 @@ class Input {
         const val SWAP = 3
         const val READY = 4
         const val TO_MENU = 5
+        const val GRENADE = 6
+        const val FIRE_MODE = 7
+        const val SLOT_PRIMARY = 8
+        const val SLOT_PISTOL = 9
+        const val BUY_GRENADE = 99
         const val START_EASY = 10
         const val START_MED = 11
         const val START_HARD = 12
@@ -98,6 +106,24 @@ class Input {
 }
 
 class Impact(val x: Float, val y: Float, val z: Float, val nx: Float, val ny: Float, val nz: Float) { var life = 8f }
+class Grenade(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float, val owner: Fighter) {
+    var fuse = 2.2f
+    var spin = 0f
+}
+class Blast(val x: Float, val y: Float, val z: Float) { var life = 0f }
+/** Kan damlası: havada uçar, yere ya da duvara değince leke olur. */
+class Blood(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float) {
+    var life = 6f
+    var stuck = false
+    var size = 0.03f
+}
+/** Rakibin üstünde yükselen hasar sayısı; ekran konumunu çizici hesaplar. */
+class DmgText(val x: Float, val y: Float, val z: Float, val amount: Int, val head: Boolean) {
+    var life = 1.1f
+    @Volatile var sx = 0f
+    @Volatile var sy = 0f
+    @Volatile var visible = false
+}
 class Tracer(val x0: Float, val y0: Float, val z0: Float, val x1: Float, val y1: Float, val z1: Float) { var life = 0.05f }
 
 class Game(private val sounds: Sounds) {
@@ -152,6 +178,12 @@ class Game(private val sounds: Sounds) {
     private var pendY = 0f
 
     val impacts = ArrayList<Impact>()
+    val grenades = ArrayList<Grenade>()
+    val blasts = ArrayList<Blast>()
+    val bloods = ArrayList<Blood>()
+    val dmgTexts = java.util.concurrent.CopyOnWriteArrayList<DmgText>()
+    var shake = 0f
+    private var botNadeT = 0f
     val tracers = ArrayList<Tracer>()
     private val rh = RayHit()
     private val look = FloatArray(2)
@@ -189,6 +221,7 @@ class Game(private val sounds: Sounds) {
             f.money = 800
             f.primary = null
             f.kills = 0
+            f.grenades = 0
         }
         startRound()
     }
@@ -197,6 +230,13 @@ class Game(private val sounds: Sounds) {
         round++
         impacts.clear()
         tracers.clear()
+        grenades.clear()
+        blasts.clear()
+        bloods.clear()
+        dmgTexts.clear()
+        // Her round en az bir el bombası
+        for (f in arrayOf(player, bot)) f.grenades = max(f.grenades, 1)
+        botNadeT = 4f + Random.nextFloat() * 6f
         val sp = world.botSpawns[Random.nextInt(world.botSpawns.size)]
         place(player, world.playerSpawn[0], world.playerSpawn[1], world.playerSpawnYaw)
         place(bot, sp[0], sp[1], -1.57f)
@@ -252,6 +292,14 @@ class Game(private val sounds: Sounds) {
 
     fun buy(i: Int) {
         if (phase != BUY) return
+        if (i == Input.BUY_GRENADE) {
+            when {
+                player.grenades >= 2 -> showMsg("En fazla 2 el bombası taşıyabilirsin")
+                player.money < 300 -> showMsg("Paran yetmiyor")
+                else -> { player.money -= 300; player.grenades++; sounds.rackBack(1.3f) }
+            }
+            return
+        }
         val w = Weapons.all.getOrNull(i) ?: return
         if (w.slot == 0) {
             player.slot = 0
@@ -281,8 +329,8 @@ class Game(private val sounds: Sounds) {
         player.money = min(player.money, 16000)
         bot.money = min(bot.money, 16000)
         // Ölen silahını kaybeder
-        if (!player.alive) player.primary = null
-        if (!bot.alive) bot.primary = null
+        if (!player.alive) { player.primary = null; player.grenades = 0 }
+        if (!bot.alive) { bot.primary = null; bot.grenades = 0 }
         showMsg(why)
         if (pScore >= WIN_ROUNDS || bScore >= WIN_ROUNDS) {
             phase = MATCH_END
@@ -325,6 +373,8 @@ class Game(private val sounds: Sounds) {
         if (hitMark > 0f) hitMark -= dt
         if (botSeenT > 0f) botSeenT -= dt
         if (player.flash > 0f) player.flash -= dt
+        shake = max(0f, shake - dt * 2.5f)
+        updateEffects(dt)
         if (bot.flash > 0f) bot.flash -= dt
         gunKick *= max(0f, 1f - dt * 12f)
         for (t in tracers) t.life -= dt
@@ -394,6 +444,13 @@ class Game(private val sounds: Sounds) {
             c == Input.RELOAD -> startReload(player)
             c == Input.JUMP -> if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false }
             c == Input.SWAP -> swap(player)
+            c == Input.SLOT_PRIMARY -> if (player.slot != 1) swap(player)
+            c == Input.SLOT_PISTOL -> if (player.slot != 0) swap(player)
+            c == Input.FIRE_MODE -> if (player.weapon.auto) {
+                player.singleMode = !player.singleMode
+                sounds.click(0.8f)
+            }
+            c == Input.GRENADE -> if (phase == LIVE) throwGrenade(player, player.yaw, player.pitch + 0.12f, 12.5f)
         }
     }
 
@@ -459,7 +516,7 @@ class Game(private val sounds: Sounds) {
                     sounds.click(0.7f)
                     if (p.reserve[p.slot] > 0) startReload(p)
                 }
-            } else if (p.cooldown <= 0f && p.reloadT <= 0f && (w.auto || !triggerHeld)) {
+            } else if (p.cooldown <= 0f && p.reloadT <= 0f && ((w.auto && !p.singleMode) || !triggerHeld)) {
                 shoot(p, true)
             }
             triggerHeld = true
@@ -587,6 +644,12 @@ class Game(private val sounds: Sounds) {
                 if (w.pellets > 1) dmg *= (1.35f - t / 10f).coerceIn(0.2f, 1f)
                 totalDmg += dmg
                 hitAny = true
+                hitPX = ox + dx * t
+                hitPY = oy + dy * t
+                hitPZ = oz + dz * t
+                hitDX = dx
+                hitDY = dy
+                hitDZ = dz
                 if (part == 3) head = true
                 if (k == 0) tracers.add(Tracer(ox + sin(yaw) * 0.6f, oy - 0.15f, oz - cos(yaw) * 0.6f, ox + dx * t, oy + dy * t, oz + dz * t))
             } else {
@@ -613,10 +676,19 @@ class Game(private val sounds: Sounds) {
             sounds.weapon(w.sound, hearVol())
             botSeenT = 2f
         }
-        if (hitAny) damage(other, totalDmg, f, head)
+        if (hitAny) {
+            bleed(hitPX, hitPY, hitPZ, hitDX, hitDY, hitDZ, if (head) 14 else 9)
+            damage(other, totalDmg, f, head)
+        }
     }
 
     private var lastBodyT = 0f
+    private var hitPX = 0f
+    private var hitPY = 0f
+    private var hitPZ = 0f
+    private var hitDX = 0f
+    private var hitDY = 0f
+    private var hitDZ = 0f
 
     /**
      * Işın bir gövdeye çarpıyor mu? 0 yok, 1 bacak, 2 gövde, 3 kafa. lastBodyT: mesafe.
@@ -662,11 +734,18 @@ class Game(private val sounds: Sounds) {
     }
 
     private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean) {
+        if (!f.alive) return
+        val real = min(f.hp, dmg)
         f.hp = max(0f, f.hp - dmg)
         if (f === bot) {
-            hitMark = 0.25f
-            hitHead = head
-            if (head) sounds.headDing() else sounds.hitTick()
+            if (from === player) {
+                hitMark = 0.25f
+                hitHead = head
+                if (head) sounds.headDing() else sounds.hitTick()
+                dmgTexts.add(DmgText(bot.x, bot.y + bot.height + 0.15f, bot.z, kotlin.math.ceil(real).toInt(), head))
+                if (dmgTexts.size > 12) dmgTexts.removeAt(0)
+            }
+            sounds.enemyPain(hearVol(), !f.alive)
             // Vurulan bot saldırganın yerini öğrenir
             botLastX = player.x
             botLastZ = player.z
@@ -678,14 +757,16 @@ class Game(private val sounds: Sounds) {
         } else {
             hurtT = 0.6f
             sounds.hurt()
-            hurtAngle = atan2(from.x - f.x, -(from.z - f.z)) - f.yaw
+            if (from !== f) hurtAngle = atan2(from.x - f.x, -(from.z - f.z)) - f.yaw
             player.pitch += 0.03f
         }
-        if (!f.alive) {
+        if (!f.alive && from !== f) {
             from.kills++
             from.money += 300
-            if (f === bot) endRound(1, if (head) "Kafadan vurdun! Roundu kazandın." else "Rakibi vurdun! Roundu kazandın.")
-            else endRound(2, "Vuruldun! Round rakibin.")
+        }
+        if (!f.alive) {
+            if (f === bot) endRound(1, if (from === bot) "Rakip kendi bombasıyla öldü! Round senin." else if (head) "Kafadan vurdun! Roundu kazandın." else "Rakibi vurdun! Roundu kazandın.")
+            else endRound(2, if (from === player) "Kendi bomban seni öldürdü! Round rakibin." else "Vuruldun! Round rakibin.")
         }
     }
 
@@ -699,6 +780,141 @@ class Game(private val sounds: Sounds) {
         val dx = ax - bx
         val dz = az - bz
         return sqrt(dx * dx + dz * dz)
+    }
+
+    // ================= El bombası, kan, hasar sayısı =================
+
+    /** El bombası atar: hız ve yön bakış yönünden. */
+    private fun throwGrenade(f: Fighter, yaw: Float, pitch: Float, speed: Float) {
+        if (f.grenades <= 0 || !f.alive || f.reloadT > 0f) return
+        f.grenades--
+        f.cooldown = max(f.cooldown, 0.7f + f.weapon.interval)
+        val dx = sin(yaw) * cos(pitch)
+        val dy = sin(pitch)
+        val dz = -cos(yaw) * cos(pitch)
+        val sx = f.x + sin(yaw) * 0.3f
+        val sz = f.z - cos(yaw) * 0.3f
+        grenades.add(Grenade(sx, f.eyeY - 0.1f, sz, dx * speed + f.vx * 0.5f, dy * speed + 1.2f, dz * speed + f.vz * 0.5f, f))
+        if (f === player) {
+            aiming = false
+            input.aim = false
+            sounds.rackBack(1.5f)
+        }
+    }
+
+    private fun solidAt(x: Float, y: Float, z: Float): Boolean {
+        if (x < 0.05f || z < 0.05f || x > world.W - 0.05f || z > world.D - 0.05f) return true
+        for (b in world.solids) {
+            if (x > b.x0 - 0.05f && x < b.x1 + 0.05f && y > b.y0 - 0.05f && y < b.y1 + 0.05f && z > b.z0 - 0.05f && z < b.z1 + 0.05f) return true
+        }
+        return false
+    }
+
+    private fun updateEffects(dt: Float) {
+        // Hasar sayıları
+        for (d in dmgTexts) d.life -= dt
+        dmgTexts.removeAll { it.life <= 0f }
+        // Patlamalar
+        for (b in blasts) b.life += dt
+        blasts.removeAll { it.life > 1.2f }
+        // Kan
+        for (b in bloods) {
+            b.life -= dt
+            if (b.stuck) continue
+            b.vy -= 9.8f * dt
+            val nx = b.x + b.vx * dt
+            val ny = b.y + b.vy * dt
+            val nz = b.z + b.vz * dt
+            if (ny <= 0.01f || solidAt(nx, ny, nz)) {
+                b.stuck = true
+                if (ny <= 0.01f) b.y = 0.012f
+                b.size = 0.05f + Random.nextFloat() * 0.08f
+                b.life = min(b.life + 6f, 12f)
+            } else {
+                b.x = nx; b.y = ny; b.z = nz
+            }
+        }
+        bloods.removeAll { it.life <= 0f }
+        if (bloods.size > 160) bloods.subList(0, bloods.size - 160).clear()
+        // El bombaları: sekerek yuvarlanır, süresi dolunca patlar
+        if (phase != LIVE && phase != ROUND_END) return
+        val it = grenades.iterator()
+        while (it.hasNext()) {
+            val g = it.next()
+            g.fuse -= dt
+            val steps = 3
+            val h = dt / steps
+            repeat(steps) {
+                g.vy -= 12f * h
+                var nx = g.x + g.vx * h
+                if (solidAt(nx, g.y, g.z)) { g.vx = -g.vx * 0.45f; nx = g.x; bounce(g) }
+                var nz = g.z + g.vz * h
+                if (solidAt(nx, g.y, nz)) { g.vz = -g.vz * 0.45f; nz = g.z; bounce(g) }
+                var ny = g.y + g.vy * h
+                if (ny < 0.06f || solidAt(nx, ny, nz) || ny > 2.95f) {
+                    if (g.vy < 0f) {
+                        g.vx *= 0.65f
+                        g.vz *= 0.65f
+                    }
+                    g.vy = -g.vy * 0.4f
+                    if (abs(g.vy) < 0.6f) g.vy = 0f
+                    ny = g.y.coerceAtLeast(0.06f)
+                    bounce(g)
+                }
+                g.x = nx; g.y = ny; g.z = nz
+            }
+            g.spin += dt * sqrt(g.vx * g.vx + g.vz * g.vz) * 6f
+            if (g.fuse <= 0f) {
+                it.remove()
+                explode(g)
+            }
+        }
+    }
+
+    private fun bounce(g: Grenade) {
+        val sp = sqrt(g.vx * g.vx + g.vy * g.vy + g.vz * g.vz)
+        if (sp > 1.5f) {
+            val v = (1f - dist(player.x, player.z, g.x, g.z) / 18f).coerceIn(0.05f, 0.8f) * min(1f, sp / 8f)
+            sounds.grenadeBounce(v)
+        }
+    }
+
+    private fun explode(g: Grenade) {
+        blasts.add(Blast(g.x, g.y + 0.1f, g.z))
+        val d = dist(player.x, player.z, g.x, g.z)
+        sounds.explosion((1f - d / 30f).coerceIn(0.25f, 1f))
+        shake = max(shake, (1f - d / 14f).coerceIn(0f, 1f))
+        impacts.add(Impact(g.x, 0.005f, g.z, 0f, 1f, 0f).also { it.life = 15f })
+        botHear(g.x, g.z)
+        val radius = 5.5f
+        for (f in arrayOf(player, bot)) {
+            if (!f.alive || (phase != LIVE)) continue
+            val fy = f.y + f.height * 0.5f
+            val dx = f.x - g.x
+            val dy = fy - g.y
+            val dz = f.z - g.z
+            val r = sqrt(dx * dx + dy * dy + dz * dz)
+            if (r > radius) continue
+            var dmg = 115f * (1f - r / radius).let { it * it * 0.6f + it * 0.4f }
+            if (!world.clear(g.x, g.y + 0.25f, g.z, f.x, fy, f.z) && !world.clear(g.x, g.y + 0.25f, g.z, f.x, f.y + f.height - 0.1f, f.z)) dmg *= 0.2f
+            if (dmg < 1f) continue
+            if (f === bot) bleed(f.x, fy, f.z, dx / max(r, 0.1f), 0.3f, dz / max(r, 0.1f), 12)
+            if (f === player) shake = 1f
+            damage(f, dmg, g.owner, false)
+        }
+    }
+
+    /** Vurulan yerden kan sıçrar (merminin geliş yönünde). */
+    private fun bleed(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float, n: Int) {
+        repeat(n) {
+            val s = 1.5f + Random.nextFloat() * 3f
+            bloods.add(Blood(
+                x, y, z,
+                dx * s + (Random.nextFloat() - 0.5f) * 2.2f,
+                dy * s + Random.nextFloat() * 1.8f,
+                dz * s + (Random.nextFloat() - 0.5f) * 2.2f
+            ).also { it.size = 0.02f + Random.nextFloat() * 0.025f })
+        }
     }
 
     // ================= Bot =================
@@ -830,6 +1046,20 @@ class Game(private val sounds: Sounds) {
             }
             B_HUNT, B_PATROL -> {
                 b.crouchWanted = false
+                botNadeT -= dt
+                if (botState == B_HUNT && b.grenades > 0 && botNadeT <= 0f) {
+                    val dd = dist(b.x, b.z, botLastX, botLastZ)
+                    if (dd in 5f..17f && Random.nextFloat() < 0.5f) {
+                        // Yay biçimli atış: menzile göre açı
+                        val v = 12f
+                        val sn = (12f * dd / (v * v)).coerceIn(0f, 1f)
+                        val ang = 0.5f * kotlin.math.asin(sn) + 0.08f
+                        val yawT = atan2(botLastX - b.x, -(botLastZ - b.z))
+                        b.yaw = yawT
+                        throwGrenade(b, yawT + (Random.nextFloat() - 0.5f) * 0.15f, ang, v)
+                    }
+                    botNadeT = 6f + Random.nextFloat() * 8f
+                }
                 spd = if (botState == B_HUNT) 4f else 3.4f
                 val goal = botNextPoint()
                 if (goal == null) {

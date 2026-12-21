@@ -43,8 +43,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val armModel = FloatArray(16)
 
     /** Silah modelinde kabzanın yeri (y, z): el bu noktayı kavrar. */
-    private fun gripY(id: Int) = when (id) { 0 -> -0.02f; 1 -> -0.05f; 2 -> -0.03f; else -> -0.02f }
-    private fun gripZ(id: Int) = when (id) { 0 -> 0.07f; 1 -> 0.06f; 2 -> 0.2f; else -> 0.22f }
+    private fun gripY(id: Int) = when (id) { 0 -> -0.01f; 1 -> 0.0f; 2 -> -0.03f; else -> -0.02f }
+    private fun gripZ(id: Int) = when (id) { 0 -> 0.05f; 1 -> 0.06f; 2 -> 0.2f; else -> 0.22f }
     private var botAnimT = 0f
     private var botClip = "idle"
     private val gunMat = FloatArray(16)
@@ -285,7 +285,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val fx = sin(p.yaw) * cp
         val fy = sin(p.pitch)
         val fz = -cos(p.yaw) * cp
-        Matrix.setLookAtM(view, 0, p.x, eyeY, p.z, p.x + fx, eyeY + fy, p.z + fz, 0f, 1f, 0f)
+        // Patlama sarsıntısı
+        val sh = game.shake * game.shake * 0.06f
+        val shx = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
+        val shy = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
+        Matrix.setLookAtM(view, 0, p.x, eyeY, p.z, p.x + fx + shx, eyeY + fy + shy, p.z + fz, 0f, 1f, 0f)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         GLES20.glUniform3f(uCam, p.x, eyeY, p.z)
 
@@ -301,6 +305,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             drawFighter(game.bot, dt)
             drawImpacts()
             drawTracers()
+            drawGrenades()
+            drawBlood()
+            drawBlasts()
+            projectDamageTexts()
         }
 
         // Eldeki silah: kendi derinliğiyle, duvara girmesin
@@ -505,6 +513,79 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    private fun drawGrenades() {
+        for (g in game.grenades) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, g.x, g.y, g.z)
+            Matrix.rotateM(model, 0, Math.toDegrees(g.spin.toDouble()).toFloat(), 1f, 0f, 0.3f)
+            part(0f, 0f, 0f, 0.075f, 0.1f, 0.075f, rgb(70, 82, 50), 0f)
+            part(0f, 0f, 0f, 0.085f, 0.06f, 0.085f, rgb(60, 70, 42), 0f)
+            part(0f, 0.065f, 0f, 0.035f, 0.04f, 0.035f, rgb(120, 120, 125), 9f)
+            part(0.025f, 0.06f, 0f, 0.012f, 0.08f, 0.02f, rgb(150, 150, 155), 9f)
+        }
+    }
+
+    private fun drawBlood() {
+        for (b in game.bloods) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, b.x, b.y, b.z)
+            val a = (b.life / 3f).coerceIn(0.3f, 1f)
+            val col = rgb((120 * a).toInt() + 20, 8, 8)
+            if (b.stuck) {
+                // leke: yerde yassı, duvarda ince
+                if (b.y < 0.05f) part(0f, 0f, 0f, b.size, 0.004f, b.size * 0.8f, col, 0f)
+                else part(0f, 0f, 0f, b.size * 0.7f, b.size * 0.7f, b.size * 0.7f, col, 0f)
+            } else {
+                part(0f, 0f, 0f, b.size, b.size, b.size, rgb(170, 10, 10), 10f)
+            }
+        }
+    }
+
+    private fun drawBlasts() {
+        for (b in game.blasts) {
+            val t = b.life
+            // ateş topu büyür ve söner, ardından duman kalır
+            if (t < 0.35f) {
+                val r = 0.4f + t * 9f
+                val k = 1f - t / 0.35f
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, b.x, b.y + r * 0.3f, b.z)
+                for (a in 0 until 3) {
+                    push()
+                    Matrix.rotateM(model, 0, a * 30f + t * 200f, 0.3f, 1f, 0.2f)
+                    part(0f, 0f, 0f, r, r * 0.8f, r, rgb(255, (150 + 90 * k).toInt(), (40 + 120 * k).toInt()), 10f)
+                    pop()
+                }
+            }
+            val sr = 0.6f + t * 2.2f
+            val gray = (90 - t * 40).toInt().coerceAtLeast(30)
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, b.x, b.y + 0.4f + t * 1.1f, b.z)
+            Matrix.rotateM(model, 0, t * 40f, 0f, 1f, 0f)
+            if (t > 0.1f) part(0f, 0f, 0f, sr, sr * 0.7f, sr, rgb(gray, gray, gray), 0f)
+        }
+    }
+
+    private val projIn = FloatArray(4)
+    private val projOut = FloatArray(4)
+
+    /** Hasar sayılarının ekran konumu (arayüzün 900 birimlik ölçüsünde). */
+    private fun projectDamageTexts() {
+        for (d in game.dmgTexts) {
+            projIn[0] = d.x
+            projIn[1] = d.y + (1.1f - d.life) * 0.5f
+            projIn[2] = d.z
+            projIn[3] = 1f
+            Matrix.multiplyMV(projOut, 0, vp, 0, projIn, 0)
+            if (projOut[3] <= 0.05f) { d.visible = false; continue }
+            val nx = projOut[0] / projOut[3]
+            val ny = projOut[1] / projOut[3]
+            d.sx = (nx * 0.5f + 0.5f) * 900f * aspect
+            d.sy = (0.5f - ny * 0.5f) * 900f
+            d.visible = nx in -1.2f..1.2f && ny in -1.2f..1.2f
+        }
+    }
+
     // ---------------- Eldeki silah ----------------
 
     private fun drawViewModel(w: Weapon) {
@@ -527,13 +608,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Avuç noktasının kameraya göre yeri; nişanda gez-arpa ekranın ortasına gelir
         val gmv = gunModels[w.id]
         val sight = if (gmv != null) gmv.maxY - gripY(w.id) - 0.02f else 0.06f
-        val gx = if (ads) 0f else 0.10f
-        val gy = if (ads) -sight else -0.13f
-        val gz = if (ads) -0.24f else -0.27f
+        val pistol = w.id == 0
+        val gx = if (ads) 0f else if (pistol) 0.07f else 0.11f
+        val gy = if (ads) -sight else if (pistol) -0.16f else -0.20f
+        val gz = if (ads) -0.26f else if (pistol) -0.36f else -0.38f
         Matrix.translateM(model, 0, gx + bobX, gy - bobY - reload * 0.12f - swapDip * 0.3f, gz + kick * 0.05f)
         Matrix.rotateM(model, 0, kick * 6f + reload * -25f, 1f, 0f, 0f)
         Matrix.rotateM(model, 0, reload * 30f, 0f, 0f, 1f)
-        if (!ads) Matrix.rotateM(model, 0, 3f, 0f, 1f, 0f)
+        if (!ads) Matrix.rotateM(model, 0, 2f, 0f, 1f, 0f)
 
         val vv = vpVm
         // Kollar: askerin birinci şahıs duruşu; silahın avuç noktası buraya gelir

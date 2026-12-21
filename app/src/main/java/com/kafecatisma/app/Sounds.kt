@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -46,6 +47,11 @@ class Sounds(context: Context) {
     private val tickId: Int
     private val dingId: Int
     private val hurtId: Int
+    private val gruntIds: IntArray
+    private val deathId: Int
+    private val fleshId: Int
+    private val boomId: Int
+    private val clinkId: Int
     // Gerçek kayıtlar (CC0): res/raw klasöründe
     // Gerçek silah kayıtları (CC0): yakın ve uzak sesler ayrı
     private val realClose: Array<IntArray> = arrayOf(
@@ -90,6 +96,11 @@ class Sounds(context: Context) {
         tickId = load(dir, "tick.wav", synthTick())
         dingId = load(dir, "ding.wav", synthDing())
         hurtId = load(dir, "hurt.wav", synthHurt())
+        gruntIds = IntArray(3) { load(dir, "grunt_$it.wav", synthGrunt(300 + it, false)) }
+        deathId = load(dir, "death.wav", synthGrunt(310, true))
+        fleshId = load(dir, "flesh.wav", synthFlesh())
+        boomId = load(dir, "boom.wav", synthExplosion())
+        clinkId = load(dir, "clink.wav", synthClink())
         lmgId = load(dir, "lmg.wav", synthShot(61, 1.2f, 200f, 10f, 4.5f, 32.0, 130.0, 5.0, 1.0f, 1.0f, 0.95f, 1.2f, 2.7f))
     }
 
@@ -168,6 +179,24 @@ class Sounds(context: Context) {
     }
     fun hitTick() { pool.play(tickId, 0.8f, 0.8f, 2, 0, 1f) }
     fun headDing() { pool.play(dingId, 0.9f, 0.9f, 2, 0, 1f) }
+    /** Rakip vurulunca: ete giren mermi ve acı inlemesi (ölünce uzun). */
+    fun enemyPain(volume: Float, death: Boolean) {
+        val v = volume.coerceIn(0.15f, 1f)
+        pool.play(fleshId, v, v, 2, 0, 0.9f + Random.nextFloat() * 0.2f)
+        val id = if (death) deathId else gruntIds[Random.nextInt(gruntIds.size)]
+        pool.play(id, v * 0.9f, v * 0.9f, 2, 0, 0.92f + Random.nextFloat() * 0.14f)
+    }
+
+    fun explosion(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        pool.play(boomId, v, v, 4, 0, 0.95f + Random.nextFloat() * 0.1f)
+    }
+
+    fun grenadeBounce(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        pool.play(clinkId, v, v, 1, 0, 0.9f + Random.nextFloat() * 0.25f)
+    }
+
     fun hurt() { pool.play(hurtId, 1f, 1f, 2, 0, 0.9f + Random.nextFloat() * 0.2f) }
     fun reloadSound(rate: Float) {
         magOut(rate)
@@ -186,6 +215,91 @@ class Sounds(context: Context) {
             lp += ((rnd.nextFloat() * 2f - 1f) - lp) * 0.25f
             out[i] += lp * exp(-t * 60f) * 1.2f
         }
+        return normalize(out, 1.3f)
+    }
+
+    /**
+     * İnsan inlemesi: ses telleri gibi darbe dizisi, ağız boşluğu gibi iki rezonansla süzülür.
+     * Perde düşerek biter; ölüm sesi daha uzun ve kısık.
+     */
+    private fun synthGrunt(seed: Int, death: Boolean): FloatArray {
+        val rnd = Random(seed)
+        val len = if (death) 0.85f else 0.32f + rnd.nextFloat() * 0.08f
+        val out = FloatArray((sr * len).toInt())
+        val f0a = if (death) 150f else 175f + rnd.nextFloat() * 40f
+        val f0b = if (death) 78f else 115f + rnd.nextFloat() * 20f
+        val formants = floatArrayOf(560f + rnd.nextFloat() * 120f, 1050f + rnd.nextFloat() * 200f, 2500f)
+        val gains = floatArrayOf(1f, 0.6f, 0.18f)
+        val y1 = FloatArray(3)
+        val y2 = FloatArray(3)
+        var phase = 0f
+        for (i in out.indices) {
+            val t = i.toFloat() / sr
+            val k = t / len
+            val f0 = f0a + (f0b - f0a) * k + (rnd.nextFloat() - 0.5f) * 6f
+            phase += f0 / sr
+            var src = 0f
+            if (phase >= 1f) { phase -= 1f; src = 1f }
+            src += (rnd.nextFloat() * 2f - 1f) * 0.12f // nefes
+            val env = min(1f, t * 60f) * exp(-k * (if (death) 2.2f else 3.0f)) * (1f - k * 0.3f)
+            var o = 0f
+            for (j in 0..2) {
+                val w = 2f * PI.toFloat() * formants[j] / sr
+                val r = 0.985f
+                val y = src + 2f * r * cos(w) * y1[j] - r * r * y2[j]
+                y2[j] = y1[j]
+                y1[j] = y
+                o += y * gains[j]
+            }
+            out[i] = o * env
+        }
+        return normalize(out, 1.6f)
+    }
+
+    /** Mermi ete girer: boğuk, ıslak darbe. */
+    private fun synthFlesh(): FloatArray {
+        val out = FloatArray((sr * 0.16f).toInt())
+        val rnd = Random(11)
+        hit(out, 0f, floatArrayOf(90f, 140f), 30f, 0f, 1f, rnd)
+        var lp = 0f
+        for (i in out.indices) {
+            val t = i.toFloat() / sr
+            lp += ((rnd.nextFloat() * 2f - 1f) - lp) * 0.18f
+            out[i] += lp * exp(-t * 35f) * 1.6f
+        }
+        return normalize(out, 1.8f)
+    }
+
+    /** El bombası patlaması: sert çatlama, derin gümbürtü ve uzun yankı. */
+    private fun synthExplosion(): FloatArray {
+        val len = 2.4f
+        val out = FloatArray((sr * len).toInt())
+        val rnd = Random(21)
+        var lp1 = 0f
+        var lp2 = 0f
+        var ph = 0.0
+        for (i in out.indices) {
+            val t = i.toFloat() / sr
+            val n = rnd.nextFloat() * 2f - 1f
+            lp1 += (n - lp1) * 0.06f
+            lp2 += (lp1 - lp2) * 0.05f
+            val crack = n * exp(-t * 90f) * 0.9f
+            val rumble = lp2 * 9f * exp(-t * 1.7f)
+            val body = lp1 * 2.5f * exp(-t * 6f)
+            val f = 55.0 * exp(-t * 1.5f).toDouble() + 28.0
+            ph += 2.0 * PI * f / sr
+            val boom = sin(ph).toFloat() * exp(-t * 3.2f) * 0.9f
+            out[i] = crack + rumble + body + boom
+        }
+        return normalize(out, 2.4f)
+    }
+
+    /** El bombası yere çarpar: metal tıngırtı. */
+    private fun synthClink(): FloatArray {
+        val out = FloatArray((sr * 0.18f).toInt())
+        val rnd = Random(22)
+        hit(out, 0f, floatArrayOf(1450f, 2380f, 3700f), 32f, 0.3f, 1f, rnd)
+        hit(out, 0.03f, floatArrayOf(180f, 260f), 45f, 0.2f, 0.6f, rnd)
         return normalize(out, 1.3f)
     }
 

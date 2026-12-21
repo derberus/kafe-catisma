@@ -286,7 +286,7 @@ for v in me.vertices:
     elif dom in ('Head', 'neck_01'):
         c = (sc[0], sc[1], sc[2])
     elif dom in ('hand_l', 'hand_r'):
-        c = (0.07, 0.07, 0.07)  # eldiven
+        c = (0.20, 0.18, 0.15)  # eldiven
     elif dom in ('foot_l', 'foot_r', 'ball_l', 'ball_r') or (dom in ('calf_l', 'calf_r') and v.co.z < 0.2):
         c = (0.16, 0.12, 0.08)  # bot
     else:
@@ -438,13 +438,13 @@ def clip(lower, upper, upper_frame=None, step=1, rifle=False, only_first=False):
             pole_r.location = sh + right * 0.35 - up * 0.6 + fwd * 0.1
             pole_l.location = sh_l - right * 0.35 - up * 0.6 + fwd * 0.2
             ik_r.influence = 1.0
-            ik_target_r.location = sh + fwd * 0.18 - up * 0.07 - right * 0.08
+            ik_target_r.location = sh + fwd * 0.14 - up * 0.07 - right * 0.09
             bpy.context.view_layer.update()
             hr = A_w @ pbs['hand_r'].matrix
             pm = A_w @ pbs[PALM_BONE].matrix
             palm = (hr.translation + pm.translation) * 0.5
             ik.influence = 1.0
-            ik_target.location = palm + fwd * 0.22 - up * 0.03 - right * 0.02
+            ik_target.location = palm + fwd * 0.28 - up * 0.03 - right * 0.02
             bpy.context.view_layer.update()
             if only_first:
                 for side, shp in (('l', sh_l), ('r', sh)):
