@@ -742,6 +742,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
             val w = half - 8f
             fill.color = if (t == 0) Color.argb(230, 30, 80, 140) else Color.argb(230, 140, 45, 40)
             c.drawRoundRect(l, top, l + w, top + 58f, 12f, 12f, fill)
+            text.textSize = 34f
+            text.color = Color.WHITE
             text.textAlign = Paint.Align.LEFT
             c.drawText(if (t == 0) "MAVİ TAKIM" else "KIRMIZI TAKIM", l + 18f, top + 41f, text)
             text.textAlign = Paint.Align.RIGHT

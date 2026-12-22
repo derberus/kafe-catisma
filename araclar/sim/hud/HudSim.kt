@@ -55,7 +55,12 @@ object HudSim {
         HudView(ctx, g).also { it.size(1600, 900) }.let { shot("6_dar_ekran", it, 1600, 900) }
 
         var n = 0
-        while (g.player.alive && n++ < 40000) { g.input.aim = true; g.update(dt) }
+        // Oyuncunun, takım arkadaşları hayattayken öldüğü bir round bul
+        while ((g.phase != Game.LIVE || g.player.alive || g.aliveCount(0) < 3) && n++ < 200000) {
+            if (g.phase == Game.MATCH_END) g.input.commands.add(Input.START_MED)
+            g.input.aim = true
+            g.update(dt)
+        }
         for (f in g.fighters) f.tagOn = false
         repeat(20) { g.update(dt) }; shot("7_olduren")
         n = 0
