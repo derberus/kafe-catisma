@@ -290,7 +290,7 @@ private fun yeniler() {
     }
     // Satın alma: numarayla doğru silah, yedek silah, bomba sınırları
     start(false); p.money = 16000
-    for (w in Weapons.shop) { g.input.commands.add(Input.BUY + w.id); g.update(dt); ok(p.weapon === w && p.mag[w.slot] == w.mag, "satin al ${w.name}") }
+    for (w in Weapons.shop) { p.money = 16000; g.input.commands.add(Input.BUY + w.id); g.update(dt); ok(p.weapon === w && p.mag[w.slot] == w.mag, "satin al ${w.name}") }
     repeat(3) { for (k in 0..2) g.input.commands.add(Input.BUY_NADE + k) }; g.update(dt)
     ok(p.nades.toList() == Weapons.NADE_MAX.toList(), "bomba sinirlari ${p.nades.toList()}")
     g.input.commands.add(Input.READY); g.update(dt)
@@ -338,7 +338,7 @@ private fun yeniler() {
         val e = start(); val (a, b) = line(9f, 12f); p.nades[0] = 0; p.nades[2] = 1
         g.input.commands.add(Input.GRENADE); var bl = 0f; var fl = 0f
         for (q in 0 until 260) {
-            put(p, a); put(e, b); p.yaw = yaw(p, e) + (if (!look && q > 70) 3.14f else 0f); p.pitch = -0.35f; e.yaw = yaw(e, p) + (if (look) 0f else 3.14f)
+            put(p, a); put(e, b); p.yaw = yaw(p, e) + (if (!look && q > 70) 3.14f else 0f); p.pitch = -0.62f; e.cooldown = 1f; e.yaw = yaw(e, p) + (if (look) 0f else 3.14f)
             g.input.fire = q in 30..50; g.update(dt); bl = maxOf(bl, e.blindT); fl = maxOf(fl, g.flashT)
         }
         ok(if (look) bl > 1.2f && fl > 1.2f else bl < 0.7f && fl < 0.8f, "flas bakiyor=$look rakip=%.1f sen=%.1f".format(bl, fl))
