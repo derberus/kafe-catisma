@@ -251,5 +251,5 @@ VV = np.vstack(OUTV); II = np.vstack(OUTI); assert len(VV) < 65535
 # Uzaktan çizilen hafif hâller: köşe sırası uzak -> yakın
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from hafiflet import sade, duzenle
 AG = np.zeros((len(VV), nb)); [np.add.at(AG, (np.arange(len(VV)), VV[:, 9 + k].astype(int)), VV[:, 13 + k]) for k in range(4)]
-LL = [II] + sade(VV[:, :3], VV[:, 3:6], VV[:, 17:19], II, [4000, 1500], AG); sec, LL = duzenle(LL, len(VV)); VV = VV[sec]
+LL = [II] + sade(VV[:, :3], VV[:, 3:6], VV[:, 17:19], II, [4000, 1500], AG, (.012, .035)); sec, LL = duzenle(LL, len(VV)); VV = VV[sec]
 open(OUT, 'wb').write(b'SKN2' + struct.pack('<7i', len(VV), nb, sum(l.size for l in LL), nc, *(l.size for l in LL)) + VV.astype('<f4').tobytes() + b''.join(l.astype('<u2').tobytes() for l in LL) + KLIP); print('kose', len(VV), 'ucgen', [len(l) for l in LL], 'kose araligi', [int(l.max()) + 1 for l in LL])

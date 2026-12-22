@@ -32,22 +32,23 @@ def sirala(T, n, cache=16):
             cur += 1
     return T[out]
 
-def sade(P, N, UV, T, hedef, agirlik=None):
-    """T: üçgenler; hedef: azalan üçgen sayıları. Döner: her hedef için üçgen listesi."""
+def sade(P, N, UV, T, hedef, agirlik=None, sinir=None):
+    """T: üçgenler; hedef: azalan üçgen sayıları. sinir: her hedefte izin verilen en büyük biçim hatası (m). Döner: her hedef için üçgen listesi."""
     P = np.asarray(P, float); N = np.asarray(N, float); UV = np.asarray(UV, float); olc = np.ptp(P, 0).max(); _, pid = np.unique(np.round(P / olc * 20000).astype(int), axis=0, return_inverse=True); pid = pid.ravel(); m = pid.max() + 1
     X = np.zeros((m, 3)); X[pid] = P / olc; W = None
     if agirlik is not None: W = np.zeros((m, agirlik.shape[1])); W[pid] = agirlik
     T = [tuple(map(int, t)) for t in np.asarray(T).reshape(-1, 3)]; T = [t for t in T if len({pid[t[0]], pid[t[1]], pid[t[2]]}) == 3]; sag = [True] * len(T); say = len(T)
-    Q = np.zeros((m, 4, 4)); komsu = [set() for _ in range(m)]; kenar = {}
+    Q = np.zeros((m, 4, 4)); AL = np.zeros(m); komsu = [set() for _ in range(m)]; kenar = {}
     for i, t in enumerate(T):
         a, b, c = (int(pid[v]) for v in t); n = np.cross(X[b] - X[a], X[c] - X[a]); A = np.linalg.norm(n)
-        if A > 0: n /= A; q = np.append(n, -n @ X[a]); q = np.outer(q, q) * (A + 1e-6); Q[a] += q; Q[b] += q; Q[c] += q
+        if A > 0: n /= A; q = np.append(n, -n @ X[a]); q = np.outer(q, q) * (A + 1e-6); Q[a] += q; Q[b] += q; Q[c] += q; AL[a] += A; AL[b] += A; AL[c] += A
         for u, v in ((a, b), (b, c), (c, a)): kenar.setdefault((min(u, v), max(u, v)), []).append(n)
         for v in (a, b, c): komsu[v].add(i)
     for (u, v), L in kenar.items():
         if len(L) == 1:
             e = X[v] - X[u]; n = np.cross(e, L[0]); l = np.linalg.norm(n)
             if l > 0: n /= l; q = np.append(n, -n @ X[u]); q = np.outer(q, q) * (e @ e) * 3; Q[u] += q; Q[v] += q
+    AL = np.maximum(AL, 1e-9); bekle = []
     ver = [0] * m; H = []
     def bedel(a, b):
         x = np.append(X[b], 1.); d = X[a] - X[b]; c = float(x @ (Q[a] + Q[b]) @ x) + 1e-7 * float(d @ d)
@@ -56,10 +57,13 @@ def sade(P, N, UV, T, hedef, agirlik=None):
     def ekle(u, v): heapq.heappush(H, (bedel(u, v), u, v, ver[u], ver[v])); heapq.heappush(H, (bedel(v, u), v, u, ver[v], ver[u]))
     for u, v in kenar: ekle(u, v)
     son = []
-    for h in hedef:
+    for hi, h in enumerate(hedef):
+        for q in bekle: heapq.heappush(H, q)
+        bekle = []; es = (sinir[hi] / olc) ** 2 if sinir else 1e9
         while say > h and H:
-            _, a, b, va, vb = heapq.heappop(H)
+            c_, a, b, va, vb = heapq.heappop(H)
             if ver[a] != va or ver[b] != vb: continue
+            if c_ > es * (AL[a] + AL[b]): bekle.append((c_, a, b, va, vb)); continue
             ta = [i for i in komsu[a] if sag[i]]; ort = [i for i in ta if b in (pid[T[i][0]], pid[T[i][1]], pid[T[i][2]])]
             if not ort: continue
             esle = {}
@@ -77,7 +81,7 @@ def sade(P, N, UV, T, hedef, agirlik=None):
             if not tut: continue
             for i in ort: sag[i] = False; say -= 1
             for i in kalan: T[i] = tuple(esle[v] if pid[v] == a else v for v in T[i]); komsu[b].add(i)
-            Q[b] += Q[a]; ver[a] += 1; ver[b] += 1; komsu[a] = set(); komsu[b] = {i for i in komsu[b] if sag[i]}
+            Q[b] += Q[a]; AL[b] += AL[a]; ver[a] += 1; ver[b] += 1; komsu[a] = set(); komsu[b] = {i for i in komsu[b] if sag[i]}
             for u in {int(pid[v]) for i in komsu[b] for v in T[i]} - {b}: ekle(u, b)
         son.append(np.array([t for t, s in zip(T, sag) if s]).reshape(-1, 3))
     return son
@@ -98,6 +102,6 @@ if __name__ == '__main__':
         out = [b'MDL2', struct.pack('<i', n)]; yaz = []
         for mat, V in R:
             _, i, inv = np.unique(np.round(V, 5), axis=0, return_index=True, return_inverse=True); U = V[i]; T = inv.ravel().reshape(-1, 3); T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]; k = len(T) / top
-            L = [T] + sade(U[:, :3], U[:, 3:6], U[:, 6:8], T, [int(int(orta) * k), int(int(uzak) * k)]); e, L = duzenle(L, len(U)); U = U[e]; assert len(U) < 65535
+            L = [T] + sade(U[:, :3], U[:, 3:6], U[:, 6:8], T, [int(int(orta) * k), int(int(uzak) * k)], sinir=(.018, .045) if ad.startswith('car') else (.005, .016)); e, L = duzenle(L, len(U)); U = U[e]; assert len(U) < 65535
             out.append(struct.pack('<5i', mat, len(U), *(l.size for l in L)) + U.astype('<f4').tobytes() + b''.join(l.astype('<u2').tobytes() for l in L)); yaz.append((len(V), len(U), [len(l) for l in L], [int(l.max()) + 1 for l in L]))
         open(f'{HE}/{ad}.mdl', 'wb').write(b''.join(out)); print(ad, yaz, flush=True)

@@ -330,7 +330,7 @@ def hafif(v, ix):
     n = len(ix) // 3; e = np.ptp(v[:, :3], 0).max(); bos = (v[:1], np.zeros(0, int))
     if n < 14: return (v, ix), ((v, ix) if e > .11 else bos)
     T = ix.reshape(-1, 3); l = np.linalg.norm(v[T[:, 0], :3] - v[T[:, 1], :3], axis=1); k = (ix.tobytes(), np.round(l[:400] / l.max(), 2).tobytes())
-    if k not in HAF: HAF[k] = sade(v[:, :3], v[:, 3:6], v[:, 6:8], T, [int(n * .4), int(n * .1)] if n > 400 else [int(n * .5), int(n * .2)] if n > 60 else [n, max(12, int(n * .27))])
+    if k not in HAF: HAF[k] = sade(v[:, :3], v[:, 3:6], v[:, 6:8], T, [int(n * .4), int(n * .1)] if n > 400 else [int(n * .5), int(n * .2)] if n > 60 else [n, max(12, int(n * .27))], sinir=(.007, .03))
     a, b = (t.ravel() for t in HAF[k]); return (v, a), ((v, b) if e > .11 else bos)
 for k in [k for k in Q if k[0] in ('esya', 'esya2') and k[1] == 0]:
     L = Q.pop(k); H = [hafif(v, ix) for v, ix in L]; Q[(k[0], 20) + k[2:]] = L; Q[(k[0], 21) + k[2:]] = [h[0] for h in H]; Q[(k[0], 22) + k[2:]] = [h[1] for h in H]
