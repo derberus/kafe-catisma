@@ -76,10 +76,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val fireLooking = HashSet<Int>()
     private val prefs = context.getSharedPreferences("ayarlar", Context.MODE_PRIVATE)
     private var settingsOpen = false
+    val menu = Menu(context, game, prefs).also { it.onSettings = { settingsOpen = true } }
     private val sliders = Array(2) { RectF() }
     private val bResume = RectF()
     private val bQuit = RectF()
-    private val bSettings = RectF()
     private val SENS_MIN = 0.2f
     private val SENS_MAX = 2.5f
 
@@ -144,9 +144,6 @@ class HudView(context: Context, private val game: Game) : View(context) {
     /** Üst köşedeki ayar ve para alanı: düğmeler buraya taşınamaz. */
     private val menuZone = RectF(0f, 0f, 250f, 92f)
     private val nadeRow = RectF()
-    private val menuBtns = Array(3) { RectF() }
-    private val modeBtns = Array(2) { RectF() }
-    private val teamBtns = Array(4) { RectF() }
     private val endBtns = Array(2) { RectF() }
     private val buyRows = Array(Weapons.all.size) { RectF() }
     private val bReady = RectF()
@@ -182,14 +179,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
             bUse.y = by
         }
         syncRects()
+        menu.layout(vw)
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
         bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
         bEdit.set(vw / 2f - 240f, 548f, vw / 2f + 240f, 618f)
         bEditOk.set(vw / 2f - 310f, 12f, vw / 2f - 10f, 88f)
         bEditReset.set(vw / 2f + 10f, 12f, vw / 2f + 310f, 88f)
-        for (i in 0..2) menuBtns[i].set(vw / 2f - 220f, 452f + i * 100f, vw / 2f + 220f, 538f + i * 100f)
-        for (i in 0..1) modeBtns[i].set(vw / 2f - 340f + i * 346f, 206f, vw / 2f - 6f + i * 346f, 300f)
-        for (i in 0..3) teamBtns[i].set(vw / 2f - 340f + i * 172f, 318f, vw / 2f - 180f + i * 172f, 384f)
         endBtns[0].set(vw / 2f - 330f, 770f, vw / 2f - 20f, 860f)
         endBtns[1].set(vw / 2f + 20f, 770f, vw / 2f + 330f, 860f)
         val pw = 900f
@@ -199,7 +194,6 @@ class HudView(context: Context, private val game: Game) : View(context) {
         for (i in 0..1) sliders[i].set(vw / 2f - 380f, 285f + i * 145f, vw / 2f + 380f, 345f + i * 145f)
         bResume.set(vw / 2f + 30f, 680f, vw / 2f + 380f, 770f)
         bQuit.set(vw / 2f - 380f, 680f, vw / 2f - 30f, 770f)
-        bSettings.set(vw / 2f - 220f, 780f, vw / 2f + 220f, 860f)
         bClose.set(vw / 2f - 400f, 696f, vw / 2f - 40f, 770f)
     }
 
@@ -319,10 +313,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         when (game.phase) {
             Game.MENU -> {
-                for (k in 0..2) if (menuBtns[k].contains(x, y)) input.commands.add(Input.START_EASY + k)
-                for (k in 0..1) if (modeBtns[k].contains(x, y)) input.commands.add(Input.MODE + k)
-                for (k in 0..3) if (teamBtns[k].contains(x, y)) input.commands.add(Input.TEAM + k)
-                if (bSettings.contains(x, y)) settingsOpen = true
+                menu.tap(x, y)
                 return
             }
             Game.MATCH_END -> {
@@ -458,6 +449,15 @@ class HudView(context: Context, private val game: Game) : View(context) {
         prefs.edit().putFloat(if (k == 0) "bakma" else "nisan", v).apply()
     }
 
+    /** Geri tuşu: açık pencereyi kapatır; maçtaysa false döner. */
+    fun back(): Boolean {
+        if (editOpen) { drag = null; savePlaces(); editOpen = false; return true }
+        if (settingsOpen) { closeSettings(); return true }
+        if (game.phase != Game.MENU) return false
+        menu.back()
+        return true
+    }
+
     private fun closeSettings() {
         settingsOpen = false
         game.paused = false
@@ -537,18 +537,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.save()
         c.scale(scale, scale)
         when (game.phase) {
-            Game.MENU -> drawMenu(c)
+            Game.MENU -> menu.draw(c)
             Game.MATCH_END -> {
                 drawTop(c)
                 drawMatchEnd(c)
             }
             else -> drawPlay(c)
         }
-        if (game.loading > 0 || !game.mapReady) {
-            c.drawColor(Color.argb(235, 12, 14, 18))
-            c.drawText("HARİTA YÜKLENİYOR…", vw / 2f, 440f, big)
-            c.drawText("Bomba bölgeleri hazırlanıyor, birkaç saniye sürer", vw / 2f, 510f, small)
-        }
+        if (menu.introT < 0f && (game.loading > 0 || !game.mapReady)) menu.drawLoading(c)
         if (editOpen) drawEdit(c) else if (settingsOpen) drawSettings(c)
         c.restore()
         postInvalidateOnAnimation()
@@ -561,41 +557,6 @@ class HudView(context: Context, private val game: Game) : View(context) {
         small.textSize = size
         c.drawText(label, r.centerX(), r.centerY() + size * 0.36f, small)
         small.textSize = 26f
-    }
-
-    private fun drawMenu(c: Canvas) {
-        c.drawColor(Color.argb(120, 0, 0, 0))
-        big.textSize = 92f
-        c.drawText("KAFE ÇATIŞMA", vw / 2f, 125f, big)
-        big.textSize = 64f
-        val bombMode = game.wantMode == Game.BOMB
-        small.textAlign = Paint.Align.CENTER
-        c.drawText(if (bombMode) "Büyük harita  •  10 round: 5'inde sizin takım bombayı kurar, 5'inde rakip" else "Mahalle haritası  •  Rakip takımı yok et  •  5 roundu ilk alan kazanır", vw / 2f, 180f, small)
-        for (i in 0..1) {
-            val on = game.wantMode == i
-            button(c, modeBtns[i], if (i == 0) "NORMAL MOD" else "BOMBA KURMA", if (on) Color.argb(240, 190, 95, 20) else Color.argb(170, 50, 55, 70), 36f)
-            if (on) {
-                stroke.color = Color.WHITE
-                stroke.strokeWidth = 5f
-                c.drawRoundRect(modeBtns[i], 18f, 18f, stroke)
-                stroke.strokeWidth = 3f
-            }
-        }
-        for (i in 0..3) {
-            val on = game.teamSize == i + 1
-            button(c, teamBtns[i], "${i + 1}v${i + 1}", if (on) Color.argb(235, 40, 110, 200) else Color.argb(170, 50, 55, 70), 36f)
-            if (on) {
-                stroke.color = Color.WHITE
-                c.drawRoundRect(teamBtns[i], 14f, 14f, stroke)
-            }
-        }
-        c.drawText("Zorluk seç:", vw / 2f, 432f, text)
-        val names = arrayOf("KOLAY", "ORTA", "ZOR")
-        val cols = intArrayOf(Color.argb(220, 40, 120, 60), Color.argb(220, 170, 120, 30), Color.argb(220, 160, 40, 40))
-        for (i in 0..2) button(c, menuBtns[i], names[i], cols[i], 40f)
-        button(c, bSettings, "AYARLAR", Color.argb(200, 50, 55, 70), 32f)
-        small.textAlign = Paint.Align.CENTER
-        c.drawText("Sol: yürü  •  Sağ: bak  •  Mermi düğmesine basılı tutup kaydırarak ateş ederken nişan al  •  Silah kutusuna dokun: değiştir / tekli-otomatik", vw / 2f, 885f, small)
     }
 
     private fun drawTop(c: Canvas) {

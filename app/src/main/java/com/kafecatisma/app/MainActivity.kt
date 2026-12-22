@@ -18,6 +18,7 @@ class MainActivity : Activity() {
     private lateinit var sounds: Sounds
     private lateinit var game: Game
     private lateinit var glView: GLSurfaceView
+    private lateinit var hud: HudView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,7 +29,9 @@ class MainActivity : Activity() {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         sounds = Sounds(this)
-        game = Game(sounds)
+        // Son oynanan haritayla açılır; ilk açılışta liman
+        val prefs = getSharedPreferences("ayarlar", MODE_PRIVATE)
+        game = Game(sounds, prefs.getFloat("harita", World.LIMAN.toFloat()).toInt().coerceIn(0, World.COUNT - 1))
 
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(2)
@@ -51,7 +54,6 @@ class MainActivity : Activity() {
         }
         val renderer = Renderer(game, this)
         // Telefon zorlanırsa 3B görüntünün genişliği kademeli azalır: 1280 -> 1120 -> 960 -> 800, çok yavaşsa 640 (seçim hatırlanır)
-        val prefs = getSharedPreferences("ayarlar", MODE_PRIVATE)
         var maxW = prefs.getFloat("genislik2", 1120f)
         fun fit() {
             val w = glView.width
@@ -72,7 +74,9 @@ class MainActivity : Activity() {
         }
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-        val hud = HudView(this, game)
+        hud = HudView(this, game)
+        hud.menu.onExit = { finishAndRemoveTask() }
+        hud.menu.onIntro = { on -> if (on) sounds.introStart() else sounds.introStop() }
 
         val root = FrameLayout(this)
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
@@ -83,11 +87,10 @@ class MainActivity : Activity() {
         hideSystemBars()
     }
 
-    @Deprecated("Geri tuşu: maçtan menüye döner")
+    @Deprecated("Geri tuşu: açık sayfayı kapatır, maçtan menüye döner, ana menüde çıkışı sorar")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (game.phase == Game.MENU) super.onBackPressed()
-        else game.input.commands.add(Input.TO_MENU)
+        if (!hud.back()) game.input.commands.add(Input.TO_MENU)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -98,6 +101,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         glView.onPause()
+        sounds.introStop()
         game.input.fire = false
     }
 

@@ -176,6 +176,7 @@ class Input {
         const val START_HARD = 12
         const val TEAM = 20 // + takım boyu - 1 (1v1 .. 4v4)
         const val MODE = 24 // normal, 25: bomba
+        const val MAP = 50 // + harita numarası
         const val BUY = 100 // + silah numarası
     }
 }
@@ -271,7 +272,7 @@ class DmgText(val x: Float, val y: Float, val z: Float, val amount: Int, val hea
 class Feed(val killer: String, val killerTeam: Int, val how: String, val victim: String, val victimTeam: Int, val icon: Int, val head: Boolean) { var life = 6f }
 class Tracer(val x0: Float, val y0: Float, val z0: Float, val x1: Float, val y1: Float, val z1: Float) { var life = 0.05f }
 
-class Game(private val sounds: Sounds) {
+class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     companion object {
         const val MENU = 0
@@ -283,6 +284,12 @@ class Game(private val sounds: Sounds) {
         const val BUY_TIME = 12f
         const val ROUND_TIME = 105f
         const val R = 0.3f
+        /** Menü görüntüsü: kamera x, z, bakış, asker x, z, yön, kamera yüksekliği farkı, eğim. */
+        private val MENU_VIEW = arrayOf(
+            floatArrayOf(13.4f, 11.4f, 2.4f, 14.38f, 14.17f, 5.992f, 0f, 0.03f),
+            floatArrayOf(42f, 40f, -2.2f, 39.29f, 40.86f, 1.392f, 0f, 0.03f),
+            floatArrayOf(16f, 9.6f, 1.3f, 18.91f, 9.99f, 4.892f, 0f, 0.03f)
+        )
 
         // Bomba modu
         const val NORMAL = 0
@@ -331,8 +338,13 @@ class Game(private val sounds: Sounds) {
         const val B_FIGHT = 2
     }
 
-    @Volatile var world = World()
+    @Volatile var world = World(map)
         private set
+    /** Menüde seçilen harita; bomba modu yalnız büyük haritalarda oynanır. */
+    @Volatile var wantMap = map
+    val nextMap get() = if (wantMode == BOMB && wantMap == World.CARSI) World.MEYDAN else wantMap
+    /** Ana menüde kameranın önünde duran asker. */
+    val menuMan = Fighter().also { it.primary = Weapons.all[2]; it.slot = 1 }
     /** Seçili oyun türü (menüde) ve oynanan maçınki. */
     @Volatile var wantMode = NORMAL
     @Volatile var mode = NORMAL
@@ -355,7 +367,7 @@ class Game(private val sounds: Sounds) {
     @Volatile var mapReady = true
     val marks = arrayOf(Mark("A"), Mark("B"), Mark("BOMBA"))
     val attacking get() = player.team == atkTeam
-    val roundTime get() = if (mode == BOMB) BOMB_ROUND else ROUND_TIME
+    val roundTime get() = if (mode == BOMB) BOMB_ROUND else if (world.big) 150f else ROUND_TIME
     val input = Input()
     val player = Fighter()
     /** Oyuncu dahil sahadaki herkes. */
@@ -458,7 +470,7 @@ class Game(private val sounds: Sounds) {
     /** Maçı başlatır; gerekiyorsa önce haritayı değiştirir. */
     fun startMatch(diff: Int) {
         mode = wantMode
-        if (world.big != (mode == BOMB)) { mapReady = false; world = World(mode == BOMB) }
+        if (world.id != nextMap) { mapReady = false; world = World(nextMap) }
         difficulty = diff
         pScore = 0
         bScore = 0
@@ -719,20 +731,17 @@ class Game(private val sounds: Sounds) {
 
         when (phase) {
             MENU -> {
-                menuSpin += dt * 0.12f
-                if (world.big) {
-                    player.x = 33.5f + cos(menuSpin) * 7f
-                    player.z = 47f + sin(menuSpin) * 5.4f
-                    player.y = 0.6f
-                    player.yaw = atan2(player.x - 33.5f, -(player.z - 47f)) + 0.5f
-                    player.pitch = 0.04f
-                    return
-                }
-                player.x = 12f + cos(menuSpin) * 5f
-                player.z = 8f + sin(menuSpin) * 4f
-                player.y = 0f
-                player.yaw = atan2(12f - player.x, -(8f - player.z))
-                player.pitch = -0.1f
+                menuSpin += dt
+                // Kamera yerinde hafifçe salınır, asker sağda durur: x, z, bakış; asker x, z, yön
+                val m = MENU_VIEW[world.id]
+                player.x = m[0] + sin(menuSpin * 0.31f) * 0.05f
+                player.z = m[1] + cos(menuSpin * 0.23f) * 0.05f
+                player.y = m[6] + sin(menuSpin * 0.47f) * 0.012f
+                player.yaw = m[2] + sin(menuSpin * 0.19f) * 0.018f
+                player.pitch = m[7] + sin(menuSpin * 0.27f) * 0.006f
+                menuMan.x = m[3]
+                menuMan.z = m[4]
+                menuMan.yaw = m[5]
                 return
             }
             BUY -> {
@@ -907,15 +916,19 @@ class Game(private val sounds: Sounds) {
         f.z += dz
     }
 
+    /** Menü düğmesi sesi. */
+    fun uiClick() = sounds.click(0.7f)
+
     private fun command(c: Int) {
         when {
             c in Input.START_EASY..Input.START_HARD -> {
                 val d = c - Input.START_EASY
                 // Harita değişecekse önce yazı görünsün
-                if (world.big != (wantMode == BOMB)) { loading = 4; loadDiff = d } else if (loading == 0) startMatch(d)
+                if (world.id != nextMap) { loading = 4; loadDiff = d } else if (loading == 0) startMatch(d)
             }
             c == Input.MODE -> wantMode = NORMAL
             c == Input.MODE + 1 -> wantMode = BOMB
+            c in Input.MAP until Input.MAP + World.COUNT -> wantMap = c - Input.MAP
             c in Input.TEAM..Input.TEAM + 3 -> teamSize = c - Input.TEAM + 1
             c == Input.TO_MENU -> { phase = MENU; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
             c == Input.SPEC_NEXT -> specStep(1)
@@ -2078,9 +2091,9 @@ class Game(private val sounds: Sounds) {
     private fun botPickPatrol(b: Fighter) {
         val s = b.ai ?: return
         if (mode == BOMB) { botTask(b); return }
-        val t = ROUND_TIME - phaseT
+        val t = roundTime - phaseT
         val foes = enemiesOf(b)
-        val chase = foes.isNotEmpty() && phase == LIVE && t > 45f && Random.nextFloat() < 0.6f
+        val chase = foes.isNotEmpty() && phase == LIVE && t > (if (world.big) 28f else 45f) && Random.nextFloat() < 0.6f
         val e = if (chase) foes[Random.nextInt(foes.size)] else null
         // Karşı takımın başladığı kenar (rakip için batı, bizim takım için doğu)
         val edge = if (b.team == 0) world.nodes.maxOf { it[0] } else world.nodes.minOf { it[0] }
@@ -2092,7 +2105,7 @@ class Game(private val sounds: Sounds) {
             var sc = Random.nextFloat() * 9f
             if (d < 7f) sc -= 14f
             if (d > 28f) sc -= (d - 28f) * 0.6f
-            sc -= if (e != null) dist(n[0], n[1], e.x, e.z) * 0.7f else abs(n[0] - edge) * 0.12f
+            sc -= if (e != null) dist(n[0], n[1], e.x, e.z) * 0.7f else abs(n[0] - edge) * (if (world.big) 0.3f else 0.12f)
             for (o in fighters) {
                 val q = o.ai ?: continue
                 if (o === b || o.team != b.team || !o.alive) continue
@@ -2134,7 +2147,7 @@ class Game(private val sounds: Sounds) {
         }
         val a = world.nearestNode(b.x, b.z, true)
         val c = world.nearestNode(x, z, true)
-        s.path = if (mode == BOMB && dist(b.x, b.z, x, z) > 30f) world.path(a, c, 1.1f, s.route) else world.path(a, c)
+        s.path = if (world.big && dist(b.x, b.z, x, z) > 30f) world.path(a, c, 1.1f, s.route) else world.path(a, c)
         s.pathI = 0
         s.stuckT = 0f
     }

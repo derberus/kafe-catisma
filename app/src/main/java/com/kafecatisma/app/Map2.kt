@@ -1,12 +1,12 @@
 package com.kafecatisma.app
 
-/** Büyük harita verisi: araclar/build_map2.py üretir, elle değiştirmeyin. Kutular x0 y0 z0 x1 y1 z1 [renk malzeme katı]. */
-object Map2 {
-    const val W = 128f
-    const val D = 96f
-    val TEX = arrayOf("asphalt_02", "concrete_pavers_02", "cobblestone_square", "pavement_02", "hangar_concrete_floor", "factory_wall", "box_profile_metal_sheet", "container_side", "grey_plaster_03", "worn_plaster_wall", "brick_wall_09", "leafy_grass", "painted_concrete_02", "worn_planks", "rusty_metal_02")
-    val TEX_SCALE = floatArrayOf(5.0f, 2.4f, 2.6f, 3.2f, 5.0f, 2.6f, 2.6f, 2.5f, 3.0f, 3.0f, 2.2f, 3.0f, 3.0f, 2.0f, 2.0f)
-    val BOXES =
+/** Taş Meydan haritasının verisi: araclar/build_map2.py üretir, elle değiştirmeyin. Kutular x0 y0 z0 x1 y1 z1 [renk malzeme katı]. */
+object Map2 : MapData {
+    override val W = 128f
+    override val D = 96f
+    override val TEX = arrayOf("asphalt_02", "concrete_pavers_02", "cobblestone_square", "pavement_02", "hangar_concrete_floor", "factory_wall", "box_profile_metal_sheet", "container_side", "grey_plaster_03", "worn_plaster_wall", "brick_wall_09", "leafy_grass", "painted_concrete_02", "worn_planks", "rusty_metal_02")
+    override val TEX_SCALE = floatArrayOf(5.0f, 2.4f, 2.6f, 3.2f, 5.0f, 2.6f, 2.6f, 2.5f, 3.0f, 3.0f, 2.2f, 3.0f, 3.0f, 2.0f, 2.0f)
+    override val BOXES =
         "0 -0.15 0 128 -0.02 96 9868950 20 1;6 -0.15 6 122 0.13 8.6 11184810 21 1;22 -0.15 14.4 84 0.13 17 11184810 21 " +
         "1;6 -0.15 8.6 8.6 0.13 87.4 11184810 21 1;19.4 -0.15 17 22 0.13 80 11184810 21 1;6 -0.15 87.4 122 0.13 90 1118" +
         "4810 21 1;22 -0.15 80 76 0.13 82 11184810 21 1;119.4 -0.15 8.6 122 0.13 87.4 11184810 21 1;112 -0.15 17 114.6 " +
@@ -36,7 +36,7 @@ object Map2 {
         "26 1;88.3 6.5 62.85 89.7 6.6 63.15 16774882 7 0;95.3 6.5 62.85 96.7 6.6 63.15 16774882 7 0;102.3 6.5 62.85 103" +
         ".7 6.6 63.15 16774882 7 0;88.3 6.5 76.85 89.7 6.6 77.15 16774882 7 0;95.3 6.5 76.85 96.7 6.6 77.15 16774882 7 " +
         "0;102.3 6.5 76.85 103.7 6.6 77.15 16774882 7 0"
-    val SOLIDS =
+    override val SOLIDS =
         "0 0 0 15 12 6;15 0 0 33 9 6;33 0 0 51 12 6;51 0 0 72 9 6;72 0 0 90 12 6;90 0 0 108 9 6;108 0 0 128 12 6;0 0 90" +
         " 18 9 96;18 0 90 36 12 96;36 0 90 57 9 96;57 0 90 78 12 96;78 0 90 102 9 96;102 0 90 128 9 96;0 0 6 6 9 27;0 0" +
         " 27 6 12 48;0 0 48 6 9 69;0 0 69 6 9 90;122 0 6 128 12 27;122 0 27 128 9 45;122 0 45 128 12 66;122 0 66 128 9 " +
@@ -101,17 +101,17 @@ object Map2 {
         "83 7.47 3.72 70.17;120.53 0 72.83 120.87 3.78 73.17;5.61 0 45.14 6.49 1.2 46.06;121.51 0 39.74 122.39 1.2 40.6" +
         "6;42.61 0 24.54 43.49 1.2 25.46;74.56 0 61.49 75.44 1.2 62.41;110.3 0 34.4 111.6 1.12 35.7;110.65 0 32.75 111." +
         "35 0.7 33.65"
-    val PROPS =
+    override val PROPS =
         "3 77.2 40.5 0;1 80.5 53.5 180;2 88.4 55.4 90;0 27 13.1 90;2 49.5 10 270;1 68 9.8 90;0 97.5 9.9 270;1 24 86.2 2" +
         "70;0 44.5 83.6 90;3 71.5 85.9 270;2 98.5 85.8 90;0 17.4 24 0;1 10.4 20 180;2 17.6 72.4 180;0 116.4 74.5 0"
-    val ATTACK =
+    override val ATTACK =
         "9.8 47;9.8 44.6;12.4 45.6;12.4 48.6;9.8 49.6"
-    val DEFEND =
+    override val DEFEND =
         "118.4 47;118.4 44.4;116 45.4;116 48.8;118.4 49.6"
-    val SITES =
+    override val SITES =
         "93.2 21.8 102.4 30.2;92 66 100.4 74.4"
-    val LIGHTS =
+    override val LIGHTS =
         "86 6.2 64;86 6.2 76;93 6.2 64;93 6.2 76;100 6.2 64;100 6.2 76;106.5 6.2 64;106.5 6.2 76"
     /** İçi lambalı kapalı alan: x0 z0 x1 z1 yükseklik */
-    val INDOOR = floatArrayOf(82.0f, 58.0f, 110.0f, 82.0f, 7.1f)
+    override val INDOOR = floatArrayOf(82.0f, 58.0f, 110.0f, 82.0f, 7.1f)
 }

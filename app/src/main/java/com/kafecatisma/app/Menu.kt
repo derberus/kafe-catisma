@@ -1,0 +1,560 @@
+package com.kafecatisma.app
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Açılış animasyonu, ana menü, oyun kurma sayfası ve yükleme ekranı. Ölçüler HudView ile aynı: yükseklik 900, genişlik vw.
+ * Yazı ve harf resimleri: araclar/build_logo.py; açılışın sesi: araclar/build_intro.py.
+ */
+class Menu(private val context: Context, private val game: Game, private val prefs: SharedPreferences) {
+
+    companion object {
+        const val HOME = 0
+        const val PLAY = 1
+        const val GUNS = 2
+        const val HELP = 3
+        const val EXIT = 4
+
+        // Açılışın zamanları (saniye); ses dosyasıyla aynı
+        private val HIT = floatArrayOf(0.95f, 1.2f, 1.45f, 1.7f, 1.95f)
+        private const val BOOM = 2.7f
+        /** Harita bu ana kadar yüklenmediyse açılış burada bekler. */
+        private const val HOLD = 4.1f
+        private const val END = 5f
+
+        // build_logo.py yerleşimi: harflerin logo içindeki yeri
+        private const val LW = 1166f
+        private const val LH = 418f
+        private val LX = floatArrayOf(0f, 236f, 437f, 678f, 904f)
+        private const val LTOP = 92f
+        private const val RX = 580.5f
+        private const val RY = 243f
+    }
+
+    /** Açılışın kaçıncı saniyesi; -1: bitti. */
+    var introT = 0f
+        private set
+    var page = HOME
+        private set
+    var onExit: () -> Unit = {}
+    var onSettings: () -> Unit = {}
+    /** Açılış sesi başlasın / sussun. */
+    var onIntro: (Boolean) -> Unit = {}
+
+    private var diff = prefs.getFloat("zorluk", 1f).toInt().coerceIn(0, 2)
+    private var pageT = 0f
+    private var clock = 0f
+    private var last = 0L
+    private var started = false
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
+    private val pic = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val font = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val thin = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val r = RectF()
+
+    private fun open(f: String): Bitmap = context.assets.open(f).use { BitmapFactory.decodeStream(it) }
+    private val letters: Array<Bitmap> by lazy { Array(5) { open("logo/${"nexus"[it]}.png") } }
+    private val guns: Bitmap by lazy { open("logo/guns.png") }
+    private val ring: Bitmap by lazy { open("logo/halka.png") }
+    private val logo: Bitmap by lazy { open("logo/logo.png") }
+    private val shade: Bitmap by lazy { open("logo/golge.png") }
+    private val maps = arrayOfNulls<Bitmap>(World.COUNT)
+    private fun mapPic(i: Int) = maps[i] ?: open("harita/$i.jpg").also { maps[i] = it }
+    private val icons: Array<Bitmap> by lazy { Array(6) { open("icons/w$it.png") } }
+
+    private var vw = 1600f
+    private val home = Array(5) { RectF() }
+    private val cards = Array(World.COUNT) { RectF() }
+    private val modes = Array(2) { RectF() }
+    private val teams = Array(4) { RectF() }
+    private val diffs = Array(3) { RectF() }
+    private val bStart = RectF()
+    private val bBack = RectF(60f, 26f, 250f, 92f)
+    private val bYes = RectF()
+    private val bNo = RectF()
+
+    init {
+        // Son seçimler hatırlanır
+        if (prefs.getFloat("mod", 0f) > 0.5f) game.wantMode = Game.BOMB
+        game.teamSize = prefs.getFloat("takim", game.teamSize.toFloat()).toInt().coerceIn(1, 4)
+        game.wantMap = prefs.getFloat("harita", game.wantMap.toFloat()).toInt().coerceIn(0, World.COUNT - 1)
+    }
+
+    fun layout(w: Float) {
+        vw = w
+        home[0].set(70f, 296f, 560f, 402f)
+        for (i in 1..4) home[i].set(70f, 418f + (i - 1) * 92f, 500f, 496f + (i - 1) * 92f)
+        val cw = (vw - 140f - 48f) / 3f
+        val ch = min(cw / 2.162f, 292f)
+        for (i in cards.indices) cards[i].set(70f + i * (cw + 24f), 116f, 70f + i * (cw + 24f) + cw, 116f + ch + 92f)
+        for (i in 0..1) modes[i].set(70f + i * 292f, 562f, 350f + i * 292f, 642f)
+        for (i in 0..3) teams[i].set(700f + i * 128f, 562f, 818f + i * 128f, 642f)
+        for (i in 0..2) diffs[i].set(70f + i * 195f, 720f, 253f + i * 195f, 800f)
+        bStart.set(vw - 420f, 700f, vw - 70f, 812f)
+        bYes.set(vw / 2f - 300f, 500f, vw / 2f - 15f, 590f)
+        bNo.set(vw / 2f + 15f, 500f, vw / 2f + 300f, 590f)
+    }
+
+    private fun go(p: Int) { page = p; pageT = 0f }
+
+    /** Geri tuşu: açık sayfayı kapatır, ana sayfadaysa çıkışı sorar. */
+    fun back() {
+        if (introT >= 0f) skip() else if (page == HOME) go(EXIT) else go(HOME)
+    }
+
+    private fun skip() {
+        if (game.mapReady && introT < HOLD) { introT = HOLD; onIntro(false) }
+    }
+
+    /** Deneme için: açılışı verilen saniyeye getirir. */
+    fun seek(t: Float) { introT = t; started = true; last = 0L }
+    /** Deneme için: açılan sayfanın kayma hareketini bitirir. */
+    fun settle() { pageT = 5f; last = 0L }
+
+    fun tap(x: Float, y: Float) {
+        if (introT >= 0f) { skip(); return }
+        when (page) {
+            HOME -> for (i in home.indices) if (home[i].contains(x, y)) {
+                game.uiClick()
+                when (i) {
+                    0 -> go(PLAY)
+                    1 -> go(GUNS)
+                    2 -> onSettings()
+                    3 -> go(HELP)
+                    else -> go(EXIT)
+                }
+                return
+            }
+            EXIT -> {
+                if (bYes.contains(x, y)) { game.uiClick(); onExit() }
+                if (bNo.contains(x, y)) { game.uiClick(); go(HOME) }
+            }
+            else -> {
+                if (bBack.contains(x, y)) { game.uiClick(); go(HOME); return }
+                if (page == PLAY) tapPlay(x, y)
+            }
+        }
+    }
+
+    private fun tapPlay(x: Float, y: Float) {
+        for (i in cards.indices) if (cards[i].contains(x, y)) {
+            game.wantMap = i
+            // İlk haritada bomba bölgesi yok: seçilirse tür takım savaşına döner
+            if (i == World.CARSI) game.wantMode = Game.NORMAL
+            chosen()
+        }
+        for (i in 0..1) if (modes[i].contains(x, y)) { game.wantMode = i; game.wantMap = game.nextMap; chosen() }
+        for (i in 0..3) if (teams[i].contains(x, y)) { game.teamSize = i + 1; chosen() }
+        for (i in 0..2) if (diffs[i].contains(x, y)) { diff = i; chosen() }
+        if (bStart.contains(x, y)) {
+            game.uiClick()
+            game.input.commands.add(Input.START_EASY + diff)
+            page = HOME
+        }
+    }
+
+    private fun chosen() {
+        game.uiClick()
+        prefs.edit().putFloat("mod", game.wantMode.toFloat()).putFloat("takim", game.teamSize.toFloat()).putFloat("harita", game.wantMap.toFloat()).putFloat("zorluk", diff.toFloat()).apply()
+    }
+
+    // ================= Çizim =================
+
+    /** Geçen süre: takılan karede animasyon sıçramaz. */
+    private fun tick(): Float {
+        val now = System.nanoTime()
+        val dt = if (last == 0L) 0f else min(0.05f, (now - last) / 1e9f)
+        last = now
+        clock += dt
+        return dt
+    }
+
+    private fun ease(t: Float): Float { val k = 1f - t.coerceIn(0f, 1f); return 1f - k * k * k }
+
+    private fun put(c: Canvas, b: Bitmap, x: Float, y: Float, w: Float, h: Float, a: Float = 1f) {
+        if (a <= 0.004f) return
+        pic.alpha = (255 * a.coerceIn(0f, 1f)).toInt()
+        r.set(x, y, x + w, y + h)
+        c.drawBitmap(b, null, r, pic)
+    }
+
+    private fun say(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int = Color.WHITE, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = true) {
+        val p = if (bold) font else thin
+        p.textSize = size
+        p.color = color
+        p.textAlign = align
+        c.drawText(s, x, y, p)
+    }
+
+    /** Uzun yazı verilen genişliğe sığana kadar küçülür. */
+    private fun fit(c: Canvas, s: String, x: Float, y: Float, size: Float, w: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = false) {
+        val p = if (bold) font else thin
+        p.textSize = size
+        val m = p.measureText(s)
+        say(c, s, x, y, if (m > w) size * w / m else size, color, align, bold)
+    }
+
+    /** Sağ kenarı eğik kesilmiş düğme. */
+    private fun slab(c: Canvas, q: RectF, color: Int, edge: Int = 0, dx: Float = 0f) {
+        val k = min(26f, q.height() * 0.3f)
+        path.reset()
+        path.moveTo(q.left + dx, q.top)
+        path.lineTo(q.right + dx, q.top)
+        path.lineTo(q.right + dx - k, q.bottom)
+        path.lineTo(q.left + dx, q.bottom)
+        path.close()
+        fill.color = color
+        c.drawPath(path, fill)
+        if (edge != 0) {
+            fill.color = edge
+            c.drawRect(q.left + dx, q.top, q.left + dx + 7f, q.bottom, fill)
+        }
+    }
+
+    private val ORANGE = Color.rgb(255, 132, 24)
+    private val DARK = Color.argb(205, 16, 19, 26)
+    private val GREY = Color.argb(215, 205, 212, 222)
+
+    fun draw(c: Canvas) {
+        val dt = tick()
+        if (introT >= 0f) {
+            if (!started) { started = true; onIntro(true) }
+            introT = if (introT < HOLD && introT + dt >= HOLD && !game.mapReady) HOLD - 0.001f else introT + dt
+            if (introT >= END) { introT = -1f; pageT = 5f } else { drawIntro(c, introT); return }
+        }
+        pageT += dt
+        when (page) {
+            PLAY -> drawPlay(c)
+            GUNS -> drawGuns(c)
+            HELP -> drawHelp(c)
+            else -> { drawHome(c, 1f); if (page == EXIT) drawExit(c) }
+        }
+    }
+
+    private fun drawHome(c: Canvas, k: Float) {
+        put(c, shade, 0f, 0f, min(1050f, vw * 0.62f), 900f, k)
+        if (introT < 0f) put(c, logo, 46f, 34f, LW * 0.56f, (LH + 24f) * 0.56f)
+        val names = arrayOf("OYUNA BAŞLA", "SİLAHLAR", "AYARLAR", "NASIL OYNANIR", "ÇIKIŞ")
+        for (i in home.indices) {
+            // Düğmeler sırayla soldan kayarak gelir
+            val a = ease((pageT - i * 0.05f) / 0.3f) * k
+            val dx = (a - 1f) * 420f
+            val q = home[i]
+            if (i == 0) {
+                val glow = 0.5f + 0.5f * sin(clock * 2.6f)
+                slab(c, q, Color.argb((245 * a).toInt(), 214 + (24 * glow).toInt(), 92 + (22 * glow).toInt(), 12), Color.argb((255 * a).toInt(), 255, 226, 170), dx)
+                say(c, names[i], q.left + dx + 40f, q.centerY() + 17f, 47f, Color.argb((255 * a).toInt(), 255, 255, 255))
+                // Oynat üçgeni
+                path.reset()
+                path.moveTo(q.right + dx - 82f, q.centerY() - 20f)
+                path.lineTo(q.right + dx - 48f, q.centerY())
+                path.lineTo(q.right + dx - 82f, q.centerY() + 20f)
+                path.close()
+                fill.color = Color.argb((255 * a).toInt(), 255, 255, 255)
+                c.drawPath(path, fill)
+            } else {
+                slab(c, q, Color.argb((205 * a).toInt(), 16, 19, 26), Color.argb((255 * a).toInt(), 255, 132, 24), dx)
+                say(c, names[i], q.left + dx + 40f, q.centerY() + 12f, 34f, Color.argb((240 * a).toInt(), 236, 240, 246))
+            }
+        }
+        // Sağ altta: son seçilen oyun
+        val s = World.NAMES[game.nextMap] + "  •  " + (if (game.wantMode == Game.BOMB) "Bomba kurma" else "Takım savaşı") + "  •  ${game.teamSize}v${game.teamSize}"
+        val a = (k * 255).toInt()
+        r.set(vw - 640f, 826f, vw - 40f, 876f)
+        fill.color = Color.argb(a * 150 / 255, 10, 12, 18)
+        c.drawRect(r.left, r.top, r.right, r.bottom, fill)
+        fit(c, s, vw - 60f, 860f, 26f, 560f, Color.argb(a * 230 / 255, 236, 240, 246), Paint.Align.RIGHT)
+    }
+
+    private fun head(c: Canvas, title: String) {
+        c.drawColor(Color.argb(216, 9, 11, 16))
+        slab(c, bBack, DARK, ORANGE)
+        path.reset()
+        path.moveTo(104f, 42f); path.lineTo(84f, 59f); path.lineTo(104f, 76f)
+        line.color = Color.WHITE
+        line.strokeWidth = 5f
+        c.drawPath(path, line)
+        say(c, "GERİ", 122f, 70f, 30f)
+        say(c, title, 290f, 76f, 48f)
+        put(c, logo, vw - 60f - LW * 0.19f, 14f, LW * 0.19f, (LH + 24f) * 0.19f)
+    }
+
+    private fun choice(c: Canvas, q: RectF, s: String, on: Boolean, size: Float) {
+        fill.color = if (on) Color.rgb(222, 100, 14) else DARK
+        c.drawRect(q.left, q.top, q.right, q.bottom, fill)
+        line.strokeWidth = if (on) 4f else 2f
+        line.color = if (on) Color.rgb(255, 214, 150) else Color.argb(90, 255, 255, 255)
+        c.drawRect(q.left, q.top, q.right, q.bottom, line)
+        fit(c, s, q.centerX(), q.centerY() + size * 0.36f, size, q.width() - 20f, if (on) Color.WHITE else GREY, Paint.Align.CENTER, true)
+    }
+
+    private fun drawPlay(c: Canvas) {
+        head(c, "OYUN KUR")
+        val bomb = game.wantMode == Game.BOMB
+        for (i in cards.indices) {
+            val q = cards[i]
+            val on = game.nextMap == i
+            val ph = q.height() - 92f
+            put(c, mapPic(i), q.left, q.top, q.width(), ph, if (on) 1f else 0.62f)
+            fill.color = if (on) Color.rgb(222, 100, 14) else DARK
+            c.drawRect(q.left, q.top + ph, q.right, q.bottom, fill)
+            fit(c, World.NAMES[i], q.left + 20f, q.top + ph + 44f, 38f, q.width() - 40f, Color.WHITE, bold = true)
+            fit(c, World.NOTES[i], q.left + 20f, q.top + ph + 76f, 23f, q.width() - 40f, Color.argb(225, 255, 255, 255))
+            line.strokeWidth = if (on) 6f else 2f
+            line.color = if (on) ORANGE else Color.argb(90, 255, 255, 255)
+            c.drawRect(q.left, q.top, q.right, q.bottom, line)
+            // Köşe etiketi
+            val tag = if (i == World.CARSI) (if (bomb) "BOMBA MODU YOK" else "KÜÇÜK") else "BÜYÜK"
+            font.textSize = 22f
+            val tw = font.measureText(tag) + 28f
+            fill.color = Color.argb(200, 10, 12, 18)
+            c.drawRect(q.right - tw - 4f, q.top + 4f, q.right - 4f, q.top + 44f, fill)
+            say(c, tag, q.right - tw / 2f - 4f, q.top + 32f, 22f, if (i == World.CARSI && bomb) Color.rgb(255, 150, 120) else Color.WHITE, Paint.Align.CENTER)
+        }
+        say(c, "OYUN TÜRÜ", 70f, 546f, 24f, GREY)
+        say(c, "TAKIM", 700f, 546f, 24f, GREY)
+        say(c, "ZORLUK", 70f, 704f, 24f, GREY)
+        choice(c, modes[0], "TAKIM SAVAŞI", !bomb, 32f)
+        choice(c, modes[1], "BOMBA KURMA", bomb, 32f)
+        for (i in 0..3) choice(c, teams[i], "${i + 1}v${i + 1}", game.teamSize == i + 1, 36f)
+        for (i in 0..2) choice(c, diffs[i], arrayOf("KOLAY", "ORTA", "ZOR")[i], diff == i, 32f)
+        val w = bStart.left - 700f - 30f
+        val note = if (bomb) arrayOf("10 round oynanır.", "5'inde sen kurarsın,", "5'inde rakip kurar.") else arrayOf("Rakip takımı yok et.", "5 roundu ilk alan", "maçı kazanır.")
+        for (k in 0..2) fit(c, note[k], 700f, 734f + k * 34f, 27f, w, GREY)
+        val glow = 0.5f + 0.5f * sin(clock * 2.6f)
+        slab(c, bStart, Color.rgb(36, 132 + (26 * glow).toInt(), 62), Color.rgb(190, 255, 200))
+        say(c, "BAŞLAT", bStart.centerX() - 6f, bStart.centerY() + 18f, 52f, Color.WHITE, Paint.Align.CENTER)
+    }
+
+    private fun drawGuns(c: Canvas) {
+        head(c, "SİLAHLAR")
+        val x1 = vw - 70f
+        val bx = 760f
+        say(c, "HASAR", bx, 146f, 22f, GREY)
+        val bw = (x1 - bx - 190f) / 3f
+        say(c, "ATIŞ HIZI", bx + bw, 146f, 22f, GREY)
+        say(c, "MENZİL", bx + bw * 2f, 146f, 22f, GREY)
+        say(c, "FİYAT", x1 - 20f, 146f, 22f, GREY, Paint.Align.RIGHT)
+        for ((i, w) in Weapons.all.withIndex()) {
+            val y = 162f + i * 138f
+            val a = ease((pageT - i * 0.05f) / 0.3f)
+            r.set(70f, y, x1, y + 124f)
+            slab(c, r, DARK, ORANGE, (a - 1f) * 300f)
+            val b = icons[w.id]
+            val ih = min(92f, 210f * b.height / b.width)
+            put(c, b, 100f + (210f - ih * b.width / b.height) / 2f, y + 62f - ih / 2f, ih * b.width / b.height, ih)
+            say(c, w.name, 340f, y + 56f, 38f)
+            fit(c, w.desc, 340f, y + 92f, 23f, bx - 370f, GREY)
+            bar(c, bx, y + 54f, bw - 40f, (w.damage * w.pellets / 144f).coerceIn(0.05f, 1f))
+            bar(c, bx + bw, y + 54f, bw - 40f, (0.075f / w.interval).coerceIn(0.05f, 1f))
+            bar(c, bx + bw * 2f, y + 54f, bw - 40f, (w.range / 120f).coerceIn(0.05f, 1f))
+            say(c, if (w.price == 0) "BEDAVA" else "${w.price} $", x1 - 40f, y + 74f, 32f, Color.rgb(140, 230, 150), Paint.Align.RIGHT)
+        }
+    }
+
+    private fun bar(c: Canvas, x: Float, y: Float, w: Float, f: Float) {
+        fill.color = Color.argb(120, 90, 96, 108)
+        c.drawRect(x, y, x + w, y + 16f, fill)
+        fill.color = ORANGE
+        c.drawRect(x, y, x + w * f * ease(pageT / 0.6f), y + 16f, fill)
+    }
+
+    private fun drawHelp(c: Canvas) {
+        head(c, "NASIL OYNANIR")
+        val t = arrayOf(
+            "YÜRÜ" to "Sol alttaki yuvarlağı parmağınla istediğin yöne it",
+            "BAK" to "Ekranın sağ yarısında parmağını kaydır",
+            "ATEŞ ET" to "Mermi düğmesine bas; basılı tutup kaydırınca nişan da alırsın",
+            "NİŞAN AL" to "Nişan düğmesi yakınlaştırır; Kartal'da dürbün açılır",
+            "SİLAH DEĞİŞTİR" to "Alttaki silah kutusuna dokun; tüfeğe tekrar dokun: tekli / otomatik",
+            "EL BOMBASI" to "Bomba düğmesi, sonra ateşe basılı tut: çizgi düşeceği yeri gösterir",
+            "SATIN AL" to "Round başında paranla silah al; rakip vurdukça para kazanırsın",
+            "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı"
+        )
+        for ((i, q) in t.withIndex()) {
+            val y = 126f + i * 90f
+            r.set(70f, y, vw - 70f, y + 78f)
+            slab(c, r, DARK, ORANGE, (ease((pageT - i * 0.04f) / 0.3f) - 1f) * 300f)
+            say(c, q.first, 104f, y + 51f, 32f, Color.rgb(255, 176, 92))
+            fit(c, q.second, 440f, y + 50f, 29f, vw - 560f, Color.rgb(236, 240, 246))
+        }
+    }
+
+    private fun drawExit(c: Canvas) {
+        c.drawColor(Color.argb(170, 6, 8, 12))
+        fill.color = Color.argb(245, 20, 24, 32)
+        c.drawRect(vw / 2f - 360f, 290f, vw / 2f + 360f, 640f, fill)
+        fill.color = ORANGE
+        c.drawRect(vw / 2f - 360f, 290f, vw / 2f + 360f, 297f, fill)
+        say(c, "Oyundan çıkılsın mı?", vw / 2f, 405f, 46f, Color.WHITE, Paint.Align.CENTER)
+        slab(c, bYes, Color.rgb(170, 46, 38))
+        say(c, "ÇIK", bYes.centerX() - 8f, bYes.centerY() + 14f, 38f, Color.WHITE, Paint.Align.CENTER)
+        slab(c, bNo, Color.rgb(56, 64, 78))
+        say(c, "VAZGEÇ", bNo.centerX() - 8f, bNo.centerY() + 14f, 38f, Color.WHITE, Paint.Align.CENTER)
+    }
+
+    /** Harita yüklenirken: haritanın resmi, adı ve hareketli çizgi. */
+    fun drawLoading(c: Canvas) {
+        tick()
+        val i = game.nextMap
+        val b = mapPic(i)
+        val k = max(vw / b.width, 900f / b.height) * 1.02f
+        put(c, b, (vw - b.width * k) / 2f, (900f - b.height * k) / 2f, b.width * k, b.height * k)
+        fill.color = Color.argb(205, 8, 10, 15)
+        c.drawRect(0f, 640f, vw, 900f, fill)
+        fill.color = ORANGE
+        c.drawRect(0f, 636f, vw, 641f, fill)
+        say(c, World.NAMES[i], 70f, 734f, 72f)
+        say(c, (if (game.wantMode == Game.BOMB) "Bomba kurma" else "Takım savaşı") + "  •  ${game.teamSize}v${game.teamSize}  •  " + World.NOTES[i], 72f, 784f, 28f, GREY, bold = false)
+        say(c, "HARİTA YÜKLENİYOR", vw - 70f, 784f, 28f, ORANGE, Paint.Align.RIGHT)
+        runner(c, 70f, 830f, vw - 140f)
+    }
+
+    private fun runner(c: Canvas, x: Float, y: Float, w: Float) {
+        fill.color = Color.argb(90, 255, 255, 255)
+        c.drawRect(x, y, x + w, y + 8f, fill)
+        val f = (clock * 0.7f) % 1.3f - 0.3f
+        fill.color = ORANGE
+        c.drawRect(x + w * max(0f, f), y, x + w * min(1f, f + 0.3f), y + 8f, fill)
+    }
+
+    /**
+     * Açılış: nişangâh kayıp kilitlenir, N E X U S harfleri birer atışla çakılır, kurma kolu çekilir,
+     * büyük patlamayla GUNS OF oturur; sonra yazı küçülüp menüdeki yerine gider.
+     */
+    private fun drawIntro(c: Canvas, t: Float) {
+        val out = ease((t - HOLD) / (END - HOLD))
+        if (out > 0f) drawHome(c, out)
+        c.drawColor(Color.argb((255 * (1f - out)).toInt(), 7, 8, 11))
+        val s0 = min(1.12f, (vw - 200f) / LW)
+        // Yazının ekrandaki yeri: ortadan menüdeki köşeye
+        val s = s0 + (0.56f - s0) * out
+        val ox = (vw - LW * s0) / 2f + (46f - (vw - LW * s0) / 2f) * out
+        val oy = 210f + (34f - 210f) * out
+        c.save()
+        // Atışlarda ekran titrer
+        var q = 0f
+        for (h in HIT) if (t >= h) q = max(q, 1f - (t - h) / 0.22f)
+        if (t >= BOOM) q = max(q, 2.6f * (1f - (t - BOOM) / 0.5f))
+        if (q > 0f) c.translate(sin(t * 173f) * 9f * q, cos(t * 211f) * 7f * q)
+
+        embers(c, t, 1f - out)
+        // Nişangâh: soldan gelir, hedefi bulur, yerine kilitlenir
+        val m = ease((t - 0.15f) / 0.6f)
+        if (t > 0.12f) {
+            val sway = 1f - m
+            val rx = ox + RX * s + (-vw * 0.36f * sway + sin(t * 9f) * 60f * sway)
+            val ry = oy + RY * s + cos(t * 7f) * 90f * sway
+            val pulse = if (t >= BOOM) 1f + 0.18f * max(0f, 1f - (t - BOOM) / 0.4f) else 1f
+            val rs = ring.width * s * (1f + 0.9f * sway) * pulse
+            c.save()
+            c.translate(rx, ry)
+            c.rotate(90f * ease((t - 0.15f) / 0.7f) + if (t in 2.15f..BOOM) 90f * ease((t - 2.15f) / 0.45f) else if (t > BOOM) 90f else 0f)
+            put(c, ring, -rs / 2f, -rs / 2f, rs, rs, min(1f, (t - 0.12f) / 0.3f))
+            c.restore()
+            if (t < HIT[0]) {
+                line.strokeWidth = 2f
+                line.color = Color.argb((110 * (1f - m * 0.8f)).toInt(), 255, 132, 24)
+                c.drawLine(0f, ry, vw, ry, line)
+                c.drawLine(rx, 0f, rx, 900f, line)
+            }
+        }
+        for (i in 0..4) {
+            val a = t - HIT[i]
+            if (a < 0f) continue
+            val b = letters[i]
+            // Harf büyükten küçüğe çarparak oturur
+            val z = 1f + 1.1f * (1f - ease(a / 0.13f))
+            val cx = ox + (LX[i] + b.width / 2f) * s
+            val cy = oy + (LTOP + b.height / 2f) * s
+            put(c, b, cx - b.width * s * z / 2f, cy - b.height * s * z / 2f, b.width * s * z, b.height * s * z, min(1f, a / 0.05f))
+            burst(c, cx, cy, a, i, s, 1f)
+        }
+        val g = t - BOOM
+        if (g >= 0f) {
+            val z = 1f + 2.4f * (1f - ease(g / 0.16f))
+            val cx = ox + (14f + guns.width / 2f) * s
+            val cy = oy + (8f + guns.height / 2f) * s
+            put(c, guns, cx - guns.width * s * z / 2f, cy - guns.height * s * z / 2f, guns.width * s * z, guns.height * s * z, min(1f, g / 0.06f))
+            burst(c, cx, cy, g, 7, s, 1.5f)
+            // Patlama halkası ve beyaz parlama
+            if (g < 0.7f) {
+                val f = g / 0.7f
+                line.strokeWidth = 26f * (1f - f) + 1f
+                line.color = Color.argb((150 * (1f - f)).toInt(), 255, 170, 80)
+                c.drawCircle(ox + RX * s, oy + RY * s, 120f + 1300f * ease(f), line)
+            }
+            if (g < 0.35f) c.drawColor(Color.argb((215 * (1f - g / 0.35f)).toInt(), 255, 236, 205))
+        }
+        c.restore()
+        if (t < HOLD && t > 3.1f) {
+            val a = min(1f, (t - 3.1f) / 0.4f)
+            if (game.mapReady) say(c, "Dokun ve başla", vw / 2f, 790f, 30f, Color.argb((190 * a).toInt(), 255, 255, 255), Paint.Align.CENTER, false)
+            else {
+                say(c, "YÜKLENİYOR", vw / 2f, 780f, 26f, Color.argb((210 * a).toInt(), 255, 190, 120), Paint.Align.CENTER)
+                runner(c, vw / 2f - 300f, 810f, 600f)
+            }
+        }
+    }
+
+    private fun rnd(i: Int, k: Int): Float {
+        val v = sin((i * 127 + k * 311) * 0.731f + k) * 43758.547f
+        return v - kotlin.math.floor(v)
+    }
+
+    /** Çarpma kıvılcımları ve namlu parlaması. */
+    private fun burst(c: Canvas, x: Float, y: Float, a: Float, seed: Int, s: Float, power: Float) {
+        if (a < 0.14f) {
+            val f = 1f - a / 0.14f
+            for (k in 0..3) {
+                fill.color = Color.argb((60 * f).toInt() + 20, 255, 205 - k * 14, 130 - k * 26)
+                c.drawCircle(x, y, (250f - k * 58f) * s * power * (0.7f + 0.3f * f), fill)
+            }
+        }
+        if (a > 0.8f) return
+        line.strokeCap = Paint.Cap.ROUND
+        for (k in 0 until 22) {
+            val life = 0.35f + 0.45f * rnd(seed, k)
+            if (a > life) continue
+            val an = (rnd(seed + 9, k) * 2f * PI).toFloat()
+            val v = (420f + 1100f * rnd(seed + 5, k)) * power
+            val f = 1f - a / life
+            val d = v * (1f - kotlin.math.exp(-a * 3.2f)) / 3.2f
+            val e = v * (1f - kotlin.math.exp(-max(0f, a - 0.03f) * 3.2f)) / 3.2f
+            line.strokeWidth = 1.5f + 3.5f * f
+            line.color = Color.argb((255 * f).toInt(), 255, 150 + (90 * f).toInt(), 40 + (120 * f).toInt())
+            c.drawLine(x + cos(an) * d, y + sin(an) * d + 620f * a * a, x + cos(an) * e, y + sin(an) * e + 620f * max(0f, a - 0.03f) * max(0f, a - 0.03f), line)
+        }
+        line.strokeCap = Paint.Cap.BUTT
+    }
+
+    /** Arkada yavaşça yükselen kor taneleri. */
+    private fun embers(c: Canvas, t: Float, k: Float) {
+        val a0 = min(1f, t / 1.2f) * k
+        for (i in 0 until 46) {
+            val sp = 26f + 70f * rnd(i, 3)
+            val y = 920f - (rnd(i, 1) * 940f + t * sp) % 940f
+            val x = rnd(i, 2) * vw + sin(t * (0.5f + rnd(i, 4)) + i) * 26f
+            val f = 0.35f + 0.65f * (0.5f + 0.5f * sin(t * (3f + 5f * rnd(i, 5)) + i * 2f))
+            fill.color = Color.argb((200 * a0 * f * (0.3f + 0.7f * y / 900f)).toInt().coerceIn(0, 255), 255, 120 + (70 * f).toInt(), 40)
+            c.drawCircle(x, y, 1.6f + 2.6f * rnd(i, 6), fill)
+        }
+    }
+}

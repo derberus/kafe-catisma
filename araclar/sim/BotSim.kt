@@ -34,24 +34,33 @@ class Sounds {
 /** Botları hızlandırılmış oynatır: temas süresi, takılma, yığılma ve kazanma oranı. Oyuncu yerinde durur. */
 private var dbg = 0
 fun main(args: Array<String>) {
-    // İki ayrı bulut işinde aynı anda koşar: "bomba" yeni modu, boş çağrı normal modu dener
-    if (args.isNotEmpty()) { izgara(World(true)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); return }
+    // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
+    if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
     kontrol()
+    takim()
+}
+
+/** Denenen harita. */
+private var harita = World.CARSI
+
+/** Takım savaşı: her takım boyu ve zorlukta tam maçlar. */
+private fun takim() {
     val dt = 1f / 30f
     (0 until 12).toList().parallelStream().forEach { job ->
         val size = job / 3 + 1
         val diff = job % 3
         val g = Game(Sounds())
         g.teamSize = size
+        g.wantMap = harita
         val contact = ArrayList<Float>()
         val length = ArrayList<Float>()
         val still = HashMap<String, Int>()
         var stuck = 0; var samples = 0; var piles = 0; var deaths = 0; var wins = 0; var losses = 0; var timeouts = 0
-        repeat(6) {
+        repeat(if (harita == World.CARSI) 6 else 2) {
             g.input.commands.add(Input.START_EASY + diff)
-            g.update(dt)
+            repeat(6) { g.update(dt) }
             var guard = 0
             var t = 0f; var seen = -1f; var last = g.phase
             val pos = HashMap<Fighter, FloatArray>()
@@ -83,7 +92,7 @@ fun main(args: Array<String>) {
                     }
                 } else if (last == Game.LIVE) {
                     length.add(t)
-                    if (t > 104f) timeouts++
+                    if (t > g.roundTime - 1f) timeouts++
                     when (g.lastWinner) { 1 -> wins++; 2 -> losses++ }
                     val d = g.fighters.filter { !it.alive && it !== g.player }
                     deaths += d.size
@@ -103,7 +112,7 @@ fun main(args: Array<String>) {
 /** Büyük harita: doğuş yerleri açık mı, her yere yol var mı, bölgelerde bomba kurulacak yer var mı, hesap süreleri. */
 private fun haritaDenetimi() {
     var t0 = System.nanoTime()
-    val w = World(true)
+    val w = World(harita)
     val ms = (System.nanoTime() - t0) / 1e6
     val bad = ArrayList<String>()
     for (s in w.attackSpawns.toList() + w.defendSpawns.toList()) if (w.blocked(s[0], s[1], 0.35f, 0f, 1.7f)) bad.add("dogus ${s[0]},${s[1]}")
@@ -112,12 +121,12 @@ private fun haritaDenetimi() {
     repeat(400) { val p = w.path(r.nextInt(w.nodes.size), r.nextInt(w.nodes.size), 1.1f, it); if (p.isEmpty()) none++; len += p.size }
     val us = (System.nanoTime() - t0) / 1e3 / 400
     fun walk(a: FloatArray, s: FloatArray): Float { val p = w.path(w.nearestNode(a[0], a[1], true), w.nearestNode((s[0] + s[2]) / 2, (s[1] + s[3]) / 2, true)); var d = 0f; for (i in 1 until p.size) d += hypot(w.nodes[p[i]][0] - w.nodes[p[i - 1]][0], w.nodes[p[i]][1] - w.nodes[p[i - 1]][1]); return d }
-    println("DBG harita2 ${if (bad.isEmpty() && none == 0) "tamam" else "HATA $bad"} kurulum=%.0f ms nokta=${w.nodes.size} yolsuz=$none yol=%.0f us uzaklik kuran A %.0f B %.0f savunan A %.0f B %.0f m".format(ms, us, walk(w.attackSpawns[0], w.sites[0]), walk(w.attackSpawns[0], w.sites[1]), walk(w.defendSpawns[0], w.sites[0]), walk(w.defendSpawns[0], w.sites[1])))
+    println("DBG harita$harita ${if (bad.isEmpty() && none == 0) "tamam" else "HATA $bad"} kurulum=%.0f ms nokta=${w.nodes.size} yolsuz=$none yol=%.0f us uzaklik kuran A %.0f B %.0f savunan A %.0f B %.0f m".format(ms, us, walk(w.attackSpawns[0], w.sites[0]), walk(w.attackSpawns[0], w.sites[1]), walk(w.defendSpawns[0], w.sites[0]), walk(w.defendSpawns[0], w.sites[1])))
 }
 
 private fun bombaMaci(size: Int, diff: Int): Game {
     val g = Game(Sounds()); g.teamSize = size
-    g.input.commands.add(Input.MODE + 1); g.input.commands.add(Input.START_EASY + diff)
+    g.input.commands.add(Input.MAP + harita); g.input.commands.add(Input.MODE + 1); g.input.commands.add(Input.START_EASY + diff)
     repeat(6) { g.update(1f / 60f) }
     return g
 }
@@ -144,7 +153,7 @@ private fun bombaKurallari() {
     fun go(g: Game, s: Int) { val a = g.world.sites[s]; val n = g.world.nodes.first { it[0] > a[0] + 0.5f && it[1] > a[1] + 0.5f && it[0] < a[2] - 0.5f && it[1] < a[3] - 0.5f }; g.player.x = n[0]; g.player.z = n[1]; g.player.y = 0f }
     fun plant(g: Game, s: Int) { go(g, s); freeze(g, 0.1f); g.input.use = true; freeze(g, 3.8f); g.input.use = false }
     var g = fresh(1)
-    ok(g.world.big && g.attacking && g.bomb.carrier === g.player, "ilk yarida oyuncu kurar, bomba onda")
+    ok(g.world.id == harita && g.attacking && g.bomb.carrier === g.player, "ilk yarida oyuncu kurar, bomba onda")
     g.input.use = true; freeze(g, 5f); ok(g.bomb.state == Bomb.CARRIED && g.canUse == 0, "bolge disinda kurulmaz"); g.input.use = false
     go(g, 0); freeze(g, 0.1f); ok(g.canUse == 1, "bolgede KUR dugmesi"); g.input.use = true; freeze(g, 2f); g.input.use = false; freeze(g, 0.2f)
     ok(g.bomb.state == Bomb.CARRIED && g.useFrac == 0f, "yarida birakinca sifirlanir")

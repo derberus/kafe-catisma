@@ -30,6 +30,22 @@ object Mat {
     const val T_PAVE = 29f
 }
 
+/** Büyük harita verisi: araclar/build_map2.py üretir. */
+interface MapData {
+    val W: Float
+    val D: Float
+    val TEX: Array<String>
+    val TEX_SCALE: FloatArray
+    val BOXES: String
+    val SOLIDS: String
+    val PROPS: String
+    val ATTACK: String
+    val DEFEND: String
+    val SITES: String
+    val LIGHTS: String
+    val INDOOR: FloatArray
+}
+
 /** Haritaya yerleşik 3B model (araba vb.): model sırası Renderer.propModels ile aynı. yaw derece. */
 class Prop(val model: Int, val x: Float, val z: Float, val yaw: Float)
 
@@ -59,13 +75,25 @@ class RayHit {
  * çevresinde caddeler, park etmiş arabalar, arka sokak, inşaat alanı, konteyner sahası ve
  * büyük bir depo. Ölçüler metre; x doğu, z güney, y yukarı.
  */
-class World(val big: Boolean = false) {
+class World(val id: Int = 0) {
+    companion object {
+        // Harita numaraları; adları menüde ve yükleme ekranında görünür
+        const val CARSI = 0
+        const val MEYDAN = 1
+        const val LIMAN = 2
+        const val COUNT = 3
+        val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN")
+        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi")
+    }
+    /** Büyük haritaların verisi (Map2.kt, Map3.kt); ilk harita kodla kurulur. */
+    val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; else -> null }
+    val big = data != null
     val boxes = ArrayList<Box>()
     val solids = ArrayList<Box>()
     val lights = ArrayList<FloatArray>()
     val props = ArrayList<Prop>()
-    val W = if (big) Map2.W else 64f
-    val D = if (big) Map2.D else 48f
+    val W = data?.W ?: 64f
+    val D = data?.D ?: 48f
     val H = 3f
     // Kafenin haritadaki yeri ve iç ölçüleri
     val cafeX = 20f
@@ -79,13 +107,12 @@ class World(val big: Boolean = false) {
     val nodes = ArrayList<FloatArray>()
     lateinit var links: Array<IntArray>
 
-    val playerSpawn = floatArrayOf(10f, 26f)
     val playerSpawnYaw = 1.57f
     val botSpawns = arrayOf(floatArrayOf(50f, 27f), floatArrayOf(55f, 10.5f), floatArrayOf(34f, 37.5f))
     /** Oyuncunun takımı: batı caddesi (ilki oyuncunun yeri). */
-    val allySpawns = arrayOf(floatArrayOf(10f, 26f), floatArrayOf(10f, 24.2f), floatArrayOf(13.8f, 26.2f), floatArrayOf(10f, 27.8f))
+    val allySpawns: Array<FloatArray> = data?.let { rows(it.ATTACK) } ?: arrayOf(floatArrayOf(10f, 26f), floatArrayOf(10f, 24.2f), floatArrayOf(13.8f, 26.2f), floatArrayOf(10f, 27.8f))
     /** Rakip takım: her round depo ya da arka sokak. */
-    val enemySpawns = arrayOf(
+    val enemySpawns: Array<Array<FloatArray>> = data?.let { arrayOf(rows(it.DEFEND)) } ?: arrayOf(
         // depo arkası, konteyner sahası (kuzeydoğu), güneydoğu köşesi: hepsi oyuncudan 45+ m uzakta
         arrayOf(floatArrayOf(60.4f, 22.2f), floatArrayOf(57.2f, 25.4f), floatArrayOf(57.2f, 28.6f), floatArrayOf(60.4f, 15.8f)),
         arrayOf(floatArrayOf(57.2f, 6.2f), floatArrayOf(50.8f, 6.2f), floatArrayOf(54f, 6.2f), floatArrayOf(54f, 12.6f)),
@@ -93,11 +120,11 @@ class World(val big: Boolean = false) {
     )
 
     /** Lambayla aydınlanan kapalı alan: x0 z0 x1 z1 yükseklik. */
-    val indoor: FloatArray = if (big) Map2.INDOOR else floatArrayOf(cafeX, cafeZ, cafeX + CW, cafeZ + CD, 3.2f)
+    val indoor: FloatArray = data?.INDOOR ?: floatArrayOf(cafeX, cafeZ, cafeX + CW, cafeZ + CD, 3.2f)
     // Bomba modu (büyük harita): kuran takım batıdan, imha eden doğudan başlar; bölgeler x0 z0 x1 z1
-    val attackSpawns: Array<FloatArray> = if (big) rows(Map2.ATTACK) else emptyArray()
-    val defendSpawns: Array<FloatArray> = if (big) rows(Map2.DEFEND) else emptyArray()
-    val sites: Array<FloatArray> = if (big) rows(Map2.SITES) else emptyArray()
+    val attackSpawns: Array<FloatArray> = data?.let { rows(it.ATTACK) } ?: emptyArray()
+    val defendSpawns: Array<FloatArray> = data?.let { rows(it.DEFEND) } ?: emptyArray()
+    val sites: Array<FloatArray> = data?.let { rows(it.SITES) } ?: emptyArray()
 
     private fun rows(s: String): Array<FloatArray> = s.split(';').map { r -> r.split(' ').map { it.toFloat() }.toFloatArray() }.toTypedArray()
 
@@ -697,13 +724,14 @@ class World(val big: Boolean = false) {
     // ---------------- Bot yolları ----------------
 
     private fun loadBig() {
-        for (r in Map2.BOXES.split(';')) {
+        val m = data!!
+        for (r in m.BOXES.split(';')) {
             val v = r.split(' ')
             box(v[0].toFloat(), v[1].toFloat(), v[2].toFloat(), v[3].toFloat(), v[4].toFloat(), v[5].toFloat(), v[6].toInt(), v[7].toFloat(), v[8] == "1")
         }
-        for (r in rows(Map2.SOLIDS)) ghost(r[0], r[1], r[2], r[3], r[4], r[5])
-        for (r in rows(Map2.PROPS)) props.add(Prop(r[0].toInt(), r[1], r[2], r[3]))
-        for (r in rows(Map2.LIGHTS)) lights.add(r)
+        for (r in rows(m.SOLIDS)) ghost(r[0], r[1], r[2], r[3], r[4], r[5])
+        for (r in rows(m.PROPS)) props.add(Prop(r[0].toInt(), r[1], r[2], r[3]))
+        for (r in rows(m.LIGHTS)) lights.add(r)
     }
 
     private fun buildNodes() {

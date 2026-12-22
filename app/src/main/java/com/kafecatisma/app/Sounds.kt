@@ -21,6 +21,7 @@ import kotlin.random.Random
  * Açılışta WAV olarak önbelleğe yazılıp SoundPool'a yüklenir; böylece üst üste ve gecikmesiz çalınır.
  */
 class Sounds(context: Context) {
+    private val app = context
 
     private val sr = 44100
     private val pool = Mixer(SoundPool.Builder()
@@ -250,7 +251,23 @@ class Sounds(context: Context) {
         magOut(rate)
     }
 
-    fun release() = pool.release()
+    fun release() { introStop(); pool.release() }
+
+    private var intro: android.media.MediaPlayer? = null
+    /** Açılış animasyonunun sesi (araclar/build_intro.py). */
+    fun introStart() {
+        try {
+            intro = android.media.MediaPlayer.create(app, R.raw.s_intro)?.also { p ->
+                p.setOnCompletionListener { introStop() }
+                p.start()
+            }
+        } catch (_: Exception) { introStop() }
+    }
+    fun introStop() {
+        val p = intro ?: return
+        intro = null
+        try { p.release() } catch (_: Exception) {}
+    }
 
     /** Ayak sesi: yumuşak bas darbe + kısa sürtünme. */
     private fun synthStep(seed: Int): FloatArray {

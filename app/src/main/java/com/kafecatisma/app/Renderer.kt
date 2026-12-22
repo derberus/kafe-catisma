@@ -266,6 +266,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 }
                 base *= vC * 1.55;
                 spec = 0.08;
+            } else if (m == 19.0) {
+                // Deniz: iki yönde kayan dalga eğimi, gökyüzü yansıması
+                vec2 w = texture2D(uTex, vUV + uBlob.xy).rg + texture2D(uTex, vUV * 2.3 - uBlob.yx * 1.6).rg * 0.6 - 0.8;
+                n = normalize(vec3(-w.x * 0.42, 1.0, -w.y * 0.42));
+                base = vec3(0.045, 0.125, 0.150);
+                spec = 0.9;
+                refl = 0.04;
             } else if (m == 1.0) {
                 vec2 uv = vW.xz / 0.6;
                 vec2 f = fract(uv);
@@ -299,7 +306,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             float inside = step(uIn.x, vW.x) * step(vW.x, uIn.z) * step(uIn.y, vW.z) * step(vW.z, uIn.w) * step(vW.y, uInH);
             float ndl = max(dot(n, uSun), 0.0);
             if (leaf > 0.5) ndl = clamp((dot(n, uSun) + 0.6) / 1.6, 0.0, 1.0);
-            float sh = ndl > 0.0 ? shadow(vW + n * 0.05) : 0.0;
+            float sh = ndl > 0.0 ? ((m == 19.0 && (vW.z < -10.0 || vW.x < 0.0 || vW.x > uMapS.x)) ? 1.0 : shadow(vW + n * 0.05)) : 0.0;
             vec3 sunL = vec3(1.12, 1.0, 0.83) * ndl * sh;
             vec3 col;
             if (inside > 0.5) {
@@ -640,8 +647,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         mapTex.clear()
         mapBuf.clear()
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        texFiles = if (world.big) Map2.TEX else TEX_FILES
-        texScale = if (world.big) Map2.TEX_SCALE else TEX_SCALE
+        texFiles = world.data?.TEX ?: TEX_FILES
+        texScale = world.data?.TEX_SCALE ?: TEX_SCALE
         texStart = IntArray(texFiles.size)
         texCount = IntArray(texFiles.size)
         val data = MeshBuilder()
@@ -680,10 +687,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             c.vbo = if (d is FloatBuffer) upload(d) else buffer(GLES20.GL_ARRAY_BUFFER, d as ByteBuffer)
             mapBuf.add(c.vbo)
             c.index?.let { c.ibo = buffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, it as ByteBuffer); mapBuf.add(c.ibo) }
-            c.texId = own[c.tex] ?: load(c.tex, c.tex + if (c.tex == "yaprak" || c.tex == "isaret") ".png" else ".jpg")
+            c.texId = own[c.tex] ?: load(c.tex, c.tex + if (c.tex == "yaprak" || c.tex.startsWith("isaret")) ".png" else ".jpg")
         }
         skyTex = load("sky", "sky2.jpg", false)
-        cityParts = ModelLoader.loadCity(app, if (world.big) "city2" else "city") { give(it) }.toTypedArray()
+        cityParts = ModelLoader.loadCity(app, CITY[world.id]) { give(it) }.toTypedArray()
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         aoTex = makeAo(world)
         mapTex.add(aoTex)
@@ -909,7 +916,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.multiplyMV(q, 0, lv, 0, floatArrayOf(if (k and 1 == 0) 0f else world.W, if (k and 2 == 0) -0.2f else top, if (k and 4 == 0) 0f else world.D, 1f), 0)
             for (a in 0 until 3) { lo[a] = min(lo[a], q[a]); hi[a] = max(hi[a], q[a]) }
         }
-        Matrix.orthoM(lp, 0, lo[0], hi[0], lo[1], hi[1], -hi[2] - 1f, -lo[2] + 1f)
+        Matrix.orthoM(lp, 0, lo[0], hi[0], lo[1], hi[1], -hi[2] - (if (world.id == World.LIMAN) 30f else 1f), -lo[2] + 1f)
         Matrix.multiplyMM(shMat, 0, lp, 0, lv, 0)
 
         val ids = IntArray(3)
@@ -954,7 +961,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.multiplyMM(mvp, 0, shMat, 0, small200, 0)
             GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0)
             for (c in cityParts) {
-                if (c.flag == 3 || c.flag == 11 || c.flag == 20 || c.flag == 22) continue // ince teller ve uzak cepheler
+                if (c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22) continue // ince teller ve uzak cepheler
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
                 GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_SHORT, false, 24, 0)
                 if (c.flag == 1) {
@@ -1004,6 +1011,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun drawCity() {
         bindVbo(worldVbo)
         setModel(small200, vp)
+        // Deniz dokusunun kayması (bayrak 4)
+        seaT = (seaT + lastDt * 0.02f) % 10f
+        GLES20.glUniform4f(uBlobU, seaT, seaT * 0.7f, 0f, 0f)
         GLES20.glUniform4f(uTint, 1.3f, 1.3f, 1.3f, 1f)
         GLES20.glDisableVertexAttribArray(aMat)
         GLES20.glVertexAttrib1f(aMat, -1f)
@@ -1041,13 +1051,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_BYTE, true, 24, 8)
             GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 24, 12)
             GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_UNSIGNED_BYTE, true, 24, 20)
-            GLES20.glUniform1f(uMatU, when (c.flag) { 1 -> 15f; 2 -> 16f; else -> 14f })
+            GLES20.glUniform1f(uMatU, when (c.flag) { 1 -> 15f; 2 -> 16f; 4 -> 19f; else -> 14f })
             drawPart(c)
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         bindVbo(cubeVbo)
     }
 
+    private val CITY = arrayOf("city", "city2", "city3")
+    private var seaT = 0f
     private val NEAR2 = 24f * 24f
     private val ITEM_NEAR2 = 7f * 7f
     private val ITEM_FAR2 = 20f * 20f
@@ -1203,7 +1215,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val p = game.player
         val w = p.weapon
         val fov = if (game.aiming) w.zoomFov else 72f
-        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.08f, 150f)
+        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.08f, if (game.world.id == World.LIMAN) 320f else 150f)
         Matrix.perspectiveM(projVm, 0, 52f, aspect, 0.01f, 10f)
 
         // Kamera: ölünce yere çöker
@@ -1274,6 +1286,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         drawSky()
 
         bindVbo(cubeVbo)
+        if (game.phase == Game.MENU) {
+            // Ana menüde kameranın önünde duran asker
+            drawBlob(game.menuMan)
+            drawFighter(game.menuMan, dt)
+        }
         if (game.phase != Game.MENU) {
             // Herkes (oyuncu hariç); kameranın arkasında kalanlar çizilmez
             for (f in game.fighters) {
@@ -1544,7 +1561,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glUseProgram(prog)
         bindVbo(cubeVbo)
         // Takım arkadaşının başında küçük mavi işaret (yanlışlıkla nişan alma)
-        if (ally && f.alive && f !== game.spec) {
+        if (ally && f.alive && f !== game.spec && game.phase != Game.MENU) {
             push()
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, f.x, f.y + f.height + 0.45f, f.z)

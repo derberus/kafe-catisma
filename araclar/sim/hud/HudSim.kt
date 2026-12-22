@@ -31,8 +31,19 @@ object HudSim {
         fun up0() { hud.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 1, 290f, 432f)); g.update(dt); up(); g.update(dt) }
         fun ok(b: Boolean, n: String) = println("DBG hud ${if (b) "tamam" else "HATA"}: $n")
 
+        // Açılış: harita hazır değilken bekler, sonra menüye geçer
+        for (t in floatArrayOf(0.45f, 0.99f, 1.5f, 2.02f, 2.45f, 2.74f, 2.95f, 3.7f, 4.35f, 4.7f)) { g.mapReady = t > 3f; hud.menu.seek(t); shot("0_acilis_%.2f".format(java.util.Locale.US, t)) }
+        g.mapReady = false; hud.menu.seek(4.09f); repeat(4) { Thread.sleep(20); shot("0_acilis_bekler") }; ok(hud.menu.introT in 4f..4.1f, "acilis haritayi bekler ${hud.menu.introT}")
+        g.mapReady = true; hud.menu.seek(1f); tap(500f, 500f); ok(hud.menu.introT > 4f, "dokununca gecer")
+        hud.menu.seek(4.99f); repeat(3) { Thread.sleep(20); shot("0_menu") }; ok(hud.menu.introT < 0f, "acilis bitti")
+        hud.menu.settle(); shot("0_menu")
+        tap(285f, 457f); hud.menu.settle(); shot("0_silahlar"); tap(150f, 60f); ok(hud.menu.page == Menu.HOME, "geri")
+        tap(285f, 641f); hud.menu.settle(); shot("0_nasil"); ok(hud.back() && hud.menu.page == Menu.HOME, "geri tusu")
+        var bye = false; hud.menu.onExit = { bye = true }
+        tap(285f, 733f); shot("0_cikis"); tap(1150f, 545f); ok(!bye && hud.menu.page == Menu.HOME, "vazgec"); hud.back(); tap(850f, 545f); ok(bye, "cikis"); tap(1150f, 545f)
+
         // Ayarlardan düğme taşıma: ateşi yukarı, zıplamayı sola
-        tap(1000f, 820f); shot("1_ayarlar")
+        tap(285f, 549f); shot("1_ayarlar")
         tap(1000f, 580f)
         shot("2_duzenle")
         down(1795f, 615f); moveTo(1700f, 480f); moveTo(1600f, 420f); shot("3_suruklerken"); up()
@@ -44,9 +55,11 @@ object HudSim {
         tap(1200f, 725f)
 
         // Bomba modu ekranları
-        tap(1200f, 250f); g.update(dt); ok(g.wantMode == Game.BOMB, "bomba modu secildi"); shot("20_menu_bomba")
-        g.teamSize = 4
-        g.input.commands.add(Input.START_MED); g.update(dt); shot("21_yukleniyor"); repeat(6) { g.update(dt) }; g.mapReady = true
+        tap(300f, 350f); hud.menu.settle(); shot("20_oyun_kur"); ok(hud.menu.page == Menu.PLAY, "oyun kur sayfasi")
+        tap(500f, 600f); ok(g.wantMode == Game.BOMB && g.nextMap == World.MEYDAN, "bomba modu buyuk haritaya gecer"); shot("20_menu_bomba")
+        tap(1140f, 600f); tap(1628f, 250f); ok(g.teamSize == 4 && g.nextMap == World.LIMAN && g.wantMode == Game.BOMB, "liman secildi"); shot("20_menu_liman")
+        HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); shot("20_x", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); g.wantMap = World.LIMAN; g.wantMode = Game.BOMB; g.teamSize = 4; shot("20_dar", it, 1600, 900) }
+        tap(1750f, 750f); g.update(dt); shot("21_yukleniyor"); repeat(6) { g.update(dt) }; g.mapReady = true
         shot("22_bomba_satinal"); g.buyOpen = false; g.taskT = 4f; shot("23_gorev")
         g.input.commands.add(Input.READY); g.update(dt); g.taskT = 0f; g.messageT = 0f
         run {
@@ -57,7 +70,7 @@ object HudSim {
             repeat(60) { g.player.hp = 100f; g.update(dt) }; shot("25_kuruluyor")
             repeat(90) { g.player.hp = 100f; g.update(dt) }; up(); ok(!g.input.use && g.bomb.state == Bomb.PLANTED, "dokunarak kuruldu")
             g.marks[2].let { it.on = true; it.sx = 1000f; it.sy = 480f; it.dist = 1f }; g.messageT = 0f; shot("26_kuruldu")
-            g.input.commands.add(Input.TO_MENU); g.input.commands.add(Input.MODE); g.update(dt); for (m in g.marks) m.on = false
+            g.input.commands.add(Input.TO_MENU); g.input.commands.add(Input.MODE); g.input.commands.add(Input.MAP); g.update(dt); for (m in g.marks) m.on = false
         }
         g.fpsAvg = 58; g.fpsLow = 47; g.viewW = 1280
         g.teamSize = 4
@@ -107,7 +120,7 @@ object HudSim {
         shot("11_mac_sonu")
         // Eski hâline döndür
         g.input.commands.add(Input.TO_MENU); g.update(dt)
-        tap(1000f, 820f); tap(1000f, 580f); tap(1160f, 50f); tap(850f, 50f); tap(1200f, 725f)
+        tap(285f, 549f); tap(1000f, 580f); tap(1160f, 50f); tap(850f, 50f); tap(1200f, 725f)
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == (W - 205f) / W, "eski haline dondu")
     }
 }
