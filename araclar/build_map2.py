@@ -123,7 +123,7 @@ for i, (n, m, suf, lum) in enumerate(EL):
             a, b = x + k % 4 * 128, y + k // 4 * 128; g = np.asarray(Image.fromarray((rng.random((16, 16)) * 255).astype('u1')).resize((128, 128), Image.BICUBIC), float)[..., None] / 255; at.paste(Image.fromarray((f3(v) * (.86 + .2 * g)).clip(0, 255).astype('u1')), (a, b)); SWU[c] = ((a + 64) / 2048, (b + 64) / 2048)
         continue
     d = Image.open(f'{PH}/{m}/textures/{m}{suf}_diff_1k.jpg').convert('RGB'); ap = f'{PH}/{m}/textures/{m}{suf if suf != "_graffiti" else ""}_arm_1k.jpg'; ao = np.asarray(Image.open(ap).convert('RGB').resize(d.size))[..., :1] / 255.
-    a = np.asarray(d) * (.35 + .65 * ao); g_ = a.mean(2, keepdims=True); a = g_ + (a - g_) * (.55 if n == 'sandik' else 1.); a = a * (lum * 255 / a.mean()) if lum else a; at.paste(Image.fromarray(a.clip(0, 255).astype('u1')).resize((512, 512), Image.LANCZOS), (x, y))
+    a = np.asarray(d) * (.35 + .65 * ao); g_ = a.mean(2, keepdims=True); a = g_ + (a - g_) * (.55 if n == 'sandik' else 1.); a = a * (lum * 255 / a.mean()) if lum else a; y_ = a.mean(2, keepdims=True); a = a * np.minimum(1, y_.mean() * 1.45 / np.maximum(y_, 1)) if n.startswith('sandik') else a; at.paste(Image.fromarray(a.clip(0, 255).astype('u1')).resize((512, 512), Image.LANCZOS), (x, y))
 out(at, 'esya.jpg', 88)
 for f in os.listdir(IN):
     if f.startswith('p_') and f.endswith('.npz'):
