@@ -867,10 +867,21 @@ class Game(private val sounds: Sounds) {
                 val push = (0.55f - d) * 0.5f
                 val nx = dx / d * push
                 val nz = dz / d * push
-                if (!world.blocked(a.x - nx, a.z - nz, R, a.y, a.y + a.height) && a !== player) { a.x -= nx; a.z -= nz }
-                if (!world.blocked(b.x + nx, b.z + nz, R, b.y, b.y + b.height) && b !== player) { b.x += nx; b.z += nz }
+                nudge(a, -nx, -nz)
+                nudge(b, nx, nz)
+                // Karşı karşıya yürüyen iki kişi birbirini iterek kilitlenmesin: ikisi de sağından sıyrılır
+                if (a.vx * b.vx + a.vz * b.vz < 0f) {
+                    nudge(a, -dz / d * 0.03f, dx / d * 0.03f)
+                    nudge(b, dz / d * 0.03f, -dx / d * 0.03f)
+                }
             }
         }
+    }
+
+    private fun nudge(f: Fighter, dx: Float, dz: Float) {
+        if (f === player || world.blocked(f.x + dx, f.z + dz, R, f.y, f.y + f.height)) return
+        f.x += dx
+        f.z += dz
     }
 
     private fun command(c: Int) {

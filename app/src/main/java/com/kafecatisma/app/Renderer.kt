@@ -862,7 +862,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, worldCount)
             if (world.big) { Matrix.multiplyMM(mvp, 0, shMat, 0, small200, 0); GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0) }
             for (c in cityParts) {
-                if (c.flag == 3) continue // ince teller
+                if (c.flag == 3 || c.flag == 11) continue // ince teller ve uzak cepheler
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
                 if (c.ibo != 0) GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_SHORT, false, 24, 0) else GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 44, 0)
                 if (c.flag == 1) {
@@ -923,7 +923,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val b = c.box!!
             val dx = max(0f, max(b[0] - eye[0], eye[0] - b[3]))
             val dz = max(0f, max(b[2] - eye[2], eye[2] - b[5]))
-            c.key = if (!boxInView(b)) 1e9f else dx * dx + dz * dz + (if (c.flag == 1) 1e6f else 0f)
+            val d2 = dx * dx + dz * dz
+            // Uzaktaki cephelerin kabartması yerine tek düz resim çizilir (üçgen sayısı yarıya iner)
+            val skip = if (d2 < NEAR2) c.flag == 11 else c.flag == 10
+            c.key = if (skip || !boxInView(b)) 1e9f else d2 + (if (c.flag == 1) 1e6f else 0f)
         }
         // Sıra kareden kareye az değiştiği için araya sokmalı sıralama yeter
         for (i in 1 until a.size) {
@@ -940,12 +943,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_BYTE, true, 24, 8)
             GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 24, 12)
             GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_UNSIGNED_BYTE, true, 24, 20)
-            GLES20.glUniform1f(uMatU, if (c.flag == 3) 14f else 14f + c.flag)
+            GLES20.glUniform1f(uMatU, if (c.flag == 1) 15f else 14f)
             drawPart(c)
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         bindVbo(cubeVbo)
     }
+
+    private val NEAR2 = 24f * 24f
 
     private fun boxInView(b: FloatArray): Boolean {
         val hx = (b[3] - b[0]) / 2f

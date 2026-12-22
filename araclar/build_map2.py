@@ -2,6 +2,7 @@
 # Girdi: m2_bake.py, m2_shops.py, m2_props.py çıktıları ve Poly Haven (CC0) dokuları.
 # Kullanım: python -P build_map2.py <ara klasör> <ph2> <assets> <Map2.kt>
 # city2.bin: "CTY2", parça sayısı; parça: isim, bayrak, 6 float sınır, köşe sayısı, sıra sayısı,
+#   bayrak: 0 düz, 1 delikli, 3 ince tel, 10 cephe kabartması (yakın), 11 aynı cephenin düz hâli (uzak);
 #   köşe 24 bayt (konum 3 short x200 + boş, normal 3 bayt + boş, uv 2 float, renk 3 bayt + boş), sıra (ushort, çift sayıya tamamlanır)
 import sys, math, struct, os, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -197,7 +198,9 @@ AX = dict(s=(None, (1, 0, 0), (0, 0, 1)), n=(None, (-1, 0, 0), (0, 0, -1)), e=(N
 def put_panel(st, n, o, e, nn, y, wd=3., col=(1, 1, 1)):
     P, N, U, I = PAN[st, n]; w0 = P[:, 0].max(); e, nn = f3(e), f3(nn); X = np.minimum(P[:, 0], wd) if wd < w0 else P[:, 0]; U = U.copy()
     if wd < w0: U[:, 0] = np.minimum(U[:, 0], U[:, 0].min() + np.ptp(U[:, 0]) * wd / w0)
-    R = np.stack([e, (0, 1, 0), nn]); add('c_' + st, 0, f3(o) + X[:, None] * e + (P[:, 1:2] + y) * f3((0, 1, 0)) + P[:, 2:3] * nn, N @ R, U, col, I)
+    R = np.stack([e, (0, 1, 0), nn]); add('c_' + st, 10, f3(o) + X[:, None] * e + (P[:, 1:2] + y) * f3((0, 1, 0)) + P[:, 2:3] * nn, N @ R, U, col, I)
+    # Uzaktan bakış: aynı resim tek düz yüzde (24 m'den ötede kabartma fark edilmez)
+    b, v0, v1 = f3(o) + (0, y, 0), U[:, 1].min(), U[:, 1].max(); up = f3((0, 3, 0)); w = min(wd, w0); quad('c_' + st, b, b + e * w, b + e * w + up, b + up, uv=[(U[:, 0].min(), v1), (U[:, 0].max(), v1), (U[:, 0].max(), v0), (U[:, 0].min(), v0)], col=col, flag=11, n=nn)
 def strip(st, p, o, e, nn, L, y, h, d0, d1, col=(1, 1, 1)):
     u0, v0, u1, v1 = PAN[st, p]; o, e, nn = f3(o), f3(e), f3(nn); x = 0
     while x < L - .01:
@@ -314,6 +317,14 @@ def bench(x, z, alongZ=False, y=.03):
     for s in (-.7, .7): (cbox('koyu', x + s - .04, y, z - .22, x + s + .04, y + .42, z + .22) if not alongZ else cbox('koyu', x - .22, y, z + s - .04, x + .22, y + .42, z + s + .04))
     solid(x - a, 0, z - b, x + a, y + .46, z + b)
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'map2_yerlesim.py'), encoding='utf8').read())
+
+# Eşyaların uzak hâli: birbirine yakın köşeler (aynı atlas karesi ve aynı yöne bakan) birleştirilir, sönen üçgenler atılır
+def coarse(v, ix, g=.11):
+    n = v[:, 3:6]; ax = np.abs(n).argmax(1); sg = n[np.arange(len(v)), ax] > 0; K = np.column_stack([np.floor(v[:, :3] / g), np.floor(v[:, 6:8] * 3.9999), ax * 2 + sg]).astype(int)
+    _, first, inv, cnt = np.unique(K, axis=0, return_index=True, return_inverse=True, return_counts=True); inv = inv.ravel(); m = np.zeros((len(first), v.shape[1])); np.add.at(m, inv, v); m /= cnt[:, None]; m[:, 3:6] /= np.linalg.norm(m[:, 3:6], axis=1, keepdims=True) + 1e-9
+    t = inv[ix.reshape(-1, 3)]; t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]; _, i = np.unique(np.sort(t, 1), axis=0, return_index=True); return m, t[np.sort(i)].ravel()
+for k in [k for k in Q if k[0] == 'esya' and k[1] == 0]:
+    L = Q.pop(k); Q[('esya', 10) + k[2:]] = L; Q[('esya', 11) + k[2:]] = [coarse(v, ix) if len(ix) > 60 else (v, ix) for v, ix in L]
 
 # ---------------- Yazım ----------------
 buf = [b'CTY2', b'']; np_ = 0; tri = 0; tot = {}

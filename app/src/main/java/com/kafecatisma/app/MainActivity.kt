@@ -32,6 +32,8 @@ class MainActivity : Activity() {
 
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(2)
+        // Oyundan kısa süre çıkıp dönünce harita baştan yüklenmesin
+        glView.preserveEGLContextOnPause = true
         // Büyük haritada uzak yüzeyler titremesin diye 24 bit derinlik; yoksa 16 bit
         glView.setEGLConfigChooser { egl, display ->
             fun pick(depth: Int, samples: Int): javax.microedition.khronos.egl.EGLConfig? {
