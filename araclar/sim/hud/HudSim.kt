@@ -123,4 +123,4 @@ private fun fxDump() {
     cam(g.fx, e, 0f, 0.12f); g.fx.path(g.arc, g.arcN, 0f, 0.8f); save(g.fx, "cizgi")
     println("DBG fx cizgi nokta=${g.arcN} son=${g.arc[g.arcN * 3 - 3]} ${g.arc[g.arcN * 3 - 2]} ${g.arc[g.arcN * 3 - 1]}")
 }
-fun main() = HudSim.run()
+fun main() { HudSim.run(); hizOlc() }
