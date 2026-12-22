@@ -27,6 +27,16 @@ class Fighter {
     var crouchWanted = false
     var money = 800
     var kills = 0
+    var deaths = 0
+    var name = ""
+    /** Telsizdeki sesinin perdesi: herkesinki biraz farklı. */
+    var voice = 1f
+    var hurtSayT = 0f
+    var helpSaid = false
+    // İsim etiketinin ekrandaki yeri (çizici hesaplar)
+    @Volatile var tagX = 0f
+    @Volatile var tagY = 0f
+    @Volatile var tagOn = false
     var primary: Weapon? = null
     var slot = 0
     val mag = IntArray(2)
@@ -140,6 +150,8 @@ class Input {
         const val SLOT_PRIMARY = 8
         const val SLOT_PISTOL = 9
         const val BUY_GRENADE = 99
+        const val SPEC_NEXT = 30
+        const val SPEC_PREV = 31
         const val START_EASY = 10
         const val START_MED = 11
         const val START_HARD = 12
@@ -167,6 +179,8 @@ class DmgText(val x: Float, val y: Float, val z: Float, val amount: Int, val hea
     @Volatile var sy = 0f
     @Volatile var visible = false
 }
+/** Sağ üstteki "kim kimi neyle vurdu" satırı. */
+class Feed(val killer: String, val killerTeam: Int, val how: String, val victim: String, val victimTeam: Int) { var life = 6f }
 class Tracer(val x0: Float, val y0: Float, val z0: Float, val x1: Float, val y1: Float, val z1: Float) { var life = 0.05f }
 
 class Game(private val sounds: Sounds) {
@@ -181,6 +195,18 @@ class Game(private val sounds: Sounds) {
         const val BUY_TIME = 12f
         const val ROUND_TIME = 105f
         const val R = 0.3f
+
+        /** Seni öldüreni gösteren kameranın süresi. */
+        const val KILLCAM = 5f
+
+        // Telsiz konuşmaları
+        const val V_KILL = 0
+        const val V_HURT = 1
+        const val V_HELP = 2
+        const val V_NADE = 3
+
+        private val OUR_NAMES = listOf("Murat", "Emre", "Kaan", "Serkan", "Barış", "Onur", "Tuna", "Yiğit")
+        private val THEIR_NAMES = listOf("Kurt", "Çakal", "Duman", "Pençe", "Barut", "Poyraz", "Gölge", "Bozkır")
 
         const val B_PATROL = 0
         const val B_HUNT = 1
@@ -214,6 +240,29 @@ class Game(private val sounds: Sounds) {
     var menuSpin = 0f
     var aiming = false
     var buyOpen = false
+    val feed = java.util.concurrent.CopyOnWriteArrayList<Feed>()
+    /** Nişangâhın üstündeki rakibin adı. */
+    @Volatile var aimName = ""
+
+    // Ölüm kamerası: önce öldüren gösterilir, sonra yaşayan takım arkadaşları izlenir
+    /** İzlenen kişi; null ise kamera oyuncunun gözünde. */
+    @Volatile var spec: Fighter? = null
+    var killer: Fighter? = null
+    var killerHp = 0
+    var killerHow = ""
+    var killT = 0f
+    private var specWant: Fighter? = null
+    private var specYaw = 0f
+    var camX = 0f
+    var camY = 0f
+    var camZ = 0f
+    var camDX = 0f
+    var camDY = 0f
+    var camDZ = -1f
+    private val camHit = RayHit()
+    private var matchOver = false
+    private var voiceT = 0f
+    private var announceT = 0f
     /** Ayarlardan: bakma ve nişan alırken bakma hassasiyeti (1 = varsayılan). */
     @Volatile var lookSens = 1f
     @Volatile var aimSens = 1f
@@ -252,8 +301,19 @@ class Game(private val sounds: Sounds) {
             f.money = 800
             f.primary = null
             f.kills = 0
+            f.deaths = 0
             f.grenades = 0
         }
+        val ours = OUR_NAMES.shuffled()
+        val theirs = THEIR_NAMES.shuffled()
+        var na = 0
+        var nb = 0
+        for (f in fighters) {
+            f.name = if (f === player) "SEN" else if (f.team == 0) ours[na++] else theirs[nb++]
+            f.voice = if (f === player) 1f else 0.9f + Random.nextFloat() * 0.2f
+        }
+        matchOver = false
+        feed.clear()
         startRound()
     }
 
@@ -289,12 +349,34 @@ class Game(private val sounds: Sounds) {
             b.slideT = 0f
             b.nadeT = 4f + Random.nextFloat() * 6f
         }
-        hurtT = 0f
-        aiming = false
+        resetPlayerState()
         phase = BUY
         phaseT = BUY_TIME
         buyOpen = round == 1 || player.money >= 1250 && player.primary == null
         showMsg("ROUND $round  •  Silah satın al")
+    }
+
+    /** Yeni round tertemiz başlar: dürbün, çömelme, tepme, ateş biçimi ve ölüm kamerası önceki rounddan kalmaz. */
+    private fun resetPlayerState() {
+        aiming = false
+        input.aim = false
+        input.crouch = false
+        input.fire = false
+        triggerHeld = true
+        player.singleMode = false
+        hurtT = 0f
+        hitMark = 0f
+        recoilView = 0f
+        gunKick = 0f
+        shake = 0f
+        pendX = 0f
+        pendY = 0f
+        spec = null
+        killer = null
+        specWant = null
+        killT = 0f
+        announceT = 0f
+        aimName = ""
     }
 
     private fun place(f: Fighter, x: Float, z: Float, yaw: Float) {
@@ -310,6 +392,10 @@ class Game(private val sounds: Sounds) {
         f.crouch = 0f
         f.crouchWanted = false
         f.reloadT = 0f
+        f.reloadStage = 0
+        f.flash = 0f
+        f.hurtSayT = 0f
+        f.helpSaid = false
         f.cooldown = 0f
         f.deadT = 0f
         f.spreadHeat = 0f
@@ -370,15 +456,15 @@ class Game(private val sounds: Sounds) {
             f.money = min(f.money + if (won) 3000 else 1900, 16000)
             // Ölen silahını kaybeder
             if (!f.alive) { f.primary = null; f.grenades = 0 }
+            f.vx = 0f
+            f.vz = 0f
         }
         showMsg(why)
-        if (pScore >= WIN_ROUNDS || bScore >= WIN_ROUNDS) {
-            phase = MATCH_END
-            phaseT = 0f
-        } else {
-            phase = ROUND_END
-            phaseT = 4f
-        }
+        matchOver = pScore >= WIN_ROUNDS || bScore >= WIN_ROUNDS
+        phase = ROUND_END
+        // Öldüreni gösteren kamera yarıda kesilmesin
+        phaseT = max(4f, killT + 0.5f)
+        announceT = 1.1f
     }
 
     private fun showMsg(m: String) {
@@ -414,6 +500,14 @@ class Game(private val sounds: Sounds) {
         for (f in fighters) {
             if (f.flash > 0f) f.flash -= dt
             if (f.seenT > 0f) f.seenT -= dt
+        }
+        for (f in feed) f.life -= dt
+        feed.removeAll { it.life <= 0f }
+        if (voiceT > 0f) voiceT -= dt
+        for (f in fighters) if (f.hurtSayT > 0f) f.hurtSayT -= dt
+        if (announceT > 0f) {
+            announceT -= dt
+            if (announceT <= 0f && phase == ROUND_END) sounds.announce(lastWinner)
         }
         shake = max(0f, shake - dt * 2.5f)
         painT -= dt
@@ -461,16 +555,100 @@ class Game(private val sounds: Sounds) {
                 phaseT -= dt
                 for (f in fighters) updateDeath(f, dt)
                 lookOnly()
-                if (phaseT <= 0f) startRound()
+                if (phaseT <= 0f) { if (matchOver) { phase = MATCH_END; phaseT = 0f } else startRound() }
             }
             MATCH_END -> for (f in fighters) updateDeath(f, dt)
         }
+        updateSpec(dt)
+    }
+
+    // ================= Ölüm kamerası ve izleme =================
+
+    private fun updateSpec(dt: Float) {
+        if (player.alive) { spec = null; return }
+        val before = spec
+        if (killT > 0f) killT -= dt
+        val k = killer
+        if (k != null && killT > 0f) spec = k
+        else {
+            val cur = specWant ?: before
+            val mates = fighters.filter { it !== player && it.team == player.team && it.alive }
+            // İzlenen düşerse bir an cesedi görünür, sonra sıradakine geçilir
+            spec = when {
+                cur != null && cur.team == player.team && cur !== player && (cur.alive || cur.deadT < 1f) -> cur
+                mates.isNotEmpty() -> mates[0]
+                else -> before
+            }
+            specWant = null
+        }
+        val f = spec ?: return
+        val front = f === k && f.team != player.team
+        // Öldüren önden (yüzü görünür), takım arkadaşı omzunun arkasından izlenir
+        val want = if (front) f.yaw + PI.toFloat() + sin(killT * 0.8f) * 0.45f else f.yaw
+        if (f !== before) specYaw = want else specYaw += angDiff(want, specYaw) * min(1f, dt * 5f)
+        val sx = sin(specYaw)
+        val sz = -cos(specYaw)
+        val fy = if (f.alive) f.y + f.height - 0.2f else f.y + 0.4f
+        val side = if (front) 0f else 0.4f
+        val bx = -sx * 2.5f - sz * side
+        val by = if (front) 0.25f else 0.45f
+        val bz = -sz * 2.5f + sx * side
+        val len = sqrt(bx * bx + by * by + bz * bz)
+        world.raycast(f.x, fy, f.z, bx / len, by / len, bz / len, len + 0.25f, camHit)
+        val d = max(0.25f, (if (camHit.hit) camHit.t else len + 0.25f) - 0.25f)
+        camX = f.x + bx / len * d
+        camY = fy + by / len * d
+        camZ = f.z + bz / len * d
+        val ahead = if (front) 0f else 4f
+        val tx = f.x + sx * ahead - camX
+        val ty = fy - camY
+        val tz = f.z + sz * ahead - camZ
+        val tl = max(1e-3f, sqrt(tx * tx + ty * ty + tz * tz))
+        camDX = tx / tl
+        camDY = ty / tl
+        camDZ = tz / tl
+    }
+
+    private fun specStep(n: Int) {
+        if (player.alive || killT > 0f && killer != null) return
+        val mates = fighters.filter { it !== player && it.team == player.team && it.alive }
+        if (mates.isEmpty()) return
+        val i = mates.indexOf(spec)
+        specWant = mates[if (i < 0) 0 else (i + n + mates.size) % mates.size]
+    }
+
+    // ================= Konuşmalar =================
+
+    /** Oyuncu ve takım arkadaşları telsizden konuşur; üst üste binmesin diye aralıklı. */
+    private fun say(f: Fighter, what: Int) {
+        if (f.team != player.team || !f.alive || voiceT > (if (what == V_KILL) 1.2f else 0f)) return
+        voiceT = 2f
+        sounds.say(what, if (f === player) 1f else 0.8f, f.voice)
+    }
+
+    /** Nişangâhın üstünde, görünen rakip var mı? */
+    private fun updateAimName() {
+        var name = ""
+        for (f in fighters) {
+            if (f.team == player.team || !f.alive) continue
+            val d = dist(player.x, player.z, f.x, f.z)
+            if (d > 45f) continue
+            val yaw = atan2(f.x - player.x, -(f.z - player.z))
+            if (abs(angDiff(yaw, player.yaw)) * d > 0.45f) continue
+            val y = player.eyeY + kotlin.math.tan(player.pitch) * d
+            if (y < f.y - 0.1f || y > f.y + f.height + 0.15f) continue
+            if (world.clear(player.x, player.eyeY, player.z, f.x, f.eyeY, f.z)) { name = f.name; break }
+        }
+        aimName = name
     }
 
     private fun goLive() {
         phase = LIVE
         phaseT = ROUND_TIME
         buyOpen = false
+        // Satın alma sırasında basılan nişan düğmesi rounda dürbün açık başlatmasın
+        aiming = false
+        input.aim = false
         showMsg("BAŞLA!")
         // Rakipler hep birden koşmaz: her biri kısa, farklı bir süre bekleyip ayrı yöne çıkar
         for (f in fighters) {
@@ -510,7 +688,9 @@ class Game(private val sounds: Sounds) {
             c == Input.START_MED -> startMatch(1)
             c == Input.START_HARD -> startMatch(2)
             c in Input.TEAM..Input.TEAM + 3 -> teamSize = c - Input.TEAM + 1
-            c == Input.TO_MENU -> { phase = MENU; buyOpen = false }
+            c == Input.TO_MENU -> { phase = MENU; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
+            c == Input.SPEC_NEXT -> specStep(1)
+            c == Input.SPEC_PREV -> specStep(-1)
             c == Input.READY -> if (phase == BUY) { buyOpen = false; goLive() }
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
@@ -563,6 +743,7 @@ class Game(private val sounds: Sounds) {
             return
         }
         applyLook()
+        updateAimName()
         // Nişandan sonra yavaşça geri gelen tepme
         val back = min(recoilView, dt * 3f)
         p.pitch -= back
@@ -832,7 +1013,7 @@ class Game(private val sounds: Sounds) {
         return tmin
     }
 
-    private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean) {
+    private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean, nade: Boolean = false) {
         if (!f.alive) return
         val real = min(f.hp, dmg)
         f.hp = max(0f, f.hp - dmg)
@@ -867,11 +1048,34 @@ class Game(private val sounds: Sounds) {
             if (from !== f) hurtAngle = atan2(from.x - f.x, -(from.z - f.z)) - f.yaw
             player.pitch += 0.03f
         }
+        if (f.alive && f.team == player.team) {
+            if (f.hp < 35f && !f.helpSaid && teamAlive(f.team) > 1) {
+                if (voiceT <= 0f) { f.helpSaid = true; say(f, V_HELP) }
+            } else if (f.hurtSayT <= 0f && voiceT <= 0f) {
+                f.hurtSayT = 9f
+                say(f, V_HURT)
+            }
+        }
         if (!f.alive && from !== f && from.team != f.team) {
             from.kills++
             from.money += 300
+            say(from, V_KILL)
         }
         if (!f.alive) {
+            f.deaths++
+            val how = if (nade) "El bombası" else from.weapon.name + if (head) " • kafa" else ""
+            feed.add(Feed(if (from === f) "" else from.name, from.team, how, f.name, f.team))
+            if (feed.size > 5) feed.removeAt(0)
+            if (f === player) {
+                aiming = false
+                input.aim = false
+                input.fire = false
+                aimName = ""
+                killer = if (from === f) null else from
+                killerHp = kotlin.math.ceil(from.hp).toInt()
+                killerHow = how
+                killT = if (from === f) 0f else KILLCAM
+            }
             layDown(f)
             val solo = teamSize == 1
             when {
@@ -879,9 +1083,9 @@ class Game(private val sounds: Sounds) {
                     else "Rakip takım yok edildi! Round sizin.")
                 teamAlive(0) == 0 -> endRound(2, if (solo) (if (from === player) "Kendi bomban seni öldürdü! Round rakibin." else "Vuruldun! Round rakibin.")
                     else "Takımın yok edildi! Round rakibin.")
-                f === player -> showMsg("Vuruldun! Takım arkadaşların savaşıyor (${teamAlive(0)} kişi)")
-                f.team == 1 -> showMsg((if (from === player) "Bir rakibi vurdun! " else "Bir rakip düştü! ") + "Kalan rakip: ${teamAlive(1)}")
-                else -> showMsg("Takım arkadaşın düştü! Kalan: ${teamAlive(0)}")
+                f === player -> {}
+                f.team == 1 -> showMsg((if (from === player) "${f.name} vuruldu! " else "${f.name} düştü! ") + "Kalan rakip: ${teamAlive(1)}")
+                else -> showMsg("${f.name} (takım arkadaşın) düştü! Kalan: ${teamAlive(0)}")
             }
         }
     }
@@ -908,8 +1112,13 @@ class Game(private val sounds: Sounds) {
 
     /** Bir savaşçının çıkardığı sesin oyuncunun kulağındaki şiddeti. */
     private fun hearVol(f: Fighter): Float {
-        val d = dist(player.x, player.z, f.x, f.z)
-        return (1f - d / 22f).coerceIn(0.08f, 1f)
+        return (1f - earDist(f.x, f.z) / 22f).coerceIn(0.08f, 1f)
+    }
+
+    /** Kulak kameradadır: ölünce izlenen kişinin yanındaki sesler duyulur. */
+    private fun earDist(x: Float, z: Float): Float {
+        val s = spec
+        return if (s != null) dist(s.x, s.z, x, z) else dist(player.x, player.z, x, z)
     }
 
     private fun dist(ax: Float, az: Float, bx: Float, bz: Float): Float {
@@ -936,6 +1145,7 @@ class Game(private val sounds: Sounds) {
             input.aim = false
             sounds.rackBack(1.5f)
         }
+        say(f, V_NADE)
     }
 
     private fun solidAt(x: Float, y: Float, z: Float): Boolean {
@@ -1010,14 +1220,14 @@ class Game(private val sounds: Sounds) {
     private fun bounce(g: Grenade) {
         val sp = sqrt(g.vx * g.vx + g.vy * g.vy + g.vz * g.vz)
         if (sp > 1.5f) {
-            val v = (1f - dist(player.x, player.z, g.x, g.z) / 18f).coerceIn(0.05f, 0.8f) * min(1f, sp / 8f)
+            val v = (1f - earDist(g.x, g.z) / 18f).coerceIn(0.05f, 0.8f) * min(1f, sp / 8f)
             sounds.grenadeBounce(v)
         }
     }
 
     private fun explode(g: Grenade) {
         blasts.add(Blast(g.x, g.y + 0.1f, g.z))
-        val d = dist(player.x, player.z, g.x, g.z)
+        val d = earDist(g.x, g.z)
         sounds.explosion((1f - d / 30f).coerceIn(0.25f, 1f))
         shake = max(shake, (1f - d / 14f).coerceIn(0f, 1f))
         impacts.add(Impact(g.x, 0.005f, g.z, 0f, 1f, 0f).also { it.life = 15f })
@@ -1038,7 +1248,7 @@ class Game(private val sounds: Sounds) {
             if (dmg < 1f) continue
             if (f !== player) bleed(f.x, fy, f.z, dx / max(r, 0.1f), 0.3f, dz / max(r, 0.1f), 12)
             if (f === player) shake = 1f
-            damage(f, dmg, g.owner, false)
+            damage(f, dmg, g.owner, false, true)
         }
     }
 
@@ -1376,7 +1586,7 @@ class Game(private val sounds: Sounds) {
             b.stepDist += moved
             if (b.stepDist > 1.5f) {
                 b.stepDist = 0f
-                val dToP = dist(b.x, b.z, player.x, player.z)
+                val dToP = earDist(b.x, b.z)
                 if (dToP < 20f) sounds.step((1f - dToP / 20f) * 0.9f)
             }
         }

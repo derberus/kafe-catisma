@@ -68,6 +68,31 @@ class Sounds(context: Context) {
         pool.load(context, R.raw.s_shotgun_far, 1),
         pool.load(context, R.raw.s_sniper_far, 1)
     )
+    // Türkçe telsiz konuşmaları ve round anonsu (araclar/make_voices.ps1 + build_voices.py)
+    private val voiceIds: Array<IntArray> = arrayOf(
+        intArrayOf(pool.load(context, R.raw.v_kill_1, 1), pool.load(context, R.raw.v_kill_2, 1), pool.load(context, R.raw.v_kill_3, 1)),
+        intArrayOf(pool.load(context, R.raw.v_hurt_1, 1), pool.load(context, R.raw.v_hurt_2, 1)),
+        intArrayOf(pool.load(context, R.raw.v_help_1, 1), pool.load(context, R.raw.v_help_2, 1)),
+        intArrayOf(pool.load(context, R.raw.v_nade_1, 1), pool.load(context, R.raw.v_nade_2, 1))
+    )
+    private val announceIds = intArrayOf(
+        pool.load(context, R.raw.v_draw, 1), pool.load(context, R.raw.v_win_blue, 1), pool.load(context, R.raw.v_win_red, 1)
+    )
+    private var voiceStream = 0
+
+    /** Telsiz konuşması (0 vurdum, 1 vuruldum, 2 yardım, 3 bomba): aynı anda tek ses. */
+    fun say(what: Int, volume: Float, rate: Float) {
+        val ids = voiceIds.getOrNull(what) ?: return
+        if (voiceStream != 0) pool.stop(voiceStream)
+        voiceStream = pool.play(ids[Random.nextInt(ids.size)], volume, volume, 5, 0, rate)
+    }
+
+    /** Round sonucu: 0 berabere, 1 mavi, 2 kırmızı takım kazandı. */
+    fun announce(winner: Int) {
+        if (voiceStream != 0) pool.stop(voiceStream)
+        voiceStream = pool.play(announceIds[winner.coerceIn(0, 2)], 1f, 1f, 6, 0, 1f)
+    }
+
     private val magOutId: Int = pool.load(context, R.raw.mag_out, 1)
     private val magInId: Int = pool.load(context, R.raw.mag_in, 1)
     private val rackBackId: Int = pool.load(context, R.raw.rack_back, 1)

@@ -17,11 +17,15 @@ class Sounds {
     fun explosion(volume: Float) {}
     fun grenadeBounce(volume: Float) {}
     fun hurt() {}
+    fun say(what: Int, volume: Float, rate: Float) { said.merge(what, 1, Int::plus) }
+    fun announce(winner: Int) { said.merge(10 + winner, 1, Int::plus) }
+    val said = java.util.TreeMap<Int, Int>()
 }
 
 /** Botları hızlandırılmış oynatır: temas süresi, takılma, yığılma ve kazanma oranı. Oyuncu yerinde durur. */
 private var dbg = 0
 fun main() {
+    kontrol()
     val dt = 1f / 30f
     (0 until 12).toList().parallelStream().forEach { job ->
         val size = job / 3 + 1
@@ -80,5 +84,58 @@ fun main() {
         println("%dv%d zor=%d round=%d ilkGorus min/orta %.1f/%.1f sure orta %.0f sureDoldu=%d kazan=%d kaybet=%d durgun=%d/%d yigilma=%d/%d enCok=%s".format(
             size, size, diff, length.size, q(contact, 0f), q(contact, .5f), q(length.sorted(), .5f), timeouts, wins, losses, stuck, samples, piles, deaths,
             still.entries.sortedByDescending { it.value }.take(4).joinToString { it.key + "x" + it.value }))
+    }
+}
+
+/** Yeni özelliklerin denetimi: sıfırlama, isimler, tablo sayıları, ölüm kamerası, konuşmalar. */
+private fun kontrol() {
+    val dt = 1f / 30f
+    for (size in 1..4) {
+        val snd = Sounds()
+        val g = Game(snd)
+        g.teamSize = size
+        val bad = java.util.TreeMap<String, Int>()
+        fun check(ok: Boolean, what: String) { if (!ok) bad.merge(what, 1, Int::plus) }
+        var deadLive = 0f; var killSec = 0f; val killLens = ArrayList<Float>(); var mateSec = 0f; var steps = 0; var minCam = 99f
+        repeat(4) {
+            g.input.commands.add(Input.START_EASY + 1)
+            var last = -1; var guard = 0
+            do {
+                g.update(dt)
+                val p = g.player
+                if (g.phase == Game.BUY && last != Game.BUY) {
+                    check(!g.aiming && !g.input.aim && !g.input.crouch && !g.input.fire, "sifirlama")
+                    check(p.hp == 100f && p.reloadT == 0f && g.spec == null, "can/kamera")
+                    for (s in 0..1) { val w = if (s == 0) Weapons.pistol else p.primary; if (w != null) check(p.mag[s] == w.mag && p.reserve[s] == w.reserve, "mermi") }
+                    check(g.fighters.map { it.name }.toSet().size == size * 2, "isim")
+                    g.input.aim = true
+                }
+                if (g.phase == Game.LIVE) {
+                    if (last == Game.BUY) check(!g.input.aim, "baslangic durbun")
+                    if (p.alive) { g.input.aim = true; g.input.crouch = true; g.input.fire = (guard / 40) % 3 == 0; killSec = 0f }
+                }
+                if (!p.alive && g.phase != Game.MATCH_END) {
+                    val s = g.spec
+                    if (g.killT > 0f) { check(s === g.killer && s!!.team == 1, "olduren"); killSec += dt }
+                    else {
+                        if (killSec > 0f) { killLens.add(killSec); killSec = 0f }
+                        if (g.phase == Game.LIVE) {
+                            deadLive += dt
+                            val mates = g.fighters.count { it !== p && it.team == 0 && it.alive }
+                            if (mates > 0) { check(s != null && s !== p && s.team == 0, "arkadas izleme"); mateSec += dt }
+                            if (guard % 60 == 0) { g.input.commands.add(Input.SPEC_NEXT); steps++ }
+                        }
+                    }
+                    check(!g.world.blocked(g.camX, g.camZ, 0.02f, g.camY - 0.42f, g.camY + 0.02f), "kamera duvarda")
+                    if (s != null) minCam = minOf(minCam, hypot(g.camX - s.x, g.camZ - s.z))
+                }
+                last = g.phase
+            } while (g.phase != Game.MATCH_END && guard++ < 60000)
+            val f = g.fighters
+            check(f.filter { it.team == 0 }.sumOf { it.kills } <= f.filter { it.team == 1 }.sumOf { it.deaths }, "tablo")
+            check(f.filter { it.team == 1 }.sumOf { it.kills } <= f.filter { it.team == 0 }.sumOf { it.deaths }, "tablo")
+            check(f.sumOf { it.deaths } > 0, "olum sayisi")
+        }
+        println("DBG kontrol ${size}v$size hatalar=$bad oldurenSn=${killLens.map { "%.1f".format(it) }.distinct()} arkadasSn=%.0f gecis=$steps enYakinKamera=%.2f konusma=${snd.said}".format(mateSec, minCam))
     }
 }

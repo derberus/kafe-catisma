@@ -352,16 +352,28 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (!p.alive) eyeY = p.y + 0.35f + (1f - p.deadT) * (p.height - 0.5f)
         if (game.phase != Game.MENU && p.alive && p.onGround) eyeY += sin(game.bob * 2f) * 0.025f * min(1f, p.speedNow / 3f)
         val cp = cos(p.pitch)
-        val fx = sin(p.yaw) * cp
-        val fy = sin(p.pitch)
-        val fz = -cos(p.yaw) * cp
+        var fx = sin(p.yaw) * cp
+        var fy = sin(p.pitch)
+        var fz = -cos(p.yaw) * cp
+        var ex = p.x
+        var ez = p.z
+        // Ölüm kamerası: öldüreni ya da izlenen takım arkadaşını dışarıdan gösterir
+        val spec = if (game.phase == Game.MENU) null else game.spec
+        if (spec != null) {
+            ex = game.camX
+            eyeY = game.camY
+            ez = game.camZ
+            fx = game.camDX
+            fy = game.camDY
+            fz = game.camDZ
+        }
         // Patlama sarsıntısı
         val sh = game.shake * game.shake * 0.06f
         val shx = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
         val shy = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
-        Matrix.setLookAtM(view, 0, p.x, eyeY, p.z, p.x + fx + shx, eyeY + fy + shy, p.z + fz, 0f, 1f, 0f)
+        Matrix.setLookAtM(view, 0, ex, eyeY, ez, ex + fx + shx, eyeY + fy + shy, ez + fz, 0f, 1f, 0f)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-        GLES20.glUniform3f(uCam, p.x, eyeY, p.z)
+        GLES20.glUniform3f(uCam, ex, eyeY, ez)
 
         // Harita
         bindVbo(worldVbo)
@@ -388,9 +400,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (game.phase != Game.MENU) {
             // Herkes (oyuncu hariç); kameranın arkasında kalanlar çizilmez
             for (f in game.fighters) {
-                if (f === p) continue
-                val dx = f.x - p.x
-                val dz = f.z - p.z
+                // Kendi bedenin yalnızca dışarıdan bakarken görünür
+                if (f === p && spec == null) continue
+                val dx = f.x - ex
+                val dz = f.z - ez
                 if (dx * fx + dz * fz < -1.5f && dx * dx + dz * dz > 4f) continue
                 drawFighter(f, dt)
             }
@@ -400,6 +413,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             drawBlood()
             drawBlasts()
             projectDamageTexts()
+            projectTags()
         }
 
         // Eldeki silah: kendi derinliğiyle, duvara girmesin
@@ -556,14 +570,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, soldier.indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         bindVbo(cubeVbo)
-        // Takım arkadaşının başında küçük yeşil işaret (yanlışlıkla nişan alma)
+        // Takım arkadaşının başında küçük mavi işaret (yanlışlıkla nişan alma)
         if (ally && f.alive) {
             push()
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, f.x, f.y + f.height + 0.45f, f.z)
             Matrix.rotateM(model, 0, 45f, 0f, 1f, 0f)
             Matrix.rotateM(model, 0, 45f, 1f, 0f, 0f)
-            part(0f, 0f, 0f, 0.14f, 0.14f, 0.14f, rgb(80, 255, 120), 10f)
+            part(0f, 0f, 0f, 0.14f, 0.14f, 0.14f, rgb(90, 180, 255), 10f)
             pop()
         }
 
@@ -701,6 +715,24 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             d.sx = (nx * 0.5f + 0.5f) * 900f * aspect
             d.sy = (0.5f - ny * 0.5f) * 900f
             d.visible = nx in -1.2f..1.2f && ny in -1.2f..1.2f
+        }
+    }
+
+    /** Takım arkadaşlarının başındaki isimlerin ekrandaki yeri. */
+    private fun projectTags() {
+        for (f in game.fighters) {
+            if (f === game.player || f.team != game.player.team || !f.alive || f === game.spec) { f.tagOn = false; continue }
+            projIn[0] = f.x
+            projIn[1] = f.y + f.height + 0.62f
+            projIn[2] = f.z
+            projIn[3] = 1f
+            Matrix.multiplyMV(projOut, 0, vp, 0, projIn, 0)
+            if (projOut[3] <= 0.05f) { f.tagOn = false; continue }
+            val nx = projOut[0] / projOut[3]
+            val ny = projOut[1] / projOut[3]
+            f.tagX = (nx * 0.5f + 0.5f) * 900f * aspect
+            f.tagY = (0.5f - ny * 0.5f) * 900f
+            f.tagOn = nx in -1.1f..1.1f && ny in -1.1f..1.1f
         }
     }
 

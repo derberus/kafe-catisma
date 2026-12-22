@@ -40,3 +40,6 @@ blue-city-car, refrigerated-delivery-van. araclar/export_car.py ile sadeleştiri
 araclar/build_sounds.py: audio.zip (CC0) içindeki M9, MP5, HK416, M14 atışları + 9mm/5.56/7.62 çatırtı ve
 dış yankı katmanları. Pompalı sesi M14'ün kalın perdeye çekilmesiyle üretildi.
 Adımlar: OpenGameArt, TinyWorlds "Different steps on wood, stone, leaves, gravel and mud" (CC0).
+
+## Türkçe konuşmalar (v_*.ogg)
+Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder; araclar/build_voices.py telsiz süzgecinden geçirir.

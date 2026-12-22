@@ -88,28 +88,52 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private var joyKx = 0f
     private var joyKy = 0f
     private var joyOn = false
-    private val JOY_CX = 220f
-    private val JOY_CY = 650f
     private val JOY_R = 110f
 
-    // Düğmeler (vw'ye göre her çizimde yerleşir)
-    private var fireX = 0f
-    private var fireY = 0f
-    private val fireR = 100f
-    private var fire2X = 0f
-    private var fire2Y = 0f
-    private val fire2R = 62f
-    /** Yuvarlak, simgeli düğme. */
-    private class Btn { var x = 0f; var y = 0f; var r = 50f; fun hit(px: Float, py: Float) = hypot(px - x, py - y) <= r + 12f }
-    private val bAim = Btn()
-    private val bCrouch = Btn()
-    private val bJump = Btn()
-    private val bReload = Btn()
-    private val bNade = Btn()
+    /** Yeri oyuncu tarafından değiştirilebilen düğme: merkez (x, y), yarım genişlik ve yükseklik. */
+    private class Btn(val key: String, val label: String, val hw: Float, val hh: Float = hw) {
+        var x = 0f
+        var y = 0f
+        val r get() = hw
+        fun hit(px: Float, py: Float) =
+            if (hw == hh) hypot(px - x, py - y) <= hw + 12f else kotlin.math.abs(px - x) <= hw && kotlin.math.abs(py - y) <= hh
+        fun touches(o: Btn): Boolean =
+            if (hw == hh && o.hw == o.hh) hypot(o.x - x, o.y - y) < hw + o.hw
+            else kotlin.math.abs(o.x - x) < hw + o.hw && kotlin.math.abs(o.y - y) < hh + o.hh
+    }
+    private val bFire = Btn("ates", "Ateş", 100f)
+    private val bFire2 = Btn("ates2", "2. ateş", 62f)
+    private val bAim = Btn("nisan", "Nişan", 58f)
+    private val bCrouch = Btn("comel", "Çömel", 54f)
+    private val bJump = Btn("zipla", "Zıpla", 58f)
+    private val bReload = Btn("doldur", "Doldur", 52f)
+    private val bNade = Btn("bomba", "Bomba", 54f)
+    private val bJoy = Btn("joystick", "Yürüme", 110f)
+    private val bScore = Btn("tablo", "Tablo", 36f)
+    private val bSlot1 = Btn("silah1", "Ana silah", 157f, 39f)
+    private val bSlot2 = Btn("silah2", "Tabanca", 157f, 39f)
+    private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
+    /** Dokunuşta öncelik sırası; joystick en altta. */
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
-    private val bBuy = RectF()
+    private val buyRect = RectF()
+
+    // Düğme yeri düzenleme
+    private var editOpen = false
+    private var drag: Btn? = null
+    private var dragId = -1
+    private var dragDX = 0f
+    private var dragDY = 0f
+    private val bEdit = RectF()
+    private val bEditOk = RectF()
+    private val bEditReset = RectF()
+    private var scoreOpen = false
+    private val bPrev = RectF()
+    private val bNext = RectF()
     private val bMenu = RectF(18f, 12f, 98f, 88f)
+    /** Üst köşedeki ayar ve para alanı: düğmeler buraya taşınamaz. */
+    private val menuZone = RectF(0f, 0f, 250f, 92f)
     private val nadeRow = RectF()
     private val menuBtns = Array(3) { RectF() }
     private val teamBtns = Array(4) { RectF() }
@@ -119,31 +143,82 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bClose = RectF()
 
     private fun layout() {
-        fireX = vw - 205f
-        fireY = 615f
-        fire2X = 120f
-        fire2Y = 405f
-        bAim.apply { x = vw - 105f; y = 400f; r = 58f }
-        bNade.apply { x = vw - 250f; y = 330f; r = 54f }
-        bReload.apply { x = vw - 375f; y = 590f; r = 52f }
-        bJump.apply { x = vw - 92f; y = 815f; r = 58f }
-        bCrouch.apply { x = vw - 238f; y = 830f; r = 54f }
-        slotPrimary.set(vw / 2f - 320f, 752f, vw / 2f - 6f, 830f)
-        slotPistol.set(vw / 2f + 6f, 752f, vw / 2f + 320f, 830f)
-        bBuy.set(vw / 2f - 150f, 655f, vw / 2f + 150f, 730f)
+        defaults()
+        for (b in ctl) {
+            val px = prefs.getFloat("yer_${b.key}_x", -1f)
+            val py = prefs.getFloat("yer_${b.key}_y", -1f)
+            if (px >= 0f && py >= 0f) { b.x = px * vw; b.y = py; keepInside(b) }
+        }
+        syncRects()
+        bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
+        bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
+        bEdit.set(vw / 2f - 240f, 548f, vw / 2f + 240f, 618f)
+        bEditOk.set(vw / 2f - 310f, 12f, vw / 2f - 10f, 88f)
+        bEditReset.set(vw / 2f + 10f, 12f, vw / 2f + 310f, 88f)
         for (i in 0..2) menuBtns[i].set(vw / 2f - 220f, 445f + i * 108f, vw / 2f + 220f, 535f + i * 108f)
         for (i in 0..3) teamBtns[i].set(vw / 2f - 340f + i * 172f, 305f, vw / 2f - 180f + i * 172f, 375f)
-        endBtns[0].set(vw / 2f - 330f, 600f, vw / 2f - 20f, 700f)
-        endBtns[1].set(vw / 2f + 20f, 600f, vw / 2f + 330f, 700f)
+        endBtns[0].set(vw / 2f - 330f, 770f, vw / 2f - 20f, 860f)
+        endBtns[1].set(vw / 2f + 20f, 770f, vw / 2f + 330f, 860f)
         val pw = 900f
         for (i in buyRows.indices) buyRows[i].set(vw / 2f - pw / 2f + 30f, 186f + i * 84f, vw / 2f + pw / 2f - 30f, 262f + i * 84f)
         nadeRow.set(vw / 2f - pw / 2f + 30f, 186f + buyRows.size * 84f, vw / 2f + pw / 2f - 30f, 262f + buyRows.size * 84f)
         bReady.set(vw / 2f + 40f, 696f, vw / 2f + 400f, 770f)
-        for (i in 0..1) sliders[i].set(vw / 2f - 380f, 300f + i * 170f, vw / 2f + 380f, 360f + i * 170f)
+        for (i in 0..1) sliders[i].set(vw / 2f - 380f, 285f + i * 145f, vw / 2f + 380f, 345f + i * 145f)
         bResume.set(vw / 2f + 30f, 680f, vw / 2f + 380f, 770f)
         bQuit.set(vw / 2f - 380f, 680f, vw / 2f - 30f, 770f)
         bSettings.set(vw / 2f - 220f, 780f, vw / 2f + 220f, 860f)
         bClose.set(vw / 2f - 400f, 696f, vw / 2f - 40f, 770f)
+    }
+
+    private fun put(b: Btn, x: Float, y: Float) { b.x = x; b.y = y }
+
+    private fun defaults() {
+        put(bFire, vw - 205f, 615f)
+        put(bFire2, 120f, 455f)
+        put(bAim, vw - 105f, 400f)
+        put(bNade, vw - 250f, 330f)
+        put(bReload, vw - 375f, 590f)
+        put(bJump, vw - 92f, 815f)
+        put(bCrouch, vw - 238f, 830f)
+        put(bJoy, 220f, 650f)
+        put(bScore, 300f, 50f)
+        put(bSlot1, vw / 2f - 163f, 791f)
+        put(bSlot2, vw / 2f + 163f, 791f)
+        put(bBuy, vw / 2f, 692f)
+    }
+
+    private fun syncRects() {
+        slotPrimary.set(bSlot1.x - bSlot1.hw, bSlot1.y - bSlot1.hh, bSlot1.x + bSlot1.hw, bSlot1.y + bSlot1.hh)
+        slotPistol.set(bSlot2.x - bSlot2.hw, bSlot2.y - bSlot2.hh, bSlot2.x + bSlot2.hw, bSlot2.y + bSlot2.hh)
+        buyRect.set(bBuy.x - bBuy.hw, bBuy.y - bBuy.hh, bBuy.x + bBuy.hw, bBuy.y + bBuy.hh)
+    }
+
+    /** Düğme ekranın dışına, ayar dişlisinin ya da üstteki skorun üstüne gidemez. */
+    private fun keepInside(b: Btn) {
+        b.x = b.x.coerceIn(b.hw, max(b.hw, vw - b.hw))
+        b.y = b.y.coerceIn(b.hh, 900f - b.hh)
+        if (b.x - b.hw < menuZone.right && b.y - b.hh < menuZone.bottom) b.y = menuZone.bottom + b.hh
+        if (b.x + b.hw > vw / 2f - 320f && b.x - b.hw < vw / 2f + 320f && b.y - b.hh < 112f) b.y = 112f + b.hh
+    }
+
+    private fun savePlaces() {
+        val e = prefs.edit()
+        for (b in ctl) {
+            e.putFloat("yer_${b.key}_x", b.x / vw)
+            e.putFloat("yer_${b.key}_y", b.y)
+        }
+        e.apply()
+    }
+
+    private fun resetPlaces() {
+        val e = prefs.edit()
+        for (b in ctl) {
+            e.remove("yer_${b.key}_x")
+            e.remove("yer_${b.key}_y")
+        }
+        e.apply()
+        defaults()
+        syncRects()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -172,14 +247,24 @@ class HudView(context: Context, private val game: Game) : View(context) {
         return true
     }
 
-    private fun inCircle(x: Float, y: Float, cx: Float, cy: Float, r: Float) = hypot(x - cx, y - cy) <= r
-
     private fun down(id: Int, x: Float, y: Float) {
         lastX[id] = x
         lastY[id] = y
         downX[id] = x
         downY[id] = y
+        if (editOpen) {
+            if (bEditOk.contains(x, y)) { drag = null; savePlaces(); editOpen = false; return }
+            if (bEditReset.contains(x, y)) { drag = null; resetPlaces(); return }
+            if (drag == null) ctl.firstOrNull { it.hit(x, y) }?.let {
+                drag = it
+                dragId = id
+                dragDX = it.x - x
+                dragDY = it.y - y
+            }
+            return
+        }
         if (settingsOpen) {
+            if (bEdit.contains(x, y)) { editOpen = true; return }
             for (k in 0..1) {
                 val r = sliders[k]
                 if (x in r.left - 30f..r.right + 30f && y in r.top - 40f..r.bottom + 40f) {
@@ -208,6 +293,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 return
             }
         }
+        if (scoreOpen && !bMenu.contains(x, y)) { scoreOpen = false; return }
         if (game.buyOpen && game.phase == Game.BUY) {
             for (k in buyRows.indices) if (buyRows[k].contains(x, y)) { input.commands.add(Input.BUY + k); return }
             if (nadeRow.contains(x, y)) { input.commands.add(Input.BUY + Input.BUY_GRENADE); return }
@@ -223,8 +309,15 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 input.moveY = 0f
                 return
             }
-            game.phase == Game.BUY && bBuy.contains(x, y) -> { game.buyOpen = !game.buyOpen; return }
-            inCircle(x, y, fireX, fireY, fireR) || inCircle(x, y, fire2X, fire2Y, fire2R) -> {
+            bScore.hit(x, y) -> { scoreOpen = true; return }
+            !game.player.alive -> {
+                // Ölüyken yalnızca izlenen kişi değiştirilir
+                if (bPrev.contains(x, y)) input.commands.add(Input.SPEC_PREV)
+                if (bNext.contains(x, y)) input.commands.add(Input.SPEC_NEXT)
+                return
+            }
+            game.phase == Game.BUY && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
+            bFire.hit(x, y) || bFire2.hit(x, y) -> {
                 roles[id] = ROLE_FIRE
                 input.fire = true
                 return
@@ -234,18 +327,20 @@ class HudView(context: Context, private val game: Game) : View(context) {
             bJump.hit(x, y) -> { input.commands.add(Input.JUMP); return }
             bReload.hit(x, y) -> { input.commands.add(Input.RELOAD); return }
             bNade.hit(x, y) -> { input.commands.add(Input.GRENADE); return }
-            slotPrimary.contains(x, y) -> {
+            bSlot1.hit(x, y) -> {
                 input.commands.add(if (game.player.slot == 1) Input.FIRE_MODE else Input.SLOT_PRIMARY)
                 return
             }
-            slotPistol.contains(x, y) -> { input.commands.add(Input.SLOT_PISTOL); return }
+            bSlot2.hit(x, y) -> { input.commands.add(Input.SLOT_PISTOL); return }
         }
-        if (x < vw * 0.42f && y > 250f && !joyOn) {
+        // Yürüme bölgesi joystick'in bulunduğu yarıdadır
+        val joySide = if (bJoy.x < vw / 2f) x < vw * 0.42f else x > vw * 0.58f
+        if (!joyOn && (bJoy.hit(x, y) || joySide && y > 250f && kotlin.math.abs(x - bJoy.x) < 420f)) {
             roles[id] = ROLE_JOY
             // Joystick sabit yerinde durur; dokunulan yöne göre hemen yürünür
             joyOn = true
-            joyX = JOY_CX
-            joyY = JOY_CY
+            joyX = bJoy.x
+            joyY = bJoy.y
             joyKx = x
             joyKy = y
             val dx = x - joyX
@@ -259,6 +354,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun move(id: Int, x: Float, y: Float) {
+        val b = drag
+        if (editOpen && b != null && id == dragId) {
+            b.x = x + dragDX
+            b.y = y + dragDY
+            keepInside(b)
+            syncRects()
+            return
+        }
         val role = roles[id] ?: return
         val lx = lastX[id] ?: x
         val ly = lastY[id] ?: y
@@ -289,6 +392,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun up(id: Int) {
+        if (id == dragId) { drag = null; dragId = -1 }
         when (roles.remove(id)) {
             ROLE_JOY -> {
                 joyOn = false
@@ -339,9 +443,43 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawCircle(r.left + r.width() * f, r.centerY(), 26f, fill)
         }
         small.textAlign = Paint.Align.CENTER
-        c.drawText("Düşük değer: daha yavaş ve hassas nişan. 1.00 varsayılan.", vw / 2f, 640f, small)
+        c.drawText("Düşük değer: daha yavaş ve hassas nişan. 1.00 varsayılan.", vw / 2f, 655f, small)
+        button(c, bEdit, "DÜĞMELERİN YERİNİ DEĞİŞTİR", Color.argb(230, 40, 90, 160), 28f)
         button(c, bResume, if (game.phase == Game.MENU) "TAMAM" else "DEVAM", Color.argb(220, 40, 120, 60), 32f)
         if (game.phase != Game.MENU) button(c, bQuit, "MAÇTAN ÇIK", Color.argb(220, 150, 40, 40), 30f)
+    }
+
+    /** Düğme taşıma ekranı: her düğme parmakla sürüklenir, üst üste binenler kırmızı görünür. */
+    private fun drawEdit(c: Canvas) {
+        c.drawColor(Color.rgb(34, 38, 48))
+        stroke.strokeWidth = 1f
+        stroke.color = Color.argb(40, 255, 255, 255)
+        var gx = vw / 2f % 100f
+        while (gx < vw) { c.drawLine(gx, 0f, gx, 900f, stroke); gx += 100f }
+        var gy = 50f
+        while (gy < 900f) { c.drawLine(0f, gy, vw, gy, stroke); gy += 100f }
+        stroke.strokeWidth = 3f
+        stroke.color = Color.argb(200, 255, 255, 255)
+        drawMiniMap(c)
+        drawSlotsAndHealth(c)
+        drawControls(c)
+        drawBuyButton(c)
+        for (b in ctl) {
+            val bad = ctl.any { it !== b && it.touches(b) }
+            stroke.strokeWidth = 5f
+            stroke.color = if (b === drag) Color.rgb(255, 210, 70) else if (bad) Color.rgb(255, 80, 70) else Color.rgb(90, 180, 255)
+            if (b.hw == b.hh) c.drawCircle(b.x, b.y, b.r + 5f, stroke)
+            else c.drawRect(b.x - b.hw - 4f, b.y - b.hh - 4f, b.x + b.hw + 4f, b.y + b.hh + 4f, stroke)
+            small.textAlign = Paint.Align.CENTER
+            val ly = if (b.y - b.hh < 40f) b.y + b.hh + 32f else b.y - b.hh - 12f
+            c.drawText(b.label, b.x, ly, small)
+        }
+        stroke.strokeWidth = 3f
+        stroke.color = Color.argb(200, 255, 255, 255)
+        button(c, bEditOk, "KAYDET", Color.argb(240, 40, 120, 60), 32f)
+        button(c, bEditReset, "ESKİ HÂLİNE DÖNDÜR", Color.argb(240, 150, 60, 40), 24f)
+        c.drawText("Düğmeyi parmağınla tutup istediğin yere sürükle", vw / 2f, 150f, text)
+        c.drawText("Kırmızı çerçeve: düğmeler üst üste biniyor", vw / 2f, 188f, small)
     }
 
     // ================= Çizim =================
@@ -357,7 +495,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             else -> drawPlay(c)
         }
-        if (settingsOpen) drawSettings(c)
+        if (editOpen) drawEdit(c) else if (settingsOpen) drawSettings(c)
         c.restore()
         postInvalidateOnAnimation()
     }
@@ -395,20 +533,20 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun drawTop(c: Canvas) {
-        val w = 420f
+        val w = 500f
         fill.color = Color.argb(150, 0, 0, 0)
         c.drawRoundRect(vw / 2f - w / 2f, 12f, vw / 2f + w / 2f, 110f, 16f, 16f, fill)
         text.color = Color.rgb(120, 200, 255)
         val solo = game.teamSize == 1
-        c.drawText((if (solo) "SEN " else "TAKIM ") + game.pScore, vw / 2f - 120f, 58f, text)
+        c.drawText("MAVİ ${game.pScore}", vw / 2f - 135f, 58f, text)
         text.color = Color.rgb(255, 120, 110)
-        c.drawText("${game.bScore} RAKİP", vw / 2f + 120f, 58f, text)
+        c.drawText("${game.bScore} KIRMIZI", vw / 2f + 135f, 58f, text)
         if (!solo && game.phase != Game.MENU) {
             small.textAlign = Paint.Align.CENTER
             small.color = Color.rgb(150, 210, 255)
-            c.drawText("${game.aliveCount(0)} ayakta", vw / 2f - 120f, 98f, small)
+            c.drawText("${game.aliveCount(0)} ayakta", vw / 2f - 135f, 98f, small)
             small.color = Color.rgb(255, 150, 140)
-            c.drawText("${game.aliveCount(1)} ayakta", vw / 2f + 120f, 98f, small)
+            c.drawText("${game.aliveCount(1)} ayakta", vw / 2f + 135f, 98f, small)
             small.color = Color.WHITE
         }
         text.color = Color.WHITE
@@ -424,6 +562,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
     private fun drawPlay(c: Canvas) {
         val p = game.player
+        drawTags(c)
         val w = p.weapon
         val scoped = game.aiming && w.scope && p.alive
 
@@ -477,11 +616,179 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.color = Color.WHITE
         text.textAlign = Paint.Align.CENTER
 
-        drawSlotsAndHealth(c)
+        drawFeed(c)
+        if (p.alive) {
+            drawSlotsAndHealth(c)
+            drawControls(c)
+            if (game.phase == Game.BUY) { if (game.buyOpen) drawBuy(c) else drawBuyButton(c) }
+            val an = game.aimName
+            if (an.isNotEmpty() && game.phase == Game.LIVE) {
+                small.textAlign = Paint.Align.CENTER
+                small.color = Color.rgb(255, 130, 120)
+                c.drawText(an, vw / 2f, 510f, small)
+                small.color = Color.argb(230, 255, 255, 255)
+            }
+        } else {
+            drawScoreButton(c)
+            drawSpectate(c)
+        }
+        if (game.phase == Game.ROUND_END) {
+            val win = game.lastWinner
+            big.color = when (win) { 1 -> Color.rgb(110, 190, 255); 2 -> Color.rgb(255, 110, 100); else -> Color.WHITE }
+            c.drawText(when (win) { 1 -> "MAVİ TAKIM KAZANDI"; 2 -> "KIRMIZI TAKIM KAZANDI"; else -> "BERABERE" }, vw / 2f, 270f, big)
+            big.color = Color.WHITE
+        }
+        if (game.messageT > 0f) {
+            text.alpha = (255 * min(1f, game.messageT)).toInt()
+            c.drawText(game.message, vw / 2f, 200f, text)
+            text.alpha = 255
+        }
+        if (scoreOpen) drawScores(c, 150f)
+    }
 
-        // Joystick: sabit yerinde
-        val jx = JOY_CX
-        val jy = JOY_CY
+    private fun drawBuyButton(c: Canvas) {
+        button(c, buyRect, "      SATIN AL", Color.argb(210, 40, 120, 60), 32f)
+        iconCart(c, buyRect.left + 62f, buyRect.centerY(), 26f)
+    }
+
+    /** Skor tablosu düğmesi: üç satırlı liste simgesi. */
+    private fun drawScoreButton(c: Canvas) {
+        roundBtn(c, bScore, scoreOpen)
+        fill.color = Color.WHITE
+        for (k in -1..1) {
+            c.drawRect(bScore.x - 18f, bScore.y + k * 11f - 3f, bScore.x - 11f, bScore.y + k * 11f + 3f, fill)
+            c.drawRect(bScore.x - 6f, bScore.y + k * 11f - 3f, bScore.x + 18f, bScore.y + k * 11f + 3f, fill)
+        }
+    }
+
+    /** Takım arkadaşlarının başındaki isimler. */
+    private fun drawTags(c: Canvas) {
+        small.textAlign = Paint.Align.CENTER
+        small.textSize = 22f
+        small.color = Color.rgb(150, 210, 255)
+        for (f in game.fighters) if (f.tagOn) c.drawText(f.name, f.tagX, f.tagY, small)
+        small.color = Color.argb(230, 255, 255, 255)
+        small.textSize = 26f
+    }
+
+    private fun teamColor(t: Int) = if (t == 0) Color.rgb(120, 200, 255) else Color.rgb(255, 125, 115)
+
+    /** Sağ üst: kim kimi neyle vurdu. */
+    private fun drawFeed(c: Canvas) {
+        small.textSize = 23f
+        small.textAlign = Paint.Align.LEFT
+        var y = 40f
+        for (f in game.feed) {
+            val a = (f.life.coerceIn(0f, 1f) * 255).toInt()
+            val how = "  [${f.how}]  "
+            val w1 = small.measureText(f.killer)
+            val w2 = small.measureText(how)
+            val w3 = small.measureText(f.victim)
+            var x = vw - 24f - w1 - w2 - w3
+            fill.color = Color.argb(a * 110 / 255, 0, 0, 0)
+            c.drawRoundRect(x - 10f, y - 25f, vw - 14f, y + 9f, 8f, 8f, fill)
+            small.color = teamColor(f.killerTeam); small.alpha = a
+            c.drawText(f.killer, x, y, small); x += w1
+            small.color = Color.WHITE; small.alpha = a
+            c.drawText(how, x, y, small); x += w2
+            small.color = teamColor(f.victimTeam); small.alpha = a
+            c.drawText(f.victim, x, y, small)
+            y += 38f
+        }
+        small.color = Color.argb(230, 255, 255, 255)
+        small.textSize = 26f
+        small.textAlign = Paint.Align.CENTER
+    }
+
+    /** Ölünce: önce öldüren kişi, sonra izlenen takım arkadaşı. */
+    private fun drawSpectate(c: Canvas) {
+        val k = game.killer
+        val s = game.spec
+        fill.color = Color.argb(170, 0, 0, 0)
+        if (k != null && game.killT > 0f) {
+            c.drawRoundRect(vw / 2f - 380f, 640f, vw / 2f + 380f, 775f, 18f, 18f, fill)
+            c.drawText("SENİ ÖLDÜREN", vw / 2f, 675f, small)
+            big.textSize = 48f
+            big.color = teamColor(k.team)
+            c.drawText(k.name, vw / 2f, 723f, big)
+            big.color = Color.WHITE
+            big.textSize = 64f
+            c.drawText("${game.killerHow}   •   Kalan canı: ${game.killerHp}   •   ${kotlin.math.ceil(game.killT).toInt()} sn", vw / 2f, 760f, small)
+        } else if (s != null && s !== game.player && s.team == game.player.team) {
+            c.drawRoundRect(vw / 2f - 330f, 672f, vw / 2f + 330f, 775f, 18f, 18f, fill)
+            text.color = teamColor(0)
+            c.drawText("İzlenen: ${s.name}", vw / 2f, 716f, text)
+            text.color = Color.WHITE
+            c.drawText(if (s.alive) "Can: ${kotlin.math.ceil(s.hp).toInt()}   •   ${s.weapon.name}" else "Öldü", vw / 2f, 757f, small)
+            if (game.phase == Game.LIVE && game.aliveCount(0) > 1) {
+                button(c, bPrev, "◀  ÖNCEKİ", Color.argb(210, 40, 70, 110), 28f)
+                button(c, bNext, "SONRAKİ  ▶", Color.argb(210, 40, 70, 110), 28f)
+            }
+        } else if (k == null) {
+            c.drawRoundRect(vw / 2f - 330f, 690f, vw / 2f + 330f, 760f, 18f, 18f, fill)
+            c.drawText("Kendi bombanla öldün", vw / 2f, 737f, text)
+        }
+    }
+
+    /** Skor tablosu: iki takım yan yana; isim, öldürme, ölüm ve durum. */
+    private fun drawScores(c: Canvas, top: Float) {
+        val half = min(640f, vw / 2f - 40f)
+        val rows = game.teamSize
+        val bottom = top + 118f + rows * 62f
+        fill.color = Color.argb(225, 16, 18, 24)
+        c.drawRoundRect(vw / 2f - half - 16f, top - 10f, vw / 2f + half + 16f, bottom + 10f, 20f, 20f, fill)
+        for (t in 0..1) {
+            val l = if (t == 0) vw / 2f - half else vw / 2f + 8f
+            val w = half - 8f
+            fill.color = if (t == 0) Color.argb(230, 30, 80, 140) else Color.argb(230, 140, 45, 40)
+            c.drawRoundRect(l, top, l + w, top + 58f, 12f, 12f, fill)
+            text.textAlign = Paint.Align.LEFT
+            c.drawText(if (t == 0) "MAVİ TAKIM" else "KIRMIZI TAKIM", l + 18f, top + 41f, text)
+            text.textAlign = Paint.Align.RIGHT
+            c.drawText((if (t == 0) game.pScore else game.bScore).toString(), l + w - 18f, top + 41f, text)
+            val cx = floatArrayOf(l + w * 0.50f, l + w * 0.69f, l + w * 0.88f)
+            small.textSize = 23f
+            small.color = Color.argb(190, 255, 255, 255)
+            small.textAlign = Paint.Align.LEFT
+            c.drawText("İsim", l + 18f, top + 96f, small)
+            small.textAlign = Paint.Align.CENTER
+            c.drawText("Öldürme", cx[0], top + 96f, small)
+            c.drawText("Ölüm", cx[1], top + 96f, small)
+            c.drawText("Durum", cx[2], top + 96f, small)
+            small.textSize = 26f
+            var y = top + 112f
+            for (f in game.fighters.filter { it.team == t }.sortedByDescending { it.kills * 100 - it.deaths }) {
+                fill.color = if (f === game.player) Color.argb(120, 60, 130, 210) else Color.argb(70, 255, 255, 255)
+                c.drawRoundRect(l, y, l + w, y + 56f, 10f, 10f, fill)
+                val a = if (f.alive) 255 else 130
+                text.textSize = 30f
+                text.color = teamColor(t); text.alpha = a
+                text.textAlign = Paint.Align.LEFT
+                c.drawText(f.name, l + 18f, y + 39f, text)
+                text.color = Color.WHITE; text.alpha = a
+                text.textAlign = Paint.Align.CENTER
+                c.drawText(f.kills.toString(), cx[0], y + 39f, text)
+                c.drawText(f.deaths.toString(), cx[1], y + 39f, text)
+                small.color = if (f.alive) Color.rgb(130, 235, 140) else Color.rgb(255, 120, 110)
+                c.drawText(if (f.alive) "Hayatta" else "Öldü", cx[2], y + 37f, small)
+                y += 62f
+            }
+        }
+        text.textSize = 34f
+        text.alpha = 255
+        text.color = Color.WHITE
+        text.textAlign = Paint.Align.CENTER
+        small.color = Color.argb(230, 255, 255, 255)
+        small.textAlign = Paint.Align.CENTER
+    }
+
+    /** Joystick, ateş ve hareket düğmeleri (oyunda ve düğme taşıma ekranında). */
+    private fun drawControls(c: Canvas) {
+        val p = game.player
+        val w = p.weapon
+        drawScoreButton(c)
+        val jx = bJoy.x
+        val jy = bJoy.y
         var kx = jx
         var ky = jy
         if (joyOn) {
@@ -512,13 +819,13 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Ateş düğmeleri (mermi simgesi)
         val firing = input.fire
         fill.color = if (firing) Color.argb(200, 70, 70, 76) else Color.argb(120, 20, 20, 24)
-        c.drawCircle(fireX, fireY, fireR, fill)
-        ring(c, fireX, fireY, fireR, if (firing) Color.rgb(255, 200, 80) else Color.argb(220, 255, 255, 255))
-        iconBullet(c, fireX, fireY, 62f)
+        c.drawCircle(bFire.x, bFire.y, bFire.r, fill)
+        ring(c, bFire.x, bFire.y, bFire.r, if (firing) Color.rgb(255, 200, 80) else Color.argb(220, 255, 255, 255))
+        iconBullet(c, bFire.x, bFire.y, 62f)
         fill.color = Color.argb(100, 20, 20, 24)
-        c.drawCircle(fire2X, fire2Y, fire2R, fill)
-        ring(c, fire2X, fire2Y, fire2R, Color.argb(200, 255, 200, 80))
-        iconBullet(c, fire2X, fire2Y, 40f)
+        c.drawCircle(bFire2.x, bFire2.y, bFire2.r, fill)
+        ring(c, bFire2.x, bFire2.y, bFire2.r, Color.argb(200, 255, 200, 80))
+        iconBullet(c, bFire2.x, bFire2.y, 40f)
 
         roundBtn(c, bAim, input.aim)
         iconScope(c, bAim.x, bAim.y, 34f, w.scope)
@@ -531,23 +838,6 @@ class HudView(context: Context, private val game: Game) : View(context) {
         iconCrouch(c, bCrouch.x, bCrouch.y, 32f)
         roundBtn(c, bJump, false)
         iconJump(c, bJump.x, bJump.y, 34f)
-
-        if (game.phase == Game.BUY) {
-            if (game.buyOpen) drawBuy(c) else {
-                button(c, bBuy, "      SATIN AL", Color.argb(210, 40, 120, 60), 32f)
-                iconCart(c, bBuy.left + 62f, bBuy.centerY(), 26f)
-            }
-        }
-        if (!p.alive) {
-            big.color = Color.rgb(255, 90, 80)
-            c.drawText("ÖLDÜN", vw / 2f, 360f, big)
-            big.color = Color.WHITE
-        }
-        if (game.messageT > 0f) {
-            text.alpha = (255 * min(1f, game.messageT)).toInt()
-            c.drawText(game.message, vw / 2f, 200f, text)
-            text.alpha = 255
-        }
     }
 
     // ================= Simgeler =================
@@ -790,8 +1080,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.textAlign = Paint.Align.CENTER
         }
         // Can çubuğu
-        val l = slotPrimary.left
-        val rr = slotPistol.right
+        val l = vw / 2f - 320f
+        val rr = vw / 2f + 320f
         val top = 846f
         fill.color = Color.argb(150, 0, 0, 0)
         c.drawRect(l, top, rr, top + 26f, fill)
@@ -940,9 +1230,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawRect(0f, 0f, vw, 900f, fill)
         val win = game.pScore > game.bScore
         big.color = if (win) Color.rgb(120, 230, 140) else Color.rgb(255, 100, 90)
-        c.drawText(if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN", vw / 2f, 360f, big)
+        c.drawText(if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN", vw / 2f, 215f, big)
         big.color = Color.WHITE
-        c.drawText("Skor: ${game.pScore} - ${game.bScore}   •   Vuruşların: ${game.player.kills}", vw / 2f, 450f, text)
+        drawScores(c, 290f)
         button(c, endBtns[0], "TEKRAR OYNA", Color.argb(220, 40, 120, 60), 34f)
         button(c, endBtns[1], "MENÜ", Color.argb(200, 60, 60, 66), 34f)
     }
@@ -977,7 +1267,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (f === p || !f.alive) continue
             if (f.team == p.team) {
                 // Takım arkadaşları hep görünür
-                fill.color = Color.rgb(80, 230, 120)
+                fill.color = Color.rgb(110, 190, 255)
                 c.drawCircle(ox + f.x * k, oy + f.z * k, 5f, fill)
             } else if (f.seenT > 0f) {
                 fill.color = Color.argb((255 * min(1f, f.seenT)).toInt(), 255, 60, 50)
