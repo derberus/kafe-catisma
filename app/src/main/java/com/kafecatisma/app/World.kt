@@ -50,6 +50,8 @@ class RayHit {
     var ny = 0f
     var nz = 0f
     var hit = false
+    /** Değilen kutu. */
+    var box: Box? = null
 }
 
 /**
@@ -649,6 +651,7 @@ class World(val big: Boolean = false) {
         if (tmin < out.t) {
             out.t = tmin
             out.hit = true
+            out.box = b
             out.nx = if (nAxis == 0) nSign else 0f
             out.ny = if (nAxis == 1) nSign else 0f
             out.nz = if (nAxis == 2) nSign else 0f

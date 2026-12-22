@@ -61,6 +61,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         ModelLoader.loadMdl(ctx, "car_sedan"), ModelLoader.loadMdl(ctx, "car_suv"),
         ModelLoader.loadMdl(ctx, "car_city"), ModelLoader.loadMdl(ctx, "car_van")
     )
+    private val surfaces = Surfaces(propModels)
     private val app: Context = ctx.applicationContext
     private var cityParts: Array<CityPart> = emptyArray()
     /** Ekran kartında şu an hangi harita var ve ona ait kaynaklar (harita değişince silinir). */
@@ -415,6 +416,35 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             gl_FragColor = vec4(t.rgb * vC.rgb * a, clamp(a, 0.0, 1.0) * (1.0 - vA));
         }
     """
+    /** Mermi izleri: yüzeyin rengiyle çarpılır (orta gri = değişme yok); camda beyaz çatlaklar üste sürülür. */
+    private val IZ_VS = """
+        uniform mat4 uMVP;
+        attribute vec3 aPos;
+        attribute vec2 aUV;
+        attribute float aK;
+        varying vec3 vT;
+        void main() { vT = vec3(aUV, aK); gl_Position = uMVP * vec4(aPos, 1.0); }
+    """
+    private val IZ_FS = """
+        precision mediump float;
+        uniform sampler2D uTex;
+        uniform float uCam;
+        varying vec3 vT;
+        void main() {
+            float t = texture2D(uTex, vT.xy).r;
+            float w = clamp(t * 2.0 - 1.0, 0.0, 1.0) * 0.8;
+            float b = clamp(1.0 - t * 2.0, 0.0, 1.0);
+            gl_FragColor = uCam > 0.5 ? vec4(vec3(w * 0.92, w * 0.97, w) * vT.z, max(w, b) * vT.z) : vec4(vec3(mix(0.5, t, vT.z)), 1.0);
+        }
+    """
+    private var izProg = 0
+    private var izMvp = 0
+    private var izCam = 0
+    private var izTex = 0
+    private var izVbo = 0
+    private val izAt = IntArray(3)
+    private val izOut = FloatArray(100 * Surfaces.QUAD)
+    private val izBuf: FloatBuffer = ByteBuffer.allocateDirect(izOut.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var fxProg = 0
     private var fxTex = 0
     private var fxVbo = 0
@@ -486,8 +516,16 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uBlobU = GLES20.glGetUniformLocation(prog, "uBlob")
         fxProg = link(FX_VS, FX_FS)
         fxTex = texture(fxBmp, false)
-        val fid = IntArray(2)
-        GLES20.glGenBuffers(2, fid, 0)
+        izProg = link(IZ_VS, IZ_FS)
+        izMvp = GLES20.glGetUniformLocation(izProg, "uMVP")
+        izCam = GLES20.glGetUniformLocation(izProg, "uCam")
+        izAt[0] = GLES20.glGetAttribLocation(izProg, "aPos")
+        izAt[1] = GLES20.glGetAttribLocation(izProg, "aUV")
+        izAt[2] = GLES20.glGetAttribLocation(izProg, "aK")
+        picture("tex/iz.png").let { izTex = texture(it, true); it.recycle() }
+        val fid = IntArray(3)
+        GLES20.glGenBuffers(3, fid, 0)
+        izVbo = fid[2]
         fxVbo = fid[0]
         smallVbo = fid[1]
         // Boş kovan: çap ve boy 1 birim, ağzı açık ve içi koyu
@@ -635,8 +673,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             lightArr[i * 3 + 2] = world.lights[i][2]
         }
         // Sokak parçaları, gökyüzü, köşe karartması ve güneş gölgesi
+        surfaces.city.clear()
         fun give(c: CityPart) {
             val d = c.data!!
+            if (Surfaces.wants(c.flag) && c.index != null) surfaces.city.add(HitMesh.of(c))
             c.vbo = if (d is FloatBuffer) upload(d) else buffer(GLES20.GL_ARRAY_BUFFER, d as ByteBuffer)
             mapBuf.add(c.vbo)
             c.index?.let { c.ibo = buffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, it as ByteBuffer); mapBuf.add(c.ibo) }
@@ -1245,6 +1285,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 drawFighter(f, dt)
             }
             drawScorches()
+            drawHoles()
             drawSmall()
             drawTracers()
             drawCasings()
@@ -1322,7 +1363,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Geçerli model matrisinde dokulu silahı çizer; sonra küp tamponuna döner. */
-    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, magOff: FloatArray? = null, boltZ: Float = 0f, hideMag: Boolean = false, bodyMat: Float = 12f, lod: Int = 0) {
+    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, magOff: FloatArray? = null, boltZ: Float = 0f, hideMag: Boolean = false, bodyMat: Float = 12f, lod: Int = 0, boltRot: Float = 0f) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
         for (p in m.parts) {
@@ -1334,9 +1375,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 // çıkarılan şarjör biraz döner
                 Matrix.rotateM(tmp, 0, -magOff[1] * 60f, 1f, 0f, 0f)
                 setModel(tmp, viewProj)
-            } else if (role == 2 && boltZ != 0f) {
+            } else if (role == 2 && (boltZ != 0f || boltRot != 0f)) {
                 System.arraycopy(model, 0, tmp, 0, 16)
                 Matrix.translateM(tmp, 0, 0f, 0f, boltZ)
+                if (boltRot != 0f) {
+                    // Kurma kolu kendi ekseninde kalkar (araclar/handpose.py BOLT_AXIS)
+                    Matrix.translateM(tmp, 0, -0.009f, 0.075f, 0f)
+                    Matrix.rotateM(tmp, 0, boltRot, 0f, 0f, 1f)
+                    Matrix.translateM(tmp, 0, 0.009f, -0.075f, 0f)
+                }
                 setModel(tmp, viewProj)
             } else {
                 setModel(model, viewProj)
@@ -1540,17 +1587,66 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var smallVbo = 0
     private var smallBuf: FloatBuffer = ByteBuffer.allocateDirect(36 * 40 * 170).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-    /** Kurşun delikleri ve kan: hepsi tek tampona yazılıp tek seferde çizilir (eskiden her biri ayrı çizimdi). */
+    /** Mermi izleri: yeni iz önce gerçek yüzeye oturtulur, sonra hepsi en çok iki çizimde yüzeyin üstüne işlenir. */
+    private fun drawHoles() {
+        val list = game.impacts
+        for (k in list.indices.reversed()) {
+            val i = list[k]
+            if (i.ready) continue
+            i.ready = true
+            if (!surfaces.settle(i, game.world, texFiles)) { list.removeAt(k); continue }
+            if (inView(i.x, i.y, i.z, 0.5f)) game.fx.chip(i.x, i.y, i.z, i.nx, i.ny, i.nz, i.kind)
+        }
+        var n = 0
+        var solid = 0
+        for (pass in 0..1) {
+            for (i in list) {
+                if ((i.kind == Surfaces.GLASS) != (pass == 1) || n + Surfaces.QUAD > izOut.size || !inView(i.x, i.y, i.z, 0.2f)) continue
+                Surfaces.quad(i, izOut, n)
+                n += Surfaces.QUAD
+            }
+            if (pass == 0) solid = n / 6
+        }
+        if (n == 0) return
+        GLES20.glUseProgram(izProg)
+        for (a in WORLD_AT) GLES20.glDisableVertexAttribArray(a)
+        izBuf.position(0)
+        izBuf.put(izOut, 0, n)
+        izBuf.position(0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, izVbo)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, n * 4, izBuf, GLES20.GL_DYNAMIC_DRAW)
+        for (a in 0..2) {
+            GLES20.glEnableVertexAttribArray(izAt[a])
+            GLES20.glVertexAttribPointer(izAt[a], 3 - a, GLES20.GL_FLOAT, false, 24, if (a == 0) 0 else if (a == 1) 12 else 20)
+        }
+        GLES20.glUniformMatrix4fv(izMvp, 1, false, vp, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, izTex)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glDepthMask(false)
+        GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+        GLES20.glPolygonOffset(-2f, -4f)
+        if (solid > 0) {
+            GLES20.glUniform1f(izCam, 0f)
+            GLES20.glBlendFunc(GLES20.GL_DST_COLOR, GLES20.GL_SRC_COLOR)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, solid)
+        }
+        if (n / 6 > solid) {
+            GLES20.glUniform1f(izCam, 1f)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, solid, n / 6 - solid)
+        }
+        GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        for (a in izAt) GLES20.glDisableVertexAttribArray(a)
+        GLES20.glUseProgram(prog)
+        bindVbo(cubeVbo)
+    }
+
+    /** Kan: hepsi tek tampona yazılıp tek seferde çizilir. */
     private fun drawSmall() {
         small.clear()
-        val hole = rgb(18, 16, 14)
-        for (i in game.impacts) {
-            if (!inView(i.x, i.y, i.z, 0.1f)) continue
-            val x = i.x + i.nx * 0.007f
-            val y = i.y + i.ny * 0.007f
-            val z = i.z + i.nz * 0.007f
-            small.face(x, y, z, if (abs(i.nx) > 0.5f) 0 else if (abs(i.ny) > 0.5f) 1 else 2, 0.035f, 0.035f, hole, 10f)
-        }
         for (b in game.bloods) {
             if (!inView(b.x, b.y, b.z, 0.15f)) continue
             val a = (b.life / 3f).coerceIn(0.3f, 1f)
@@ -1850,6 +1946,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         boltZ = 0f
         magHidden = false
         System.arraycopy(rest, 0, handPos, 0, 3)
+        boltRot = 0f
+        if (id == 4 && boltT >= 0f) { boltRot = boltTurn(boltT); boltZ = boltBack(boltT) }
         if (id == 3) { shotgunPose(f, rest); return }
         if (f < 0f) return
         val mp = magPt(id)
@@ -1865,6 +1963,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f < 0.40f -> { System.arraycopy(down, 0, handPos, 0, 3); held = true; magHidden = true }
             f < 0.52f -> { mix3(down, near, (f - 0.40f) / 0.12f, handPos); held = true }
             f < 0.60f -> { mix3(near, mp, (f - 0.52f) / 0.08f, handPos); held = true }
+            // Kartal: sol el tutuşuna döner, kurma kolunu sağ el çeker (fp_bolt)
+            id == 4 -> if (f < 0.72f) mix3(mp, rest, (f - 0.60f) / 0.12f, handPos)
             id == 0 -> {
                 // Tabanca: el kabzaya döner; geride kilitli sürgü şarjör girince öne fırlar
                 if (f < 0.75f) mix3(mp, rest, (f - 0.60f) / 0.15f, handPos)
@@ -1915,6 +2015,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    // ---- Kartal: her atıştan sonra sağ el kurma kolunu kaldırır, çeker, iter, indirir (araclar/handpose.py bolt_hands) ----
+    private var boltT = -1f
+    private var boltRot = 0f
+    private var lastGun = -1
+    private fun ramp(t: Float, a: Float, b: Float) = smooth(((t - a) / (b - a)).coerceIn(0f, 1f))
+    private fun boltTurn(t: Float) = 68f * (ramp(t, 0.42f, 0.53f) - ramp(t, 0.95f, 1.05f))
+    private fun boltBack(t: Float) = 0.088f * (ramp(t, 0.55f, 0.70f) - ramp(t, 0.79f, 0.92f))
+
     private fun drawViewModel(w: Weapon) {
         val p = game.player
         val relF = if (p.reloadT > 0f) 1f - p.reloadT / w.reload else -1f
@@ -1930,6 +2038,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val kick = game.gunKick
         if (p.flash > lastFlash) pumpClock = 0f else pumpClock += lastDt
         lastFlash = p.flash
+        if (w.id != lastGun) { lastGun = w.id; if (p.flash <= 0f) pumpClock = 9f }
+        boltT = -1f
+        if (w.id == 4) {
+            if (relF >= 0f) { pumpClock = 9f; boltT = 0.14f + (relF - 0.605f) * w.reload } else if (pumpClock < 1.36f) boltT = pumpClock
+            if (boltT > 1.36f) boltT = -1f
+        }
+        // Kurarken silah ortaya kalkar ve sağa yatar: kol ve el görünür
+        val bk = if (relF < 0f && boltT >= 0f) ramp(boltT, 0.14f, 0.40f) - ramp(boltT, 1.05f, 1.34f) else 0f
+        val bz = if (boltT >= 0f) boltBack(boltT) else 0f
 
         Matrix.setIdentityM(model, 0)
         System.arraycopy(camWorld, 0, model, 0, 16)
@@ -1947,12 +2064,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // kurma kolu aşamasında sağa yatar (kol ve el yandan gelir)
         val w2 = if (relF >= 0f) smooth(((relF - 0.6f) / 0.08f).coerceIn(0f, 1f)) * smooth(((0.95f - relF) / 0.08f).coerceIn(0f, 1f)) else 0f
         val roll = if (w.id == 3) -42f else if (w.id == 0) -40f * (1f - w2) else -50f * (1f - w2) + 30f * w2
-        Matrix.translateM(model, 0, gx + bobX - tilt * 0.05f, gy - bobY - swapDip * 0.3f + tilt * 0.08f, gz + kick * (0.05f - adsK * 0.03f) + tilt * 0.05f)
-        Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + tilt * 20f + adsTmp[3] * adsK + (1f - adsK) * 1.7f, 1f, 0f, 0f)
-        Matrix.rotateM(model, 0, tilt * 10f + (1f - adsK) * (if (pistol) 5f else 3f), 0f, 1f, 0f)
-        Matrix.rotateM(model, 0, tilt * roll, 0f, 0f, 1f)
+        Matrix.translateM(model, 0, gx + bobX - tilt * 0.05f - bk * 0.035f, gy - bobY - swapDip * 0.3f + tilt * 0.08f + bk * 0.035f, gz + kick * (0.05f - adsK * 0.03f) + tilt * 0.05f - bk * 0.01f + bz * 0.12f)
+        Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + tilt * 20f + adsTmp[3] * adsK + (1f - adsK) * 1.7f + bk * 5f - bz * 20f, 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, tilt * 10f + (1f - adsK) * (if (pistol) 5f else 3f) + bk * 7f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, tilt * roll + bk * 24f, 0f, 0f, 1f)
         // Kurma kolu çekilirken silah ele doğru çekilir, bırakılınca sarsılır
-        if (relF >= 0f && w.id != 3) {
+        if (relF >= 0f && w.id < 3) {
             val pull = if (w.id != 0 && relF in 0.70f..0.81f) smooth(((relF - 0.70f) / 0.10f).coerceIn(0f, 1f)) else 0f
             val snapT = (relF - 0.81f) / 0.07f
             val snap = if (snapT in 0f..1f) sin(snapT * Math.PI.toFloat()) * (1f - snapT) else 0f
@@ -1963,7 +2080,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
         val vv = vpVm
         // Kollar silah uzayında hazırlandı; klibin "gun" matrisi avuç noktasını verir
-        val clip = arms.clips["fp_${w.id}"]
+        val clip = if (boltT >= 0f) arms.clips["fp_bolt"] else arms.clips["fp_${w.id}"]
         if (clip != null) {
             if (!handRestDone) {
                 for (k in 0..4) {
@@ -1984,13 +2101,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             armOff[0] = gunMat[0] * dx + gunMat[4] * dy + gunMat[8] * dz
             armOff[1] = gunMat[1] * dx + gunMat[5] * dy + gunMat[9] * dz
             armOff[2] = gunMat[2] * dx + gunMat[6] * dy + gunMat[10] * dz
-            drawArms(clip, if (relF >= 0f || boltZ != 0f) armOff else null)
+            drawArms(clip, if (relF >= 0f || (boltZ != 0f && w.id != 4)) armOff else null, boltT.coerceAtLeast(0f))
         }
         // Silah
         val gm = gunModels[w.id]
         if (gm != null) {
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-            drawGun(gm, vv, 1.1f, if (relF >= 0f) magOff else null, boltZ, magHidden)
+            drawGun(gm, vv, 1.1f, if (relF >= 0f) magOff else null, boltZ, magHidden, boltRot = boltRot)
             if (w.id == 3 && shellInHand && relF >= 0f) {
                 // Eldeki fişek (silah uzayında: avuç + kabza noktası)
                 val sx = handPos[0]
@@ -2039,13 +2156,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var cookK = 0f
     private val nadeOff = FloatArray(3)
 
-    /** Eldeki bomba: kaldırma, pimi çekilince geriye alma, bırakınca savurma. */
+    /** Eldeki bomba: kaldırma, pimi çekilince geriye alma; bırakınca drawThrow. */
     private fun drawNadeView() {
         val p = game.player
-        val throwing = !game.nadeOut
+        val throwT = if (game.windT >= 0f) Game.THROW_OUT - game.windT else if (!game.nadeOut) Game.THROW_OUT + Game.THROW_END - game.throwT else -1f
+        if (throwT >= 0f) { drawThrow(throwT); return }
         val cooking = game.cookT >= 0f
         cookK += ((if (cooking) 1f else 0f) - cookK) * min(1f, lastDt * 11f)
-        val low = if (throwing) 0f else smooth((game.nadeRaise / 0.35f).coerceIn(0f, 1f))
+        val low = smooth((game.nadeRaise / 0.35f).coerceIn(0f, 1f))
         val mv = min(1f, p.speedNow / 3.5f)
         val bx = sin(game.bob) * 0.012f * mv
         val by = abs(cos(game.bob)) * 0.012f * mv
@@ -2053,17 +2171,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var y = -0.135f + 0.055f * cookK - 0.32f * low - by
         var z = -0.40f + 0.06f * cookK
         var tilt = 4f + 24f * cookK
-        if (throwing) {
-            // Kol öne savrulur, sonra aşağı iner
-            val t = 1f - (game.throwT / 0.4f).coerceIn(0f, 1f)
-            val a = smooth((t / 0.35f).coerceIn(0f, 1f))
-            val b = smooth(((t - 0.35f) / 0.65f).coerceIn(0f, 1f))
-            x = 0.175f - 0.10f * a - 0.03f * b
-            y = -0.08f + 0.03f * a - 0.50f * b
-            z = -0.34f - 0.20f * a + 0.06f * b
-            tilt = 28f - 80f * a - 30f * b
-            cookK = 0f
-        } else if (cooking && game.cookT < 2f) {
+        if (cooking && game.cookT < 2f) {
             x += sin(game.cookT * 70f) * 0.0016f
         }
         Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
@@ -2078,7 +2186,23 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Sol el ekranın dışında kalır
         nadeOff[0] = -0.1f; nadeOff[1] = -0.5f; nadeOff[2] = 0.1f
         drawArms(clip, nadeOff)
-        if (!throwing) drawGun(nadeModel, vpVm, 1.15f, hideMag = cooking)
+        drawGun(nadeModel, vpVm, 1.15f, hideMag = cooking)
+    }
+
+    /** Fırlatma: kol geriye ve yukarı alınır, kulağın yanından kavis çizip öne savrulur; bomba kavisin tepesinde elden çıkar (fp_throw). */
+    private fun drawThrow(t: Float) {
+        val clip = arms.clips["fp_throw"] ?: return
+        Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
+        // Bomba tam kaldırılmadan bırakıldıysa hareket o yerden başlar
+        val k = (1f - cookK) * (1f - ramp(t, 0f, 0.09f))
+        System.arraycopy(camWorld, 0, armModel, 0, 16)
+        Matrix.translateM(armModel, 0, -0.045f * k, -0.055f * k, -0.06f * k)
+        drawArms(clip, null, t)
+        if (game.windT >= 0f) {
+            arms.gun(clip, t, false, gunMat)
+            Matrix.multiplyMM(model, 0, armModel, 0, gunMat, 0)
+            drawGun(nadeModel, vpVm, 1.15f, hideMag = true)
+        } else cookK = 0f
     }
 
     /** Kollar aynı duruştaysa köşeler yeniden hesaplanmaz. */

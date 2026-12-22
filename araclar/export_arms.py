@@ -1,6 +1,6 @@
 # Birinci şahıs kolları: tam ayrıntılı eller, her silah için ayrı tutuş (handpose.py).
 # Kullanım: blender -b --factory-startup --python export_arms.py -- <karakter.gltf> <arms.skn>
-# Klipler: fp_0 .. fp_4 (silah numarası), fp_5 (el bombası) tek kare; fp_plant, fp_defuse (bomba kurma/imha) çok kareli; köşeler silah uzayında, "gun" = kabza noktası.
+# Klipler: fp_0 .. fp_4 (silah numarası), fp_5 (el bombası) tek kare; fp_plant, fp_defuse (bomba kurma/imha), fp_bolt (Kartal kurma kolu), fp_throw (bomba fırlatma, kamera uzayında) çok kareli; köşeler silah uzayında, "gun" = kabza noktası.
 import bpy, sys, os, struct, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handpose as hp
@@ -83,6 +83,9 @@ for wid, ps in hp.POSES.items():
 FPS = 24.
 for name, seq in (('fp_plant', hp.PLANT), ('fp_defuse', hp.DEFUSE)):   # bomba elde: tuşlara basma, kablo koparma
     clips.append((name, [mats(hp.bomb_hands(H, seq, i / FPS)) for i in range(int(seq['T'] * FPS) + 1)], np.eye(4), FPS))
+g4 = np.eye(4); g4[1, 3], g4[2, 3] = hp.GRIP[4]
+clips.append(('fp_bolt', [mats(hp.bolt_hands(H, i / 30)) for i in range(int(hp.BOLT_T * 30) + 1)], g4, 30.))
+thr = [hp.throw_frame(i / 40) for i in range(int(hp.THROW_T * 40) + 1)]; clips.append(('fp_throw', [mats(q[1]) for q in thr], [q[0] for q in thr], 40.))   # "gun": bombanın yeri
 with open(a[1], 'wb') as f:
     f.write(b'SKN1' + struct.pack('<iiii', len(V), len(BONES), len(idx), len(clips)))
     for v in V: f.write(struct.pack('<17f', *v))
@@ -91,5 +94,5 @@ with open(a[1], 'wb') as f:
         f.write(struct.pack('<i', len(n)) + n.encode() + struct.pack('<if', len(F), fps))
         for M in F:
             for b in BONES: f.write(struct.pack('<12f', *M[b][:3].ravel()))
-        for _ in F: f.write(struct.pack('<12f', *gm[:3].ravel()))
+        for i in range(len(F)): f.write(struct.pack('<12f', *(gm[i] if isinstance(gm, list) else gm)[:3].ravel()))
 print('ARMS verts', len(V), 'tris', len(idx) // 3)

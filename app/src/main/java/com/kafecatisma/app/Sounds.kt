@@ -108,6 +108,8 @@ class Sounds(context: Context) {
     private val magInId: Int = pool.load(context, R.raw.mag_in, 1)
     private val rackBackId: Int = pool.load(context, R.raw.rack_back, 1)
     private val slideForwardId: Int = pool.load(context, R.raw.slide_forward, 1)
+    private val boltOpenId: Int = pool.load(context, R.raw.s_bolt_open, 1)
+    private val boltCloseId: Int = pool.load(context, R.raw.s_bolt_close, 1)
     private val casingIds = intArrayOf(
         pool.load(context, R.raw.casing_1, 1),
         pool.load(context, R.raw.casing_2, 1),
@@ -183,6 +185,9 @@ class Sounds(context: Context) {
 
     /** Mekanik sesler perdesi değiştirilerek farklı silahlarda da kullanılır. */
     fun rackBack(rate: Float) { pool.play(rackBackId, 1f, 1f, 1, 0, rate) }
+    /** Kartal'ın kurma kolu: kaldırıp çekme, itip kilitleme. */
+    fun boltOpen(volume: Float) { pool.play(boltOpenId, volume, volume, 2, 0, 0.98f + Random.nextFloat() * 0.04f) }
+    fun boltClose(volume: Float) { pool.play(boltCloseId, volume, volume, 2, 0, 0.98f + Random.nextFloat() * 0.04f) }
     fun slideForward(rate: Float) { pool.play(slideForwardId, 1f, 1f, 1, 0, rate) }
     fun magIn(rate: Float) { pool.play(magInId, 1f, 1f, 1, 0, rate) }
     fun magOut(rate: Float) { pool.play(magOutId, 1f, 1f, 1, 0, rate) }

@@ -23,6 +23,7 @@ class RectF(@JvmField var left: Float = 0f, @JvmField var top: Float = 0f, @JvmF
     fun centerY() = (top + bottom) / 2
 }
 class Bitmap(val im: java.awt.image.BufferedImage) { val width get() = im.width; val height get() = im.height
+    fun getPixel(x: Int, y: Int) = im.getRGB(x, y)
     enum class Config { ARGB_8888 }
     companion object { fun createBitmap(w: Int, h: Int, c: Config) = Bitmap(java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)) }
 }

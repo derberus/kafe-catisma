@@ -98,7 +98,7 @@ jobs:
       - name: Arayüz denemesi
         run: |
           K=app/src/main/java/com/kafecatisma/app
-          kotlinc $K/World.kt $K/Map2.kt $K/Weapons.kt $K/Effects.kt $K/Game.kt $K/HudView.kt $K/Models.kt araclar/sim/BotSim.kt araclar/sim/hud -include-runtime -d hud.jar
+          kotlinc $K/World.kt $K/Map2.kt $K/Weapons.kt $K/Effects.kt $K/Game.kt $K/HudView.kt $K/Models.kt $K/Surface.kt araclar/sim/BotSim.kt araclar/sim/hud -include-runtime -d hud.jar
           timeout 160 java -Djava.awt.headless=true -cp hud.jar com.kafecatisma.app.HudSimKt
       - uses: actions/upload-artifact@v4
         if: always()

@@ -120,6 +120,33 @@ class Fx {
         }
     }
 
+    /** Merminin değdiği yerden sıçrayanlar: taşta toz ve kırıntı, sacda kıvılcım, tahtada kıymık, camda parıltılı kırık. */
+    fun chip(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, kind: Int) {
+        val dust = if (kind == 0) 2 else if (kind == 2) 1 else 0
+        for (i in 0 until dust) add().let {
+            val s = rn(0.5f, 1.3f)
+            it.x = x + nx * 0.04f; it.y = y + ny * 0.04f; it.z = z + nz * 0.04f
+            it.vx = nx * s + rn(-0.2f, 0.2f); it.vy = ny * s + rn(0f, 0.3f); it.vz = nz * s + rn(-0.2f, 0.2f)
+            it.drag = 4f; it.max = rn(0.35f, 0.7f); it.s0 = 0.04f; it.s1 = rn(0.14f, 0.24f)
+            it.tile = i and 1; it.rot = rn(0f, 6.28f); it.spin = rn(-1f, 1f)
+            it.r = 0.66f; it.g = 0.62f; it.b = 0.55f; it.a = 0.34f
+        }
+        for (i in 0 until 4) add().let {
+            val s = rn(1.2f, 3.4f)
+            it.x = x + nx * 0.02f; it.y = y + ny * 0.02f; it.z = z + nz * 0.02f
+            it.vx = nx * s + rn(-1.2f, 1.2f); it.vy = ny * s + rn(-0.3f, 1.6f); it.vz = nz * s + rn(-1.2f, 1.2f)
+            it.grav = 9.8f; it.drag = 0.8f
+            if (kind == 1) {
+                it.max = rn(0.10f, 0.26f); it.s0 = rn(0.006f, 0.011f); it.s1 = 0.003f
+                it.tile = GLOW; it.streak = true; it.r = 1f; it.g = 0.78f; it.b = 0.40f; it.a = 1.5f; it.add = 1f
+            } else {
+                it.max = rn(0.30f, 0.55f); it.s0 = rn(0.006f, 0.014f); it.s1 = it.s0
+                it.tile = CHUNK; it.rot = rn(0f, 6.28f); it.spin = rn(-9f, 9f)
+                if (kind == 3) { it.r = 0.80f; it.g = 0.90f; it.b = 0.95f } else if (kind == 2) { it.r = 0.62f; it.g = 0.45f; it.b = 0.27f } else { it.r = 0.46f; it.g = 0.43f; it.b = 0.38f }
+            }
+        }
+    }
+
     fun update(dt: Float) {
         val it = parts.iterator()
         while (it.hasNext()) {

@@ -223,7 +223,17 @@ class Mark(val label: String) {
     @Volatile var dist = 0f
 }
 
-class Impact(val x: Float, val y: Float, val z: Float, val nx: Float, val ny: Float, val nz: Float) { var life = 8f }
+/** Mermi izi. İlk çizimden önce gerçek yüzeye oturtulur (Surfaces.settle). ghost: görünmeyen çarpışma kutusuna değdi. */
+class Impact(var x: Float, var y: Float, var z: Float, var nx: Float, var ny: Float, var nz: Float,
+             val dx: Float, val dy: Float, val dz: Float, val t: Float, val ghost: Boolean, val mat: Float) {
+    var life = 25f
+    var ready = false
+    var kind = 0
+    /** Küçük eşya: iz daha küçük çizilir. */
+    var item = false
+    val roll = Random.nextFloat() * 6.283f
+    val size = 0.85f + Random.nextFloat() * 0.3f
+}
 class Grenade(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float, val owner: Fighter) {
     var fuse = 2.2f
     var spin = 0f
@@ -301,6 +311,9 @@ class Game(private val sounds: Sounds) {
 
         /** Pimi çekilen bombanın patlama süresi: elde tutulan zaman da sayılır. */
         const val FUSE = 6f
+        /** Fırlatmada bombanın elden çıktığı an ve ondan sonra kolun inişi (araclar/handpose.py THROW ile aynı). */
+        const val THROW_OUT = 0.20f
+        const val THROW_END = 0.52f
         const val THROW_SPEED = 15f
         const val NADE_STEP = 0.01f
 
@@ -420,6 +433,8 @@ class Game(private val sounds: Sounds) {
     /** Elin yukarı kalkması ve atıştan sonra kolun savrulması için sayaçlar. */
     var nadeRaise = 0f
     var throwT = 0f
+    /** Fırlatma başladı, bomba hâlâ elde: kol geriye gidip öne savrulurken kalan süre (yoksa -1). */
+    @Volatile var windT = -1f
     /** Bombanın izleyeceği yol: x, y, z sıralı noktalar. */
     val arc = FloatArray(3 * 180)
     var arcN = 0
@@ -1313,7 +1328,8 @@ class Game(private val sounds: Sounds) {
 
         p.crouchWanted = input.crouch
         if (nadeOut) input.aim = false
-        aiming = input.aim && p.reloadT <= 0f
+        // Kartal'da kurma kolu çekilirken dürbüne bakılmaz; basılıysa kurma bitince açılır
+        aiming = input.aim && p.reloadT <= 0f && !(p.pumping && p.weapon.scope)
         move(p, input.moveX, input.moveY, dt, p.weapon.speed * (if (aiming) 0.6f else 1f))
         // Ayak sesi
         if (p.onGround && p.speedNow > 2.2f && p.crouch < 0.5f) {
@@ -1357,10 +1373,21 @@ class Game(private val sounds: Sounds) {
         if (f.pumping && f.reloadT <= 0f) {
             // Pompanın çekilip itilme sesi (çizimdeki hareketle aynı anda)
             val near = f === player || hearVol(f) > 0.3f
-            if (near && cd0 > 0.60f && f.cooldown <= 0.60f) sounds.rackBack(1.05f)
-            if (cd0 > 0.38f && f.cooldown <= 0.38f) { f.pumping = false; if (near) sounds.slideForward(1.05f) }
+            if (f.weapon.scope) {
+                // Kurma kolu: kaldır ve çek, it ve kilitle (süreler araclar/handpose.py ile aynı)
+                val vol = if (f === player) 1f else hearVol(f)
+                val e0 = f.weapon.interval - cd0
+                val e1 = f.weapon.interval - f.cooldown
+                if (near && e0 < 0.42f && e1 >= 0.42f) sounds.boltOpen(vol)
+                if (near && e0 < 0.79f && e1 >= 0.79f) sounds.boltClose(vol)
+                if (e1 >= 1.12f) f.pumping = false
+            } else {
+                if (near && cd0 > 0.60f && f.cooldown <= 0.60f) sounds.rackBack(1.05f)
+                if (cd0 > 0.38f && f.cooldown <= 0.38f) { f.pumping = false; if (near) sounds.slideForward(1.05f) }
+            }
         }
-        if (f.shellPend && f.cooldown <= (if (f.weapon.pellets > 1) 0.56f else 0.95f)) {
+        if (f.pumping && (f.reloadT > 0f || f.cooldown <= 0f)) f.pumping = false
+        if (f.shellPend && f.cooldown <= (if (f.weapon.pellets > 1) 0.56f else 0.73f)) {
             f.shellPend = false
             eject(f)
         }
@@ -1382,13 +1409,13 @@ class Game(private val sounds: Sounds) {
                 f.reloadStage = 1
                 if (vol > 0.05f) sounds.magIn(1f)
             }
-            if (w.pellets == 1 && f.reloadStage == 1 && frac > 0.7f && w.id != 0) {
+            if (w.pellets == 1 && f.reloadStage == 1 && frac > (if (w.scope) 0.695f else 0.7f) && w.id != 0) {
                 f.reloadStage = 2
-                if (vol > 0.05f) sounds.rackBack(1.1f)
+                if (vol > 0.05f) { if (w.scope) sounds.boltOpen(vol) else sounds.rackBack(1.1f) }
             }
-            if (w.pellets == 1 && f.reloadStage == 2 && frac > 0.81f) {
+            if (w.pellets == 1 && f.reloadStage == 2 && frac > (if (w.scope) 0.815f else 0.81f)) {
                 f.reloadStage = 3
-                if (vol > 0.05f) sounds.slideForward(1.1f)
+                if (vol > 0.05f) { if (w.scope) sounds.boltClose(vol) else sounds.slideForward(1.1f) }
             }
             if (f.reloadT <= 0f) {
                 f.reloadT = 0f
@@ -1470,7 +1497,7 @@ class Game(private val sounds: Sounds) {
         f.cooldown = if (f.cooldown < 0f && f.cooldown > -w.interval) f.cooldown + w.interval else w.interval
         f.flash = 0.06f
         f.flashRot = Random.nextFloat() * 6.28f
-        f.pumping = w.pellets > 1
+        f.pumping = w.pellets > 1 || w.scope
         if (w.pellets > 1 || w.scope) f.shellPend = true else eject(f)
         muzzleSmoke(f)
         val spread = Math.toRadians(spreadDeg(f).toDouble()).toFloat()
@@ -1520,8 +1547,8 @@ class Game(private val sounds: Sounds) {
                 if (k == 0) tracers.add(Tracer(ox + sin(yaw) * 0.6f, oy - 0.15f, oz - cos(yaw) * 0.6f, ox + dx * t, oy + dy * t, oz + dz * t))
             } else {
                 if (rh.hit) {
-                    impacts.add(Impact(ox + dx * rh.t, oy + dy * rh.t, oz + dz * rh.t, rh.nx, rh.ny, rh.nz))
-                    if (impacts.size > 60) impacts.removeAt(0)
+                    impacts.add(Impact(ox + dx * rh.t, oy + dy * rh.t, oz + dz * rh.t, rh.nx, rh.ny, rh.nz, dx, dy, dz, rh.t, rh.box.let { it != null && it.color == 0 && it.mat == Mat.PLAIN }, rh.box?.mat ?: 0f))
+                    if (impacts.size > 90) impacts.removeAt(0)
                 }
                 if (k == 0 || Random.nextFloat() < 0.3f) {
                     tracers.add(Tracer(ox + sin(yaw) * 0.6f, oy - 0.15f, oz - cos(yaw) * 0.6f, ox + dx * wallT, oy + dy * wallT, oz + dz * wallT))
@@ -1757,6 +1784,7 @@ class Game(private val sounds: Sounds) {
 
     private fun putAwayNade() {
         nadeOut = false
+        windT = -1f
         cookT = -1f
         throwT = 0f
         arcN = 0
@@ -1764,7 +1792,7 @@ class Game(private val sounds: Sounds) {
 
     /** Vazgeç: pim yerine takılır, bomba cepte kalır, silah ele gelir. */
     private fun cancelNade() {
-        if (!nadeOut) return
+        if (!nadeOut || windT >= 0f) return
         putAwayNade()
         nadeFinger = true
         player.cooldown = player.weapon.interval + 0.35f
@@ -1795,16 +1823,23 @@ class Game(private val sounds: Sounds) {
         // Her saniye, son iki saniyede yarım saniyede bir tık sesi
         val k = if (cookT < 2f) 2f else 1f
         if ((before * k).toInt() != (cookT * k).toInt()) sounds.click(if (cookT < 2f) 1f else 0.6f)
+        if (windT < 0f) {
+            if (input.fire) { predict(aimedNade()); return }
+            // Parmak kalktı: kol kulağın yanından öne savrulur, bomba yolun ortasında elden çıkar
+            windT = THROW_OUT
+            arcN = 0
+            sounds.slideForward(1.5f)
+        }
+        windT -= dt
+        if (windT > 0f) return
         val g = aimedNade()
-        if (input.fire) { predict(g); return }
         g.fuse = cookT
         grenades.add(g)
         p.grenades--
         putAwayNade()
-        throwT = 0.4f
+        throwT = THROW_END
         triggerHeld = false
         p.cooldown = p.weapon.interval + 0.75f
-        sounds.slideForward(1.5f)
         say(p, V_NADE)
     }
 

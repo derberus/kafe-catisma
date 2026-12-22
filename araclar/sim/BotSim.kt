@@ -8,6 +8,9 @@ class Sounds {
     fun magOut(rate: Float) {}
     fun magIn(rate: Float) {}
     fun rackBack(rate: Float) {}
+    var bolts = ""
+    fun boltOpen(volume: Float) { bolts += "a" }
+    fun boltClose(volume: Float) { bolts += "k" }
     fun slideForward(rate: Float) {}
     fun weapon(kind: Int, volume: Float) {}
     fun step(volume: Float) {}
@@ -283,9 +286,11 @@ private fun bomba() {
         if (g.arcN < 2) { println("DBG bomba HATA: cizgi yok (${p.alive} ${g.phase} ${g.nadeOut} ${g.cookT})"); return@repeat }
         val left = g.cookT
         val arc = g.arc.copyOf(); val an = g.arcN
-        g.input.fire = false; p.yaw = yaw; p.pitch = pitch; step()
+        g.input.fire = false; var w8 = 0
+        // Bomba, kol öne savrulunca (0,2 sn sonra) elden çıkar
+        while (g.grenades.isEmpty() && w8++ < 30) { p.yaw = yaw; p.pitch = pitch; p.hp = 100f; step() }
         val b = g.grenades.lastOrNull() ?: return@repeat
-        sameFuse = maxOf(sameFuse, kotlin.math.abs(b.fuse - left))
+        sameFuse = maxOf(sameFuse, kotlin.math.abs(b.fuse - (left - w8 * dt)))
         val sx = b.x; val sz = b.z
         // Çizginin sonuna en yakın geçiş
         var near = 99f; var steps = 0; var far = 0f
@@ -320,6 +325,15 @@ private fun bomba() {
     ok(p.mag[p.slot] == mag - 1 && g.casings.size == 1, "iptalden sonra silah ve kovan")
     g.input.fire = false; repeat(120) { step() }
     ok(g.casings.all { it.rest && it.y < 1.2f }, "kovan yerde durdu")
+    // Kartal: her atıştan sonra kurma kolu bir kez çekilip itilir, bu sırada dürbün kapalı kalır, sonra açılabilir
+    start(); p.hp = 100f; p.primary = Weapons.all[4]; p.slot = 1; p.mag[1] = 5; p.reserve[1] = 10; p.cooldown = 0f; p.reloadT = 0f; g.sounds.bolts = ""
+    var early = false
+    repeat(3) {
+        g.input.fire = true; step(); g.input.fire = false; g.input.aim = true
+        for (q in 0 until 95) { p.hp = 100f; step(); if (q * dt < 1.0f && g.aiming) early = true }
+        if (!g.aiming) early = true
+    }
+    ok(g.sounds.bolts == "akakak" && !early && p.mag[1] == 2, "kurma kolu ${g.sounds.bolts} erken=$early mermi=${p.mag[1]}")
 }
 
 /** Hızlı ışın hesabı, bütün kutuları deneyen yavaş hesapla aynı sonucu veriyor mu? */

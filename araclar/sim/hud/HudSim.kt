@@ -140,4 +140,28 @@ private fun fxDump() {
     cam(g.fx, e, 0f, 0.12f); g.fx.path(g.arc, g.arcN, 0f, 0.8f); save(g.fx, "cizgi")
     println("DBG fx cizgi nokta=${g.arcN} son=${g.arc[g.arcN * 3 - 3]} ${g.arc[g.arcN * 3 - 2]} ${g.arc[g.arcN * 3 - 1]}")
 }
-fun main() { HudSim.run(); hizOlc() }
+
+/** Mermi izleri gerçek yüzeye oturuyor mu: ilk haritada her aracın çevresinden ve sokaktan atışlar. Dosya önizlemede çizilir. */
+private fun izDump() {
+    val w = World(); val c = Context()
+    val s = Surfaces(arrayOf("car_sedan", "car_suv", "car_city", "car_van").map { ModelLoader.loadMdl(c, it) }.toTypedArray())
+    ModelLoader.loadCity(c, "city") { if (Surfaces.wants(it.flag) && it.index != null) s.city.add(HitMesh.of(it)) }
+    val tex = arrayOf("brick_wall_09", "ic_duvar", "painted_concrete_02", "hangar_concrete_floor", "asphalt_02", "cobblestone_square", "worn_planks", "rusty_metal_02", "factory_wall", "concrete_pavers_02")
+    val r = java.util.Random(5); val h = RayHit(); val out = java.io.ByteArrayOutputStream(); val n = IntArray(5); val ms = ArrayList<Long>(); val q = FloatArray(Surfaces.QUAD)
+    fun shot(ox: Float, oy: Float, oz: Float, tx: Float, ty: Float, tz: Float) {
+        var dx = tx - ox; var dy = ty - oy; var dz = tz - oz; val l = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz); dx /= l; dy /= l; dz /= l
+        if (!w.raycast(ox, oy, oz, dx, dy, dz, 80f, h)) return
+        val b = h.box!!
+        val i = Impact(ox + dx * h.t, oy + dy * h.t, oz + dz * h.t, h.nx, h.ny, h.nz, dx, dy, dz, h.t, b.color == 0 && b.mat == Mat.PLAIN, b.mat)
+        val t0 = System.nanoTime(); val ok = s.settle(i, w, tex); ms.add(System.nanoTime() - t0)
+        if (!ok) { n[4]++; return }
+        n[i.kind]++; Surfaces.quad(i, q, 0)
+        val bb = java.nio.ByteBuffer.allocate(q.size * 4 + 4).order(java.nio.ByteOrder.LITTLE_ENDIAN); bb.putFloat(i.kind.toFloat()); for (v in q) bb.putFloat(v); out.write(bb.array())
+    }
+    for (p in w.props) for (k in 0 until 40) { val a = r.nextFloat() * 6.2832f; shot(p.x + kotlin.math.cos(a) * 4.5f, 1.55f, p.z + kotlin.math.sin(a) * 4.5f, p.x + r.nextFloat() * 1.6f - 0.8f, 0.4f + r.nextFloat() * 1.1f, p.z + r.nextFloat() * 1.6f - 0.8f) }
+    for (k in 0 until 1500) { val x = 9f + r.nextFloat() * 8f; val z = 3f + r.nextFloat() * 42f; val a = r.nextFloat() * 6.2832f; shot(x, 1.55f, z, x + kotlin.math.cos(a) * 5f, 1.55f + r.nextFloat() * 1.6f - 0.9f, z + kotlin.math.sin(a) * 5f) }
+    File("hud/iz.bin").writeBytes(out.toByteArray()); ms.sort()
+    println("DBG iz tas=${n[0]} sac=${n[1]} tahta=${n[2]} cam=${n[3]} bosluk=${n[4]} sure ort=%.3f p99=%.3f ms".format(ms.average() / 1e6, ms[ms.size * 99 / 100] / 1e6))
+    println(if (n[3] > 10 && n[1] > 50 && n[0] > 300) "DBG iz tamam" else "DBG iz HATA")
+}
+fun main() { HudSim.run(); izDump(); hizOlc() }

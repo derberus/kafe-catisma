@@ -119,3 +119,40 @@ def bomb_hands(H, seq, t):
     r['at'] = np.zeros(3); h = H.hand('r', r); M = H.fingers('r', r, h); e = M['index_03_r']; q = H.rest['index_04_leaf_r']
     r['at'] = tip - (e[:3, :3] @ q + e[:3, 3]) + np.array([0, .006, 0.]); l = dict(LEFT)
     return dict(l=l, r=r)
+
+# ---------------- Kartal: her atıştan sonra kurma kolu ----------------
+# Süreler atıştan itibaren (sn); Renderer.kt boltTurn/boltBack ve Game.kt sesleri ile aynı olmalı.
+BOLT_T = 1.36; BOLT_AXIS = np.array([-.009, .075, 0.]); BOLT_KNOB = np.array([.031, .036, .162])
+def ramp(t, a, b): return sm((t - a) / (b - a))
+def bolt_turn(t): return 68. * (ramp(t, .42, .53) - ramp(t, .95, 1.05))
+def bolt_back(t): return .088 * (ramp(t, .55, .70) - ramp(t, .79, .92))
+def mixp(a, b, k):
+    f = lambda q: np.asarray(a[q], float) * (1 - k) + np.asarray(b[q], float) * k
+    r = {q: f(q) for q in ('at', 'n', 'f', 'elbow', 'curl', 'thumb', 'index')}; r['spread'] = 0; return r
+def bolt_hands(H, t):
+    """Sağ el kabzadan kola gider, kaldırır, çeker, iter, indirir ve döner (silah uzayında)."""
+    a = bolt_turn(t); R = rot((0, 0, 1), a); knob = BOLT_AXIS + R @ (BOLT_KNOB - BOLT_AXIS) + (0, 0, bolt_back(t)); R2 = rot((0, 0, 1), a * .55)
+    n = R2 @ nrm((-.72, .30, -.62)); f = R2 @ nrm((-.38, .52, -.76)); 
+    B = dict(at=np.zeros(3), n=n, f=f, curl=(62, 78, 45), index=(48, 62, 34), thumb=(40, 26, 16), elbow=np.array((.30, -.62, .62)), spread=0)
+    h = H.hand('r', B); M = H.fingers('r', B, h); u = [M[b + '_03_r'] @ np.append(H.rest[b + '_04_leaf_r'], 1) for b in ('thumb', 'index', 'middle')]; B['at'] = knob - (.45 * u[0] + .35 * u[1] + .20 * u[2])[:3]   # topuz başparmakla işaret parmağının arasında
+    k = ramp(t, .20, .40) - ramp(t, 1.08, 1.32); r = mixp(POSES[4]['r'], B, k); w = math.sin(math.pi * k) if 0 < k < 1 else 0.; r['at'] = r['at'] + np.array([.035, .012, .02]) * w
+    return dict(l=POSES[4]['l'], r=r)
+
+# ---------------- El bombası fırlatma: kol kulağın yanından kavis çizip öne savrulur ----------------
+# Kamera uzayında (x sağ, y yukarı, -z ileri). İlk kare, Renderer.drawNadeView'deki pim çekilmiş duruşla aynıdır.
+THROW_T = .72; THROW_OUT = .20   # bomba bu anda elden çıkar (Game.kt THROW_OUT)
+THROW = [  # zaman, avucun yeri, öne eğim, içe dönüş, yana yatış
+    (.00, (.175, -.080, -.340), 28., 14., 0.), (.09, (.255, .035, -.235), 62., 10., -14.), (.15, (.220, .100, -.320), 34., 12., -10.), (.20, (.140, .100, -.420), -8., 16., 4.),
+    (.27, (.050, .010, -.450), -48., 22., 18.), (.36, (-.030, -.130, -.410), -78., 28., 30.), (.48, (-.080, -.290, -.360), -98., 32., 38.), (.72, (-.130, -.620, -.300), -118., 34., 46.)]
+def hermite(K, t):
+    T = [k[0] for k in K]; V = np.array([[*k[1], *k[2:]] for k in K], float); i = min(max(0, sum(x <= t for x in T) - 1), len(T) - 2); h = T[i + 1] - T[i]; u = min(1., (t - T[i]) / h)
+    m = lambda j: np.zeros(6) if j in (0, len(T) - 1) else (V[j + 1] - V[j - 1]) / (T[j + 1] - T[j - 1])
+    return (2*u**3 - 3*u**2 + 1) * V[i] + (u**3 - 2*u**2 + u) * h * m(i) + (-2*u**3 + 3*u**2) * V[i + 1] + (u**3 - u**2) * h * m(i + 1)
+def throw_frame(t):
+    """(bombanın kamera uzayındaki matrisi, iki elin duruşu)"""
+    v = hermite(THROW, t); M = np.eye(4); M[:3, :3] = rot((0, 0, 1), v[5]) @ rot((1, 0, 0), v[3]) @ rot((0, 1, 0), v[4]); M[:3, 3] = v[:3]; p = POSES[5]['r']; o = ramp(t, .185, .25) - .55 * ramp(t, .36, .6); r = {q: M[:3, :3] @ np.asarray(p[q], float) for q in ('n', 'f', 'elbow')}
+    r['at'] = M[:3, :3] @ np.asarray(p['at']) + M[:3, 3]; r['spread'] = 0
+    for q, a in (('curl', (12, 16, 10)), ('index', (6, 10, 6)), ('thumb', (6, 8, 6))): r[q] = np.asarray(p[q], float) * (1 - o) + np.asarray(a, float) * o
+    # Önkol omuza doğru: el yükselince dirsek öne, savrulunca kol uzar
+    S = np.array([.30, -.46, .14]); d = S - r['at'] + np.array([.10, -.10, 0]) * (1 - ramp(t, .10, .24)); r['elbow'] = nrm(nrm(r['elbow']) * (1 - ramp(t, 0, .08)) + nrm(d) * ramp(t, 0, .08))
+    l = dict(POSES[5]['l']); l['at'] = (-.30, -.95, .06); return M, dict(l=l, r=r)
