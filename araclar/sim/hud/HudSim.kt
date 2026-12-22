@@ -97,6 +97,7 @@ object HudSim {
         fxDump()
         // Kayıt kalıcı mı: yeni ekran aynı yerleri okur; dar ekranda da taşmaz
         HudView(ctx, g).also { it.size(1600, 900) }.let { shot("6_dar_ekran", it, 1600, 900) }
+        g.wantMap = World.CARSI; g.wantMode = Game.NORMAL
 
         var n = 0
         // Oyuncunun, takım arkadaşları hayattayken öldüğü bir round bul

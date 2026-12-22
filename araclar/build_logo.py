@@ -52,6 +52,11 @@ def ring(R, w):   # nişan halkası
         if a % 90: t = math.radians(a); d.line([c + (R - 12) * k * math.cos(t), c + (R - 12) * k * math.sin(t), c + (R - 5) * k * math.cos(t), c + (R - 5) * k * math.sin(t)], fill=(255, 132, 24, 170), width=int(w * k * .5))
     im = im.resize((n, n), Image.LANCZOS); g = im.filter(ImageFilter.GaussianBlur(7)); return Image.alpha_composite(g, im)
 hal = ring(158, 5); hal.save(A + '/logo/halka.png', optimize=True)
+# yumuşak ışıklı namlu parlaması
+n = 256; Y, X = np.mgrid[0:n, 0:n] - (n - 1) / 2.; R_ = np.hypot(X, Y) / (n / 2); an = np.arctan2(Y, X); ray = np.abs(np.cos(an * 3 + .4)) ** 14 * .8 + np.abs(np.cos(an * 2 + 1.1)) ** 30 * .6; e = np.clip(1 - R_, 0, 1)
+v = e ** 3.2 * .8 + np.exp(-(R_ / .13) ** 2) + ray * e ** 2.2 * .65 * np.exp(-R_ * 1.2); v = v.clip(0, 1); w_ = np.clip(v * 1.6 - .5, 0, 1)
+Image.fromarray(np.dstack([np.full((n, n), 255.), 140 + 110 * w_, 40 + 190 * w_, v * 255]).astype('u1')).save(A + '/logo/isik.png', optimize=True)
+g_ = np.linspace(1, 0, 256); g_ = np.tile((238 * g_ * g_ * (3 - 2 * g_))[None], (4, 1)); Image.fromarray(np.dstack([np.full((4, 256), 6), np.full((4, 256), 8), np.full((4, 256), 12), g_]).astype('u1')).save(A + '/logo/golge.png')
 # yerleşim (Kotlin'deki açılış aynı sayıları okur)
 adv = 6; xs, x = [], 0
 for c in 'NEXUS': xs.append(x); x += let[c].width - 2 * PAD + adv

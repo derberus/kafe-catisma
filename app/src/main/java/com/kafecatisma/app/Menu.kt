@@ -74,6 +74,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private val guns: Bitmap by lazy { open("logo/guns.png") }
     private val ring: Bitmap by lazy { open("logo/halka.png") }
     private val logo: Bitmap by lazy { open("logo/logo.png") }
+    private val spark: Bitmap by lazy { open("logo/isik.png") }
     private val shade: Bitmap by lazy { open("logo/golge.png") }
     private val maps = arrayOfNulls<Bitmap>(World.COUNT)
     private fun mapPic(i: Int) = maps[i] ?: open("harita/$i.jpg").also { maps[i] = it }
@@ -99,7 +100,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     fun layout(w: Float) {
         vw = w
-        home[0].set(70f, 296f, 560f, 402f)
+        home[0].set(70f, 296f, 620f, 402f)
         for (i in 1..4) home[i].set(70f, 418f + (i - 1) * 92f, 500f, 496f + (i - 1) * 92f)
         val cw = (vw - 140f - 48f) / 3f
         val ch = min(cw / 2.162f, 292f)
@@ -112,7 +113,11 @@ class Menu(private val context: Context, private val game: Game, private val pre
         bNo.set(vw / 2f + 15f, 500f, vw / 2f + 300f, 590f)
     }
 
-    private fun go(p: Int) { page = p; pageT = 0f }
+    private fun go(p: Int) {
+        // Çıkış sorusu ana sayfanın üstünde açılır: düğmeler yeniden kaymaz
+        if (p != EXIT && page != EXIT) pageT = 0f
+        page = p
+    }
 
     /** Geri tuşu: açık sayfayı kapatır, ana sayfadaysa çıkışı sorar. */
     fun back() {
@@ -260,7 +265,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             if (i == 0) {
                 val glow = 0.5f + 0.5f * sin(clock * 2.6f)
                 slab(c, q, Color.argb((245 * a).toInt(), 214 + (24 * glow).toInt(), 92 + (22 * glow).toInt(), 12), Color.argb((255 * a).toInt(), 255, 226, 170), dx)
-                say(c, names[i], q.left + dx + 40f, q.centerY() + 17f, 47f, Color.argb((255 * a).toInt(), 255, 255, 255))
+                fit(c, names[i], q.left + dx + 40f, q.centerY() + 17f, 50f, 395f, Color.argb((255 * a).toInt(), 255, 255, 255), bold = true)
                 // Oynat üçgeni
                 path.reset()
                 path.moveTo(q.right + dx - 82f, q.centerY() - 20f)
@@ -346,7 +351,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private fun drawGuns(c: Canvas) {
         head(c, "SİLAHLAR")
         val x1 = vw - 70f
-        val bx = 760f
+        val bx = max(760f, vw * 0.44f)
         say(c, "HASAR", bx, 146f, 22f, GREY)
         val bw = (x1 - bx - 190f) / 3f
         say(c, "ATIŞ HIZI", bx + bw, 146f, 22f, GREY)
@@ -523,10 +528,8 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private fun burst(c: Canvas, x: Float, y: Float, a: Float, seed: Int, s: Float, power: Float) {
         if (a < 0.14f) {
             val f = 1f - a / 0.14f
-            for (k in 0..3) {
-                fill.color = Color.argb((60 * f).toInt() + 20, 255, 205 - k * 14, 130 - k * 26)
-                c.drawCircle(x, y, (250f - k * 58f) * s * power * (0.7f + 0.3f * f), fill)
-            }
+            val w = 760f * s * power * (0.75f + 0.25f * f)
+            put(c, spark, x - w / 2f, y - w / 2f, w, w, f * 1.4f)
         }
         if (a > 0.8f) return
         line.strokeCap = Paint.Cap.ROUND

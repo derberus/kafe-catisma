@@ -905,15 +905,20 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (a.vx * b.vx + a.vz * b.vz < 0f) {
                     nudge(a, -dz / d * 0.03f, dx / d * 0.03f)
                     nudge(b, dz / d * 0.03f, -dx / d * 0.03f)
+                } else {
+                    // Yolda duran birinin arkasında takılan, onun yanından dolaşır
+                    if (b.speedNow < 0.2f && a.vx * dx + a.vz * dz > 0f) { if (!nudge(a, -dz / d * 0.03f, dx / d * 0.03f)) nudge(a, dz / d * 0.03f, -dx / d * 0.03f) }
+                    if (a.speedNow < 0.2f && b.vx * dx + b.vz * dz < 0f) { if (!nudge(b, dz / d * 0.03f, -dx / d * 0.03f)) nudge(b, -dz / d * 0.03f, dx / d * 0.03f) }
                 }
             }
         }
     }
 
-    private fun nudge(f: Fighter, dx: Float, dz: Float) {
-        if (f === player || world.blocked(f.x + dx, f.z + dz, R, f.y, f.y + f.height)) return
+    private fun nudge(f: Fighter, dx: Float, dz: Float): Boolean {
+        if (f === player || world.blocked(f.x + dx, f.z + dz, R, f.y, f.y + f.height)) return false
         f.x += dx
         f.z += dz
+        return true
     }
 
     /** Menü düğmesi sesi. */

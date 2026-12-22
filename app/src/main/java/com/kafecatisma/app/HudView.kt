@@ -464,8 +464,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun drawSettings(c: Canvas) {
-        fill.color = Color.argb(235, 18, 20, 26)
-        c.drawRoundRect(vw / 2f - 450f, 130f, vw / 2f + 450f, 800f, 24f, 24f, fill)
+        c.drawColor(Color.argb(150, 6, 8, 12))
+        fill.color = Color.argb(245, 20, 24, 32)
+        c.drawRect(vw / 2f - 450f, 130f, vw / 2f + 450f, 804f, fill)
+        fill.color = Color.rgb(255, 132, 24)
+        c.drawRect(vw / 2f - 450f, 124f, vw / 2f + 450f, 131f, fill)
         c.drawText("AYARLAR", vw / 2f, 200f, big)
         val labels = arrayOf("Bakma hassasiyeti", "Nişan / dürbün hassasiyeti")
         val vals = floatArrayOf(game.lookSens, game.aimSens)
@@ -479,14 +482,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
             fill.color = Color.argb(160, 90, 90, 100)
             c.drawRoundRect(r.left, r.centerY() - 8f, r.right, r.centerY() + 8f, 8f, 8f, fill)
             val f = (vals[k] - SENS_MIN) / (SENS_MAX - SENS_MIN)
-            fill.color = Color.rgb(90, 180, 255)
+            fill.color = Color.rgb(255, 132, 24)
             c.drawRoundRect(r.left, r.centerY() - 8f, r.left + r.width() * f, r.centerY() + 8f, 8f, 8f, fill)
             fill.color = Color.WHITE
             c.drawCircle(r.left + r.width() * f, r.centerY(), 26f, fill)
         }
         small.textAlign = Paint.Align.CENTER
         c.drawText("Düşük değer: daha yavaş ve hassas nişan. 1.00 varsayılan.", vw / 2f, 655f, small)
-        button(c, bEdit, "DÜĞMELERİN YERİNİ DEĞİŞTİR", Color.argb(230, 40, 90, 160), 28f)
+        button(c, bEdit, "DÜĞMELERİN YERİNİ DEĞİŞTİR", Color.argb(240, 56, 64, 78), 28f)
         button(c, bResume, if (game.phase == Game.MENU) "TAMAM" else "DEVAM", Color.argb(220, 40, 120, 60), 32f)
         if (game.phase != Game.MENU) button(c, bQuit, "MAÇTAN ÇIK", Color.argb(220, 150, 40, 40), 30f)
         if (game.fpsAvg > 0) {
