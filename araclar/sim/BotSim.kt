@@ -157,7 +157,7 @@ private fun bombaKurallari() {
             g.update(dt); t += dt
         }
     }
-    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.getDeclaredMethod("damage", Fighter::class.java, Float::class.java, Fighter::class.java, Boolean::class.java, Boolean::class.java); m.isAccessible = true; m.invoke(g, f, 999f, by, false, false) }
+    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2) }
     fun go(g: Game, s: Int) { val a = g.world.sites[s]; val n = g.world.nodes.first { it[0] > a[0] + 0.5f && it[1] > a[1] + 0.5f && it[0] < a[2] - 0.5f && it[1] < a[3] - 0.5f }; g.player.x = n[0]; g.player.z = n[1]; g.player.y = 0f }
     fun plant(g: Game, s: Int) { go(g, s); freeze(g, 0.1f); g.input.use = true; freeze(g, 3.8f); g.input.use = false }
     var g = fresh(1)
@@ -323,7 +323,7 @@ private fun yeniler() {
     for (sis in listOf(false, true)) {
         val e = start(); val (a, b) = line(9f, 12f); var saw = false
         if (sis) g.clouds.add(Cloud((a[0] + b[0]) / 2f, 0f, (a[1] + b[1]) / 2f).also { it.life = 1f })
-        repeat(90) { put(p, a); put(e, b); e.yaw = yaw(e, p); p.yaw = yaw(p, e); p.pitch = 0f; g.update(dt); if (e.ai!!.seenY >= 0f) saw = true }
+        repeat(90) { put(p, a); put(e, b); e.cooldown = 1f; e.yaw = yaw(e, p); p.yaw = yaw(p, e); p.pitch = 0f; g.update(dt); if (e.ai!!.seenY >= 0f) saw = true }
         ok(saw != sis, "sis=$sis rakip gordu=$saw"); ok(g.aimName.isEmpty() == sis, "sis=$sis isim=${g.aimName}")
     }
     // Atılan sis açılır, sonra dağılır; içindeyken ekran kapanır

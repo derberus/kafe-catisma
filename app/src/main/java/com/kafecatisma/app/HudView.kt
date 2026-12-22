@@ -1048,7 +1048,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val x = vw / 2f
         val y = 588f
         c.save()
-        c.scale(k, k, x, y)
+        c.translate(x, y)
+        c.scale(k, k)
+        c.translate(-x, -y)
         big.textSize = 58f
         val w = big.measureText(game.award) / 2f + 46f
         fill.color = Color.argb((130 * a).toInt(), 10, 12, 16)

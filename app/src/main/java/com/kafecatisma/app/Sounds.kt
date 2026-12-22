@@ -240,7 +240,8 @@ class Sounds(context: Context) {
     fun tail(kind: Int, indoor: Float, volume: Float) {
         if (volume < 0.12f) return
         val now = System.nanoTime() / 1000000L
-        if (now - tailAt < (if (indoor > 0.5f) 170L else 330L)) return
+        val gap = if (indoor > 0.5f) 170L else 330L
+        if (now - tailAt in 0L until gap) return
         tailAt = now
         val heavy = if (kind == 2 || kind == 3 || kind == 4 || kind == 7 || kind == 8) 1 else 0
         val v = volume.coerceAtMost(1f) * (if (indoor > 0.5f) 0.62f else 0.4f)
