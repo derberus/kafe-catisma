@@ -751,8 +751,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** Şarjörü tutma ve kurma kolu noktaları (avuç uzayında) ve kolun geri gitme mesafesi. */
     private fun magPt(id: Int) = when (id) {
         0 -> floatArrayOf(0f, -0.11f, -0.005f)
-        1 -> floatArrayOf(0f, -0.085f, -0.175f)
-        2 -> floatArrayOf(0f, -0.13f, -0.2f)
+        1 -> floatArrayOf(0f, -0.06f, -0.205f)
+        2 -> floatArrayOf(-0.01f, -0.085f, -0.235f)
         else -> floatArrayOf(0f, -0.09f, -0.195f)
     }
     private fun boltPt(id: Int) = when (id) {

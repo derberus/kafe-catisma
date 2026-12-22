@@ -91,7 +91,7 @@ class World {
     val enemySpawns = arrayOf(
         // depo arkası, konteyner sahası (kuzeydoğu), güneydoğu köşesi: hepsi oyuncudan 45+ m uzakta
         arrayOf(floatArrayOf(60.4f, 22.2f), floatArrayOf(57.2f, 25.4f), floatArrayOf(57.2f, 28.6f), floatArrayOf(60.4f, 15.8f)),
-        arrayOf(floatArrayOf(60.4f, 6.2f), floatArrayOf(57.2f, 6.2f), floatArrayOf(54f, 6.2f), floatArrayOf(54f, 12.6f)),
+        arrayOf(floatArrayOf(57.2f, 6.2f), floatArrayOf(50.8f, 6.2f), floatArrayOf(54f, 6.2f), floatArrayOf(54f, 12.6f)),
         arrayOf(floatArrayOf(60.4f, 41.4f), floatArrayOf(57.2f, 41.4f), floatArrayOf(60.4f, 38.2f), floatArrayOf(57.2f, 38.2f))
     )
 
@@ -739,7 +739,9 @@ class World {
         val doors = floatArrayOf(
             18.6f, 26.3f, 21.2f, 26.3f,
             21.9f, 14.8f, 21.9f, 17.3f,
-            39.8f, 33.3f, 39.8f, 30.6f
+            39.8f, 33.3f, 39.8f, 30.6f,
+            // deponun güney kapısı
+            55f, 38.3f, 55f, 41.3f
         )
         i = 0
         while (i < doors.size) {
@@ -757,14 +759,27 @@ class World {
             }
             gz += 3.2f
         }
-        links = Array(nodes.size) { a ->
-            val l = ArrayList<Int>()
-            for (b in nodes.indices) {
-                if (a == b) continue
-                if (walkable(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1])) l.add(b)
-            }
-            l.toIntArray()
+        linkNodes()
+        // Ana ağa bağlı olmayan (kapalı cepte kalan) noktaları at: botlar oraya gitmeye çalışmasın
+        val seen = BooleanArray(nodes.size)
+        val todo = ArrayDeque<Int>()
+        todo.add(0)
+        seen[0] = true
+        while (todo.isNotEmpty()) for (v in links[todo.removeFirst()]) if (!seen[v]) { seen[v] = true; todo.add(v) }
+        if (seen.any { !it }) {
+            val keep = nodes.filterIndexed { k, _ -> seen[k] }
+            nodes.clear()
+            nodes.addAll(keep)
+            linkNodes()
         }
+    }
+
+    private fun linkNodes() {
+        val l = Array(nodes.size) { ArrayList<Int>() }
+        for (a in nodes.indices) for (b in a + 1 until nodes.size) {
+            if (walkable(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1])) { l[a].add(b); l[b].add(a) }
+        }
+        links = Array(nodes.size) { l[it].toIntArray() }
     }
 
     /** Bot iki nokta arasında takılmadan yürüyebilir mi? (yarıçap kadar sağdan ve soldan da bakar) */
