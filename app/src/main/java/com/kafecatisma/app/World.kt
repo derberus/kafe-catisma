@@ -123,10 +123,10 @@ class World {
         var i = 0
         while (i <= gaps.size) {
             val end = if (i < gaps.size) gaps[i] else xb
-            if (end > x) box(x, 0f, z - 0.1f, end, H, z + 0.1f, color, Mat.WALL)
+            if (end > x) box(x, 0f, z - 0.1f, end, H, z + 0.1f, color, Mat.T_PLASTER)
             if (i < gaps.size) {
                 // kapı üstü lento
-                box(gaps[i], 2.2f, z - 0.1f, gaps[i + 1], H, z + 0.1f, color, Mat.WALL)
+                box(gaps[i], 2.2f, z - 0.1f, gaps[i + 1], H, z + 0.1f, color, Mat.T_PLASTER)
                 x = gaps[i + 1]
             }
             i += 2
@@ -138,9 +138,9 @@ class World {
         var i = 0
         while (i <= gaps.size) {
             val end = if (i < gaps.size) gaps[i] else zb
-            if (end > z) box(x - 0.1f, 0f, z, x + 0.1f, H, end, color, Mat.WALL)
+            if (end > z) box(x - 0.1f, 0f, z, x + 0.1f, H, end, color, Mat.T_PLASTER)
             if (i < gaps.size) {
-                box(x - 0.1f, 2.2f, gaps[i], x + 0.1f, H, gaps[i + 1], color, Mat.WALL)
+                box(x - 0.1f, 2.2f, gaps[i], x + 0.1f, H, gaps[i + 1], color, Mat.T_PLASTER)
                 z = gaps[i + 1]
             }
             i += 2
@@ -274,8 +274,8 @@ class World {
         deskRow(7f, 11.2f, 15.15f, 15.85f, -1f)
         deskRow(12.4f, 16.8f, 15.15f, 15.85f, -1f)
         // Kolonlar
-        box(11.5f, 0f, 3.5f, 12.1f, H, 4.1f, c(170, 165, 160), Mat.WALL)
-        box(11.5f, 0f, 11f, 12.1f, H, 11.6f, c(170, 165, 160), Mat.WALL)
+        box(11.5f, 0f, 3.5f, 12.1f, H, 4.1f, c(170, 165, 160), Mat.T_PLASTER)
+        box(11.5f, 0f, 11f, 12.1f, H, 11.6f, c(170, 165, 160), Mat.T_PLASTER)
         // Ana salonda karton kutular ve yazıcı masası
         box(13.5f, 0f, 10.2f, 14.3f, 0.6f, 11f, c(170, 130, 80), Mat.WOOD)
         box(13.6f, 0.6f, 10.3f, 14.2f, 1.1f, 10.9f, c(160, 125, 75), Mat.WOOD)
@@ -370,7 +370,7 @@ class World {
         }
     }
 
-    private val BRICK_C = c(175, 165, 160)
+    private val BRICK_C = c(235, 218, 205)
     private val TC = c(170, 170, 170)
 
     /** Zemin parçası (üstü top). */
@@ -488,7 +488,6 @@ class World {
         for (z in floatArrayOf(14f, 26f, 38f)) lampPost(5.7f, z)
         lampPost(17.7f, 28f)
         // Otobüs durağı
-        box(27f, 0.15f, 15.5f, 30.5f, 2.4f, 15.56f, c(140, 180, 200), Mat.GLASS, false)
         ghost(26.9f, 2.4f, 14.2f, 30.6f, 2.5f, 15.7f)
         ghost(27f, 0.15f, 15.5f, 27.1f, 2.4f, 15.6f)
         ghost(30.4f, 0.15f, 15.5f, 30.5f, 2.4f, 15.6f)
@@ -516,9 +515,9 @@ class World {
         barrel(43.4f, 43.2f)
 
         // ---- İnşaat alanı (güneybatı) ----
-        box(7f, 0f, 35.9f, 12.5f, 2.1f, 36.1f, c(170, 175, 180), Mat.T_IRON)
-        box(14.5f, 0f, 35.9f, 17f, 2.1f, 36.1f, c(170, 175, 180), Mat.T_IRON)
-        box(16.9f, 0f, 36.1f, 17.1f, 2.1f, 40f, c(170, 175, 180), Mat.T_IRON)
+        box(7f, 0f, 35.9f, 12.5f, 2.1f, 36.1f, c(225, 228, 230), Mat.T_IRON)
+        box(14.5f, 0f, 35.9f, 17f, 2.1f, 36.1f, c(225, 228, 230), Mat.T_IRON)
+        box(16.9f, 0f, 36.1f, 17.1f, 2.1f, 40f, c(225, 228, 230), Mat.T_IRON)
         box(8f, 0f, 38f, 10f, 1f, 39f, c(200, 200, 195), Mat.T_PCONC)
         box(8.2f, 1f, 38.1f, 9.8f, 2f, 38.9f, c(200, 200, 195), Mat.T_PCONC)
         box(12f, 0f, 40.5f, 13f, 1f, 42.5f, c(200, 200, 195), Mat.T_PCONC)
@@ -581,10 +580,9 @@ class World {
         barrel(55.7f, 34.1f)
         barrel(60.5f, 18.5f)
         barrel(61f, 19.3f)
-        box(53.5f, 0.2f, 25.5f, 55.3f, 1.4f, 28f, c(230, 170, 30), Mat.METAL)         // forklift gövdesi
-        box(53.6f, 1.4f, 26.6f, 55.2f, 2.4f, 28f, c(40, 40, 44), Mat.METAL, false)
-        box(53.7f, 0f, 24.3f, 53.85f, 2.6f, 25.5f, c(50, 50, 54), Mat.METAL)
-        box(55f, 0f, 24.3f, 55.15f, 2.6f, 25.5f, c(50, 50, 54), Mat.METAL)
+        ghost(53.5f, 0.2f, 25.5f, 55.3f, 1.4f, 28f)         // forklift (görüntüsü city.bin içinde)
+        ghost(53.7f, 0f, 24.3f, 53.85f, 2.6f, 25.5f)
+        ghost(55f, 0f, 24.3f, 55.15f, 2.6f, 25.5f)
     }
 
     // ---------------- Fizik ----------------

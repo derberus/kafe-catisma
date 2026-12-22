@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 SRC, A = sys.argv[1:3]; rng = np.random.default_rng(7); PARTS = {}
 TS = dict(brick_wall_001=2.2, painted_concrete_02=3., concrete_floor_worn_001=4., asphalt_02=5., worn_planks=2., rusty_metal_02=2., corrugated_iron_02=2.5, plastered_wall_02=3.)
 PC, RU, PL, IR, BR = 'painted_concrete_02', 'rusty_metal_02', 'worn_planks', 'corrugated_iron_02', 'brick_wall_001'
-def tri(tex, P, N, U, C, flag=0):
+def tri(tex, P, N, U, C=(1, 1, 1), flag=0):
     P = np.asarray(P, float).reshape(-1, 3); n = len(P); C = np.broadcast_to(np.asarray(C, float), (n, 3))
     PARTS.setdefault((tex, flag), []).append(np.hstack([P, np.asarray(N, float).reshape(-1, 3), np.asarray(U, float).reshape(-1, 2), C]))
 def quad(tex, a, b, c, d, uv=None, col=(1, 1, 1), flag=0, n=None):
@@ -36,10 +36,14 @@ def lathe(tex, x, z, prof, col=(1, 1, 1), n=14, uvs=None, cap=True):
             U = [(u0, -L / s), (u1, -L / s), (u1, -(L + l) / s), (u0, -(L + l) / s)]
             k = [0, 1, 2, 0, 2, 3]; tri(tex, [P[q] for q in k], [N[q] for q in k], [U[q] for q in k], col)
         L += l
+    if tex == 'props':
+        u0, v0, u1, v1 = REG['siyah']
+        for q in PARTS[(tex, 0)][-(len(prof) - 1) * n:]: q[:, 6:8] = (u0 + u1) / 2, (v0 + v1) / 2
     if cap:
         y, r = prof[-1]
         for i in range(n): tri(tex, [(x, y, z), (x + r * math.cos(an[i]), y, z + r * math.sin(an[i])), (x + r * math.cos(an[i + 1]), y, z + r * math.sin(an[i + 1]))], np.tile((0, 1, 0), (3, 1)), [(0, 0), (r * math.cos(an[i]) / s, r * math.sin(an[i]) / s), (r * math.cos(an[i + 1]) / s, r * math.sin(an[i + 1]) / s)], col)
 def tube(tex, pts, r, col=(1, 1, 1), n=6, r2=None):
+    fl = 3 if tex == 'props' and r < .015 else 0
     pts = [np.asarray(p, float) for p in pts]; s = TS.get(tex, 1.); m = len(pts); rings = []; ns = []; up = np.array([0, 1., 0])
     for i, p in enumerate(pts):
         d = pts[min(i + 1, m - 1)] - pts[max(i - 1, 0)]; d /= np.linalg.norm(d); a = np.cross(d, up if abs(d[1]) < .9 else (1., 0, 0)); a /= np.linalg.norm(a); b = np.cross(a, d)
@@ -49,8 +53,11 @@ def tube(tex, pts, r, col=(1, 1, 1), n=6, r2=None):
         l = np.linalg.norm(pts[i + 1] - pts[i])
         for j in range(n):
             P = [rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]]; N = [ns[i][j], ns[i][j + 1], ns[i + 1][j + 1], ns[i + 1][j]]; w = 2 * math.pi * r / n / s
-            U = [(j * w, L / s), ((j + 1) * w, L / s), ((j + 1) * w, (L + l) / s), (j * w, (L + l) / s)]; k = [0, 1, 2, 0, 2, 3]; tri(tex, [P[q] for q in k], [N[q] for q in k], [U[q] for q in k], col)
+            U = [(j * w, L / s), ((j + 1) * w, L / s), ((j + 1) * w, (L + l) / s), (j * w, (L + l) / s)]; k = [0, 1, 2, 0, 2, 3]; tri(tex, [P[q] for q in k], [N[q] for q in k], [U[q] for q in k], col, fl)
         L += l
+    if tex == 'props':   # boya karesinin ortası: bütün resim boruya sarılmasın
+        u0, v0, u1, v1 = REG['kablo' if r < .015 else 'koyu']
+        for q in PARTS[(tex, fl)][-(m - 1) * n:]: q[:, 6:8] = (u0 + u1) / 2, (v0 + v1) / 2
 
 # ================= Dokular =================
 F = 'C:/Windows/Fonts/'; font = lambda n, s: ImageFont.truetype(F + n, s)
@@ -83,7 +90,14 @@ for i in range(-5, 6):
 grime(x, y, w, h, .5, 4)
 def poster(n, x, y, w, h, bg, a, b, c, fc=(255, 255, 255)):
     reg(n, x, y, w, h); gr = np.linspace(0, 1, h)[:, None, None]; pr.paste(Image.fromarray(np.broadcast_to(np.array(bg) * (1 - gr * .55), (h, w, 3)).astype('uint8')), (x, y))
-    d.rectangle((x + 8, y + 8, x + w - 8, y + h - 8), outline=fc, width=3); d.ellipse((x + w * .22, y + h * .30, x + w * .78, y + h * .30 + w * .56), fill=tuple(int(q) for q in np.array(bg) * .4 + 120))
+    d.rectangle((x + 8, y + 8, x + w - 8, y + h - 8), outline=fc, width=3); cx_, cy_, r_ = x + w / 2, y + h * .46, w * .27
+    if n == 'afis1':      # gitar
+        d.ellipse((cx_ - 42, cy_ + 6, cx_ + 42, cy_ + 82), fill=(230, 160, 70)); d.ellipse((cx_ - 30, cy_ - 34, cx_ + 30, cy_ + 26), fill=(230, 160, 70)); d.ellipse((cx_ - 13, cy_ + 14, cx_ + 13, cy_ + 40), fill=(50, 25, 15)); d.rectangle((cx_ - 5, cy_ - 92, cx_ + 5, cy_ + 20), fill=(70, 35, 20))
+    elif n == 'afis2':    # oyun kolu
+        d.rounded_rectangle((cx_ - 72, cy_ - 30, cx_ + 72, cy_ + 34), 30, fill=(235, 235, 240)); d.ellipse((cx_ - 82, cy_ - 8, cx_ - 26, cy_ + 66), fill=(235, 235, 240)); d.ellipse((cx_ + 26, cy_ - 8, cx_ + 82, cy_ + 66), fill=(235, 235, 240)); d.rectangle((cx_ - 58, cy_ - 4, cx_ - 26, cy_ + 6), fill=(40, 40, 50)); d.rectangle((cx_ - 47, cy_ - 15, cx_ - 37, cy_ + 17), fill=(40, 40, 50))
+        for a_, b_, c_ in ((34, 0, (220, 60, 60)), (56, 0, (60, 180, 90)), (45, -12, (240, 200, 60)), (45, 12, (70, 120, 230))): d.ellipse((cx_ + a_ - 6, cy_ + b_ - 6, cx_ + a_ + 6, cy_ + b_ + 6), fill=c_)
+    else:                 # ince belli çay bardağı
+        d.ellipse((cx_ - 62, cy_ + 62, cx_ + 62, cy_ + 84), fill=(235, 235, 230)); d.polygon([(cx_ - 36, cy_ - 60), (cx_ + 36, cy_ - 60), (cx_ + 20, cy_), (cx_ + 34, cy_ + 50), (cx_ + 22, cy_ + 72), (cx_ - 22, cy_ + 72), (cx_ - 34, cy_ + 50), (cx_ - 20, cy_)], fill=(235, 240, 235)); d.polygon([(cx_ - 30, cy_ - 42), (cx_ + 30, cy_ - 42), (cx_ + 16, cy_), (cx_ + 29, cy_ + 48), (cx_ + 18, cy_ + 66), (cx_ - 18, cy_ + 66), (cx_ - 29, cy_ + 48), (cx_ - 16, cy_)], fill=(180, 50, 15))
     for t, yy, sz in ((a, .15, .17), (b, .78, .115), (c, .90, .075)):
         f = font('arialbd.ttf', int(w * sz))
         while f.getlength(t) > w * .86: f = font('arialbd.ttf', f.size - 1)
@@ -95,7 +109,19 @@ x, y, w, h = reg('durak', 788, 716, 236, 236); d.rectangle((x, y, x + w, y + h),
 # düz boyalar (metal parçalar için)
 SW = dict(koyu=(46, 48, 52), acik=(196, 196, 192), yesil=(44, 74, 48), kirmizi=(168, 34, 28), sari=(208, 150, 30), siyah=(16, 16, 17), cam=(120, 150, 165), kablo=(20, 20, 22))
 for i, (k, c) in enumerate(SW.items()): x, y, w, h = reg(k, i % 4 * 138, 488 + i // 4 * 138, 134, 134); d.rectangle((x, y, x + w, y + h), fill=c); grime(x, y, w, h, .28, 20 + i)
-pr.save(A + '/tex/props.jpg', quality=90)
+# monitör görüntüleri: oyunun kendi sahneleri + arayüz; dolap ve raf: dükkân çiziminden kesit
+sc_ = Image.open(SRC + '/oyun.jpg').convert('RGB')
+for i in range(4):
+    x, y, w, h = reg(f'ekran{i}', i % 2 * 276, 768 + i // 2 * 128, 274, 126); pr.paste(sc_.crop(((i % 2) * 960, i * 444 // 2 * 2 % 1776, (i % 2) * 960 + 960, i * 444 // 2 * 2 % 1776 + 444)).resize((w, h), Image.LANCZOS), (x, y)); cx_, cy_ = x + w // 2, y + h // 2
+    if i < 3:
+        for a_ in ((-9, 0, -4, 0), (4, 0, 9, 0), (0, -9, 0, -4), (0, 4, 0, 9)): d.line((cx_ + a_[0], cy_ + a_[1], cx_ + a_[2], cy_ + a_[3]), fill=(120, 255, 120), width=2)
+        d.rectangle((x + 6, y + h - 16, x + 60, y + h - 8), fill=(60, 200, 90)); d.text((x + w - 8, y + h - 4), ('30', '12', '7')[i], font=font('arialbd.ttf', 20), fill=(255, 255, 255), anchor='rs'); d.rectangle((x + w - 40, y + 5, x + w - 6, y + 32), fill=(20, 40, 30))
+    else:
+        d.rounded_rectangle((x + 50, y + 16, x + 224, y + 108), 5, fill=(28, 30, 40)); d.text((x + 137, y + 30), 'SKOR TABLOSU', font=font('arialbd.ttf', 13), fill=(255, 200, 80), anchor='mm')
+        for q in range(5): d.rectangle((x + 62, y + 44 + q * 12, x + 212, y + 53 + q * 12), fill=(44, 60, 96) if q % 2 else (90, 40, 44))
+x, y, w, h = reg('dolap', 554, 956, 230, 66); pr.paste(Image.open(SRC + '/shop_0.png').convert('RGB').crop((36, 150, 160, 400)).resize((66, 230), Image.LANCZOS).rotate(90, expand=True), (x, y))
+x, y, w, h = reg('raf', 788, 956, 234, 66); pr.paste(Image.open(SRC + '/shop_0.png').convert('RGB').crop((380, 255, 770, 400)).resize((w, h), Image.LANCZOS), (x, y))
+pr.save(A + '/tex/props.jpg', quality=92)
 # yaprak kümesi (delikli)
 lf = Image.new('RGBA', (1024, 1024), (60, 82, 30, 0)); ld = ImageDraw.Draw(lf)
 for tw in range(26):
@@ -133,7 +159,7 @@ for bi, (x0, z0, x1, z1, H, face) in enumerate(BL):
     sy = 2.56 / 3.2; e = .0015
     fq('shops', -half, yb, half, yb + 2.56, .03, uv(e, e, 1 - e, sy)); so = .24
     fq('shops', -half, yb + 2.56, half, yb + 3.2, so, uv(e, sy, 1 - e, 1 - e))
-    fb(PC, -half, yb + 2.56, half, yb + 3.2, 0, so - .004, col=(.55, .55, .55)); fb(PC, -half - .08, yb + 3.2, half + .08, yb + 3.27, 0, so + .06, col=(.6, .6, .6))
+    fb(PC, -half, yb + 2.56, half, yb + 3.2, 0, so - .03, col=(.55, .55, .55)); fb(PC, -half - .08, yb + 3.2, half + .08, yb + 3.27, 0, so + .06, col=(.6, .6, .6))
     # tente (bazılarında)
     if bi in (0, 5, 7, 9):
         c1, c2 = {0: ((.55, .06, .05), (.75, .72, .66)), 5: ((.62, .30, .32), (.78, .74, .68)), 7: ((.08, .30, .12), (.76, .74, .66)), 9: ((.55, .06, .05), (.75, .72, .66))}[bi]; n = int(half * 2 / .35); st = 2 * half / n
@@ -193,10 +219,10 @@ for b in ((11.7, 20, 12.3, 23), (11.7, 30, 12.3, 33), (18, 9.5, 21, 10.1), (43, 
 
 # ================= Variller, çöp konteynerleri, lambalar, durak =================
 for i, (x_, z_) in enumerate(((44, 42.5), (44.7, 43.1), (43.4, 43.2), (55, 33.5), (55.7, 34.1), (60.5, 18.5), (61, 19.3))):
-    c = [(.55, .75, 1.15), (1.15, .62, .45), (1, 1, 1), (.60, .85, .62), (1.2, .95, .45)][i % 5]; R = .29
+    c = [(.35, .50, .85), (.85, .45, .32), (.7, .7, .7), (.38, .58, .40), (.85, .66, .30)][i % 5]; R = .29
     lathe(RU, x_, z_, [(.03, R), (.05, R + .012), (.08, R), (.30, R), (.315, R + .014), (.33, R), (.58, R), (.595, R + .014), (.61, R), (.86, R), (.88, R + .012), (.90, R + .004), (.90, R - .02), (.875, R - .03)], c, 18)
 def dumpster(x, z, alongZ):
-    Q = (lambda l, w, y: (x + w, y, z - l)) if alongZ else (lambda l, w, y: (x + l, y, z + w)); g = (.62, .95, .66)
+    Q = (lambda l, w, y: (x + w, y, z - l)) if alongZ else (lambda l, w, y: (x + l, y, z + w)); g = (.34, .56, .38)
     def pr_(l0, l1, wb, wt, y0, y1, c, tex=RU):
         quad(tex, Q(l0, wb, y0), Q(l1, wb, y0), Q(l1, wt, y1), Q(l0, wt, y1), col=c); quad(tex, Q(l1, -wb, y0), Q(l0, -wb, y0), Q(l0, -wt, y1), Q(l1, -wt, y1), col=c)
         quad(tex, Q(l1, wb, y0), Q(l1, -wb, y0), Q(l1, -wt, y1), Q(l1, wt, y1), col=c); quad(tex, Q(l0, -wb, y0), Q(l0, wb, y0), Q(l0, wt, y1), Q(l0, -wt, y1), col=c)
@@ -225,8 +251,8 @@ for (z0, y0), (z1, y1) in zip(arc, arc[1:]): quad('props', (26.85, y0, z0), (30.
 box('props', 26.85, 2.42, 14.17, 30.65, 2.56, 14.22, uv=uvr('kirmizi'))
 for k in range(4): box(PL, 27.5, .56, 15.08 + k * .1, 30., .60, 15.16 + k * .1, (.95, .85, .75))
 for x_ in (27.7, 28.75, 29.8): box('props', x_ - .03, .15, 15.12, x_ + .03, .56, 15.42, uv=uvr('koyu'))
-quad('props', (30.52, .5, 14.4), (30.52, .5, 15.3), (30.52, 2.1, 15.3), (30.52, 2.1, 14.4), uvr('afis2')); quad('props', (30.42, .5, 15.3), (30.42, .5, 14.4), (30.42, 2.1, 14.4), (30.42, 2.1, 15.3), uvr('afis3')); box('props', 30.43, .42, 14.34, 30.51, 2.18, 15.36, uv=uvr('koyu'))
-tube(PC, [(26.3, .15, 14.0), (26.3, 2.9, 14.0)], .035, (.5, .5, .52), 8); quad('props', (26.05, 2.35, 13.96), (26.55 , 2.35, 13.96), (26.55, 2.85, 13.96), (26.05, 2.85, 13.96), [(uvr('durak')[i]) for i in (1, 0, 3, 2)]); quad('props', (26.05, 2.35, 14.04), (26.55, 2.35, 14.04), (26.55, 2.85, 14.04), (26.05, 2.85, 14.04), uvr('durak'))
+quad('props', (30.52, .5, 15.3), (30.52, .5, 14.4), (30.52, 2.1, 14.4), (30.52, 2.1, 15.3), uvr('afis2')); quad('props', (30.42, .5, 14.4), (30.42, .5, 15.3), (30.42, 2.1, 15.3), (30.42, 2.1, 14.4), uvr('afis3')); box('props', 30.43, .42, 14.34, 30.51, 2.18, 15.36, uv=uvr('koyu'))
+tube(PC, [(26.3, .15, 14.0), (26.3, 2.9, 14.0)], .035, (.5, .5, .52), 8); quad('props', (26.55, 2.35, 13.96), (26.05, 2.35, 13.96), (26.05, 2.85, 13.96), (26.55, 2.85, 13.96), uvr('durak')); quad('props', (26.05, 2.35, 14.04), (26.55, 2.35, 14.04), (26.55, 2.85, 14.04), (26.05, 2.85, 14.04), uvr('durak'))
 for x_, z_ in ((16.6, 6.6), (6.4, 33.8)): tube(PC, [(x_, .15, z_), (x_, 2.8, z_)], .03, (.5, .5, .52), 8); quad('props', (x_ - .42, 2.4, z_ + .035), (x_ + .42, 2.4, z_ + .035), (x_ + .42, 2.83, z_ + .035), (x_ - .42, 2.83, z_ + .035), uvr('levha')); quad('props', (x_ + .42, 2.4, z_ - .035), (x_ - .42, 2.4, z_ - .035), (x_ - .42, 2.83, z_ - .035), (x_ + .42, 2.83, z_ - .035), uvr('levha'))
 
 # ================= Ağaçlar ve çalılar =================
@@ -264,7 +290,7 @@ def frame(x0, y0, z0, x1, y1, z1, w=.09, o=.014, c=(1.12, 1.0, .86)):
         for x, s in ((x0, -1), (x1, 1)): box(PL, min(x, x + s * o), y0 + w, z, max(x, x + s * o), y1 - w, z + w, c)
 for x_, z_, s_, k_ in ((44.3, 30.2, .9, 2), (36, 33.2, 1, 2), (37.1, 33.3, .8, 1), (20, 41.5, 1.1, 2), (21.3, 42.2, .9, 1), (15, 40.5, 1, 1), (55.5, 11.8, 1, 2), (48.5, 16, 1.2, 2), (49.8, 16.2, 1, 1), (48.3, 36.5, 1.2, 2), (60, 26, 1.2, 3), (59.6, 28.5, 1, 2)):
     for k in range(k_): o_ = .08 if k % 2 else 0; frame(x_ + o_, k * s_, z_ - o_, x_ + s_ + o_, (k + 1) * s_, z_ + s_ - o_)
-for (x0, z0, x1, z1, y0, c) in ((48.5, 7.6, 54.6, 10, 0, (.9, .5, .42)), (48.5, 7.6, 54.6, 10, 2.6, (.5, .68, .9)), (57.5, 7.5, 59.9, 13.6, 0, (.5, .85, .62)), (50, 11.5, 53, 13.4, 0, (.95, .84, .5))):
+for (x0, z0, x1, z1, y0, c) in ((48.5, 7.6, 54.6, 10, 0, (.42, .20, .16)), (48.5, 7.6, 54.6, 10, 2.6, (.18, .27, .38)), (57.5, 7.5, 59.9, 13.6, 0, (.18, .34, .24)), (50, 11.5, 53, 13.4, 0, (.44, .38, .20))):
     for x_ in (x0, x1):
         for z_ in (z0, z1): box(RU, x_ - .07, y0, z_ - .07, x_ + .07, y0 + 2.62, z_ + .07, c)
     lx = x1 - x0 > z1 - z0
@@ -280,12 +306,69 @@ for z_ in np.arange(14.6, 40, 3.0):
 for z_ in np.arange(15.5, 39.5, 3.0):
     box('props', 47.3, 6.55, z_ - .05, 62, 6.70, z_ + .05, uv=uvr('koyu')); tube('props', [(47.4, 6.0, z_), (50.2, 6.6, z_)], .03, n=5); tube('props', [(61.9, 6.0, z_), (59.2, 6.6, z_)], .03, n=5)
 box('props', 46.85, 4.42, 23.9, 47.32, 4.54, 29.6, uv=uvr('sari'))
+# Doğu duvarının üstü: pencere bandı (güneş içeri girer)
+for y0, y1 in ((4., 4.7), (6.3, 7.)): box(IR, 61.92, y0, 14.2, 62.06, y1, 39.8, (.75, .77, .8))
+for z_ in np.arange(14.3, 39.9, 1.7): box('props', 61.95, 4.7, z_ - .04, 62.03, 6.3, z_ + .04, uv=uvr('koyu'))
+box('props', 61.95, 5.47, 14.2, 62.03, 5.53, 39.8, uv=uvr('koyu'))
+# Forklift (çatallar kuzeye bakar)
+def wheel(x, z, r, w):
+    t = np.linspace(0, 2 * np.pi, 19)
+    for a, b in zip(t, t[1:]):
+        p = lambda q, rr, s: (x + s * w / 2, r + rr * math.sin(q), z + rr * math.cos(q))
+        quad('props', p(a, r, -1), p(b, r, -1), p(b, r, 1), p(a, r, 1), uvr('siyah'), n=(0, math.sin((a + b) / 2), math.cos((a + b) / 2)))
+        for s in (-1, 1): tri('props', [p(0, 0, s), p(a, r, s), p(b, r, s)], np.tile((s, 0, 0), (3, 1)), [uvr('siyah')[i] for i in (0, 1, 2)]); tri('props', [p(0, 0, s * 1.03), p(a, r * .55, s * 1.03), p(b, r * .55, s * 1.03)], np.tile((s, 0, 0), (3, 1)), [uvr('sari')[i] for i in (0, 1, 2)])
+Y, K_ = uvr('sari'), uvr('koyu')
+box('props', 53.62, .28, 25.55, 55.18, .62, 27.2, uv=Y); box('props', 53.56, .26, 27.1, 55.24, 1.18, 28., uv=Y); box('props', 53.66, 1.18, 27.15, 55.14, 1.30, 27.9, uv=K_); box('props', 53.7, .62, 25.6, 55.1, 1.0, 25.85, uv=Y); box('props', 53.95, .62, 26.35, 54.85, .95, 27.1, uv=K_)
+box('props', 54.1, .95, 26.4, 54.7, 1.05, 26.95, uv=uvr('siyah')); box('props', 54.1, 1.05, 26.88, 54.7, 1.55, 27.02, uv=uvr('siyah')); tube('props', [(54.4, .95, 25.8), (54.4, 1.28, 26.05)], .025, n=6); box('props', 54.22, 1.28, 25.92, 54.58, 1.31, 26.22, uv=uvr('siyah'))
+for x_ in (53.72, 55.08): tube('props', [(x_, .95, 25.72), (x_, 2.25, 26.0)], .035, n=6); tube('props', [(x_, 1.25, 27.75), (x_, 2.25, 27.5)], .035, n=6)
+for q in range(7): z_ = 26.0 + q * .25; box('props', 53.7, 2.24, z_ - .025, 55.1, 2.28, z_ + .025, uv=K_)
+for x_ in (53.7, 55.1): box('props', x_ - .03, 2.22, 25.95, x_ + .03, 2.30, 27.55, uv=K_)
+for x_ in (53.72, 54.98): wheel(x_, 25.95, .27, .2); wheel(x_ , 27.45, .23, .18)
+for x_ in (53.95, 54.75): box('props', x_, .05, 25.33, x_ + .10, 2.6, 25.47, uv=K_)
+for y_ in (.5, 1.5, 2.5): box('props', 53.95, y_, 25.36, 54.85, y_ + .08, 25.44, uv=K_)
+box('props', 53.75, .12, 25.24, 55.05, .52, 25.31, uv=K_)
+for x_ in (53.85, 54.8): box('props', x_, .06, 24.25, x_ + .13, .11, 25.28, uv=uvr('acik'))
+# Bilardo masası: ahşap gövde, bantlar, cepler ve toplar (kumaş üst World.kt'deki kutu)
+w_ = (.75, .50, .34)
+box(PL, 38.27, .0, 21.17, 40.53, .80, 22.63, w_, 'tb')
+for q in ((38.22, 21.12, 40.58, 21.24), (38.22, 22.56, 40.58, 22.68), (38.22, 21.24, 38.34, 22.56), (40.46, 21.24, 40.58, 22.56)): box(PL, q[0], .76, q[1], q[2], .915, q[3], w_)
+for x_ in (38.36, 39.4, 40.44):
+    for z_ in (21.27, 22.53): lathe('props', x_, z_, [(.85, .062), (.856, .06)], n=12)
+for i, (x_, z_) in enumerate([(39.9 + r * .055, 21.9 + (c - r / 2) * .062) for r in range(4) for c in range(r + 1)] + [(38.8, 21.95)]): lathe('props', x_, z_, [(.852, .008), (.862, .022), (.88, .029), (.898, .022), (.908, .006)], n=8); L_ = PARTS[('props', 0)]; k_ = REG[('kirmizi', 'sari', 'yesil')[i % 3] if i < 10 else 'acik']; [q.__setitem__((slice(None), slice(6, 8)), ((k_[0] + k_[2]) / 2, (k_[1] + k_[3]) / 2)) for q in L_[-(4 * 8 + 8):]]
 # Duvar üstü tel (doğu ve güney sınırı)
 for a, b in (((62.1, 5), (62.1, 44)), ((47, 44.1), (62, 44.1))):
     n = int(max(abs(b[0] - a[0]), abs(b[1] - a[1])) / 3)
     for k in range(n + 1): x_, z_ = a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n; tube('props', [(x_, 4, z_), (x_, 4.7, z_)], .02, n=4)
     for y_ in (4.25, 4.45, 4.65): tube('props', [(a[0], y_, a[1]), (b[0], y_, b[1])], .007, n=3)
 
+# ================= Kafenin içi: ekran görüntüleri ve oyuncu koltukları (kutular veri/harita_kutulari.txt) =================
+import os
+BX = [list(map(float, l.split())) for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'veri', 'harita_kutulari.txt')) if len(l.split()) == 9 and l[0] != 'T']
+k = 0
+for b in BX:
+    x0, y0, z0, x1, y1, z1, c, m = b[:8]
+    if m != 4 or y1 - y0 < .2: continue
+    al = z1 - z0 < x1 - x0; L_ = (x1 - x0) if al else (z1 - z0); dolap = abs(L_ - 1.) < .02 and y1 - y0 > 1.5; raf = L_ > 2.5 and y1 - y0 < .5; U = uvr(f'ekran{(k * 7 // 3) % 4}'); k += 1
+    if raf: U = uvr('raf')
+    if dolap: u0, v0, u1, v1 = REG['dolap']; U = [(u0, v0 + .001), (u0, v1 - .001), (u1, v1 - .001), (u1, v0 + .001)]
+    g = (.8, .8, .8) if raf or dolap else (1.05, 1.05, 1.05); e = .003
+    if al:
+        quad('props', (x0, y0, z1 + e), (x1, y0, z1 + e), (x1, y1, z1 + e), (x0, y1, z1 + e), U, g, 2); quad('props', (x1, y0, z0 - e), (x0, y0, z0 - e), (x0, y1, z0 - e), (x1, y1, z0 - e), U, g, 2)
+    else:
+        quad('props', (x1 + e, y0, z1), (x1 + e, y0, z0), (x1 + e, y1, z0), (x1 + e, y1, z1), U, g, 2); quad('props', (x0 - e, y0, z0), (x0 - e, y0, z1), (x0 - e, y1, z1), (x0 - e, y1, z0), U, g, 2)
+for i, b in enumerate(BX):
+    x0, y0, z0, x1, y1, z1 = b[:6]
+    if not (abs(y0 - .42) < .01 and abs(y1 - .5) < .01 and abs(x1 - x0 - .52) < .02 and abs(z1 - z0 - .52) < .02): continue
+    q = BX[i + 1]; cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; dx, dz = np.sign(round((q[0] + q[3]) / 2 - cx, 2)), np.sign(round((q[2] + q[5]) / 2 - cz, 2)); red = int(b[6]) >> 16 > 100
+    def bx(a0, y_0, w0, a1, y_1, w1, sw):   # a: yana, w: geriye doğru
+        P_ = [(cx + (a if dz else w * dx), cz + (w * dz if dz else a)) for a, w in ((a0, w0), (a1, w1))]; box('props', min(P_[0][0], P_[1][0]), y_0, min(P_[0][1], P_[1][1]), max(P_[0][0], P_[1][0]), y_1, max(P_[0][1], P_[1][1]), uv=uvr(sw))
+    dk = 'siyah'; ac = 'kirmizi' if red else 'koyu'
+    for s_ in (-1, 1):
+        bx(s_ * .20, .46, -.25, s_ * .275, .55, .24, dk); bx(s_ * .18, .52, .19, s_ * .265, 1.12, .32, dk)           # yan destekler
+        bx(s_ * .28, .66, -.12, s_ * .345, .70, .16, dk); bx(s_ * .30, .46, .0, s_ * .325, .66, .05, 'koyu')           # kolçaklar
+    bx(-.13, .56, .185, .13, .70, .225, dk); bx(-.11, 1.12, .19, .11, 1.32, .31, ac); bx(-.12, 1.16, .175, .12, 1.27, .2, dk)
+    for a_ in range(5):
+        t = a_ * 1.2566; tube('props', [(cx, .12, cz), (cx + .30 * math.cos(t), .07, cz + .30 * math.sin(t))], .022, n=5); lathe('props', cx + .30 * math.cos(t), cz + .30 * math.sin(t), [(.0, .028), (.055, .028)], n=6, cap=False)
 with open(A + '/models/city.bin', 'wb') as f:
     f.write(b'CTY1' + struct.pack('<i', len(PARTS))); tot = 0
     for (t, fl), L in PARTS.items():

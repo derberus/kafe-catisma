@@ -47,7 +47,26 @@ class MainActivity : Activity() {
             // Kenarlar tırtıklı olmasın: 4 örnekli yumuşatma; telefon desteklemiyorsa sırayla azalt
             pick(24, 4) ?: pick(24, 2) ?: pick(24, 0) ?: pick(16, 4) ?: pick(16, 0) ?: throw RuntimeException("Uygun ekran ayarı bulunamadı")
         }
-        glView.setRenderer(Renderer(game, this))
+        val renderer = Renderer(game, this)
+        // Telefon zorlanırsa 3B görüntünün genişliği kademeli azalır: 1440 -> 1200 -> 960
+        var maxW = 1440f
+        fun fit() {
+            val w = glView.width
+            val h = glView.height
+            if (w > 0 && h > 0) {
+                val k = min(1f, maxW / w)
+                if (k < 1f) glView.holder.setFixedSize((w * k).toInt(), (h * k).toInt())
+            }
+        }
+        renderer.onSlow = {
+            glView.post {
+                if (maxW > 1000f) {
+                    maxW -= 240f
+                    fit()
+                }
+            }
+        }
+        glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         val hud = HudView(this, game)
 
@@ -56,14 +75,7 @@ class MainActivity : Activity() {
         root.addView(hud, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         // Çok yüksek çözünürlüklü ekranlarda daha akıcı olsun diye 3B görüntü biraz düşük çözünürlükte çizilir
-        glView.post {
-            val w = glView.width
-            val h = glView.height
-            if (w > 0 && h > 0) {
-                val k = min(1f, 1440f / w)
-                if (k < 1f) glView.holder.setFixedSize((w * k).toInt(), (h * k).toInt())
-            }
-        }
+        glView.post { fit() }
         hideSystemBars()
     }
 

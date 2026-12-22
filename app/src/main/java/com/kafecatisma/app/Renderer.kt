@@ -146,6 +146,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         varying vec2 vUV;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
         float depthAt(vec2 p) { return dot(texture2D(uSh, p).rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)); }
         // Güneş gölgesi: bir kez çizilen derinlik resminden, kenarı yumuşatılmış
         float shadow(vec3 p) {
@@ -215,15 +221,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 vec2 uv = vW.xz / 0.6;
                 vec2 f = fract(uv);
                 float grout = step(0.035, min(f.x, f.y));
-                base *= mix(0.55, 0.9 + 0.12 * hash(floor(uv)), grout);
+                base *= mix(0.55, 0.86 + 0.10 * hash(floor(uv)), grout) * (0.90 + 0.14 * vnoise(vW.xz * 5.0));
                 spec = 0.25 * grout;
             } else if (m == 2.0) {
                 base *= 0.94 + 0.06 * hash(floor(vW.xy * 30.0) + floor(vW.zy * 30.0));
                 if (vW.y < 0.12) base = vec3(0.25, 0.24, 0.23);
                 else if (vW.y > 1.0 && vW.y < 1.04) base *= 0.8;
             } else if (m == 3.0) {
-                float g = sin((vW.x + vW.z) * 34.0 + 3.0 * sin(vW.y * 9.0 + vW.x * 3.0));
-                base *= 0.88 + 0.12 * g;
+                // Ahşap: uzun eksen boyunca ince damar
+                vec3 a3 = abs(n);
+                vec2 w = a3.y > 0.5 ? vW.xz : (a3.x > 0.5 ? vW.zy : vW.xy);
+                float g = vnoise(vec2(w.x * 2.2, w.y * 46.0)) * 0.6 + vnoise(vec2(w.x * 7.0, w.y * 150.0)) * 0.4;
+                base *= 0.66 + 0.55 * g;
                 spec = 0.15;
             } else if (m == 5.0) {
                 base *= 0.8 + 0.3 * hash(floor(vW.xz * 45.0));
@@ -242,10 +251,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             float ndl = max(dot(n, uSun), 0.0);
             if (leaf > 0.5) ndl = clamp((dot(n, uSun) + 0.6) / 1.6, 0.0, 1.0);
             float sh = ndl > 0.0 ? shadow(vW + n * 0.05) : 0.0;
-            vec3 sunL = vec3(1.18, 1.06, 0.88) * ndl * sh;
+            vec3 sunL = vec3(1.12, 1.0, 0.83) * ndl * sh;
             vec3 col;
             if (inside > 0.5) {
-                float lit = 0.3 + 0.14 * (n.y * 0.5 + 0.5);
+                float lit = 0.3 + 0.14 * (n.y * 0.5 + 0.5) + 0.55 * max(-n.y, 0.0);
                 float sp = 0.0;
                 for (int i = 0; i < 8; i++) {
                     vec3 L = uL[i] - vW;
@@ -256,11 +265,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     vec3 h = normalize(l + V);
                     sp += pow(max(dot(n, h), 0.0), 40.0) * att;
                 }
-                col = base * (vec3(lit) + sunL * 0.7) + vec3(1.0, 0.97, 0.9) * sp * spec;
+                // Gözün alışması: çok lambalı yerler bembeyaz patlamasın
+                lit = 1.22 * (1.0 - exp(-lit * 0.62));
+                if (m == 13.0 && vW.y < 0.11 && abs(n.y) < 0.5) base = vec3(0.13, 0.12, 0.11);
+                col = base * (vec3(1.0, 0.97, 0.92) * lit + sunL * 0.7) + vec3(1.0, 0.97, 0.9) * sp * spec;
             } else {
                 float ao = texture2D(uAo, (vW.xz + n.xz * 0.45) / vec2(64.0, 48.0)).r;
                 ao = mix(ao, 1.0, clamp(vW.y / 5.0, 0.0, 1.0));
-                vec3 amb = mix(vec3(0.33, 0.30, 0.27), vec3(0.50, 0.56, 0.66), n.y * 0.5 + 0.5) * (0.30 + 0.70 * ao);
+                vec3 amb = mix(vec3(0.52, 0.48, 0.44), vec3(0.60, 0.65, 0.74), n.y * 0.5 + 0.5) * (0.48 + 0.52 * ao);
                 col = base * (amb + sunL);
                 if (refl > 0.0) {
                     float fr = refl + (1.0 - refl) * pow(1.0 - max(dot(n, V), 0.0), 5.0) * 0.8;
@@ -600,6 +612,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 40, 0)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, worldCount)
             for (c in cityParts) {
+                if (c.flag == 3) continue // ince teller
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
                 GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 44, 0)
                 if (c.flag == 1) {
@@ -649,7 +662,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 44, 12)
             GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 44, 24)
             GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, 44, 32)
-            GLES20.glUniform1f(uMatU, 14f + c.flag)
+            GLES20.glUniform1f(uMatU, if (c.flag == 3) 14f else 14f + c.flag)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, c.count)
         }
         bindVbo(cubeVbo)
@@ -705,11 +718,28 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         aspect = w.toFloat() / max(1, h)
     }
 
+    /** Oyun uzun süre yavaş kalırsa çağrılır (MainActivity çözünürlüğü düşürür). */
+    var onSlow: (() -> Unit)? = null
+    private var slowT = 0f
+    private var slowN = 0
+
+    private fun watchSpeed(dt: Float) {
+        if (dt <= 0f || dt > 0.25f || game.phase == Game.MENU) return
+        slowT += dt
+        slowN++
+        if (slowT >= 4f) {
+            if (slowN / slowT < 42f) onSlow?.invoke()
+            slowT = 0f
+            slowN = 0
+        }
+    }
+
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
         val dt = if (lastNanos == 0L) 0f else ((now - lastNanos) / 1e9f)
         lastNanos = now
         if (dt > 0f) lastDt = dt
+        watchSpeed(dt)
         synchronized(game) { game.update(dt) }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -767,6 +797,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
         // Araçlar
         for (pr in wd.props) {
+            // Kameranın arkasında kalan araç çizilmez
+            if ((pr.x - ex) * fx + (pr.z - ez) * fz < -3.5f) continue
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, pr.x, 0f, pr.z)
             Matrix.rotateM(model, 0, pr.yaw, 0f, 1f, 0f)

@@ -34,7 +34,7 @@ ambientCG (ambientcg.com), CC0: Facade018A, Facade006, Facade020A, Facade019A (r
 
 ## Araçlar
 mint.gg ücretsiz modeller, CC0 1.0 (sitenin yapay zekâ aracıyla üretilmiş): black-sedan-car, black-suv,
-blue-city-car, refrigerated-delivery-van. araclar/export_car.py ile sadeleştirildi (2500 üçgen).
+blue-city-car, refrigerated-delivery-van. araclar/export_car.py ile sadeleştirildi (8000 üçgen).
 
 ## Silah ve adım sesleri (v0.1.10+)
 araclar/build_sounds.py: audio.zip (CC0) içindeki M9, MP5, HK416, M14 atışları + 9mm/5.56/7.62 çatırtı ve
@@ -42,4 +42,11 @@ dış yankı katmanları. Pompalı sesi M14'ün kalın perdeye çekilmesiyle ür
 Adımlar: OpenGameArt, TinyWorlds "Different steps on wood, stone, leaves, gravel and mud" (CC0).
 
 ## Türkçe konuşmalar (v_*.ogg)
-Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder; araclar/build_voices.py telsiz süzgecinden geçirir.
+Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder; araclar/build_voices.py bağırmaya çevirir (perde, uzatma, pürüz, yankı).
+
+## Kendi ürettiğimiz görseller
+- PM-12 pompalı: araclar/build_shotgun.py (Blender, kendi tasarımımız).
+- Dükkân cepheleri: araclar/build_shops.py; gökyüzü: araclar/build_sky.py; ağaç, lamba, bariyer, durak, tabela,
+  koltuk, forklift vb.: araclar/build_city.py. Dükkân ve etkinlik adları uydurmadır.
+- Kullanım: `blender -b --factory-startup --python araclar/build_shops.py -- <geçici> 0 8`, sonra
+  `python -P araclar/build_city.py <geçici> app/src/main/assets` (geçici klasörde monitörler için oyun.jpg de gerekir).
