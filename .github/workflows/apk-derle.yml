@@ -79,6 +79,17 @@ jobs:
           kotlinc $K/World.kt $K/Map2.kt $K/Weapons.kt $K/Effects.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
           timeout 240 java -cp sim.jar com.kafecatisma.app.BotSimKt
 
+  # Bomba kurma modunun kuralları, büyük harita ve botların bu modda oynayışı
+  bomba-denemesi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Bomba denemesi
+        run: |
+          K=app/src/main/java/com/kafecatisma/app
+          kotlinc $K/World.kt $K/Map2.kt $K/Weapons.kt $K/Effects.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
+          timeout 240 java -cp sim.jar com.kafecatisma.app.BotSimKt bomba
+
   # Arayüzü sahte Android üstünde çalıştırıp ekranları resme çizer
   arayuz-denemesi:
     runs-on: ubuntu-latest

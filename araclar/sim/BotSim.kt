@@ -27,11 +27,10 @@ class Sounds {
 
 /** Botları hızlandırılmış oynatır: temas süresi, takılma, yığılma ve kazanma oranı. Oyuncu yerinde durur. */
 private var dbg = 0
-fun main() {
-    izgara(World()); izgara(World(true))
-    haritaDenetimi()
-    bombaKurallari()
-    bombaMaclari()
+fun main(args: Array<String>) {
+    // İki ayrı bulut işinde aynı anda koşar: "bomba" yeni modu, boş çağrı normal modu dener
+    if (args.isNotEmpty()) { izgara(World(true)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); return }
+    izgara(World())
     bomba()
     kontrol()
     val dt = 1f / 30f
