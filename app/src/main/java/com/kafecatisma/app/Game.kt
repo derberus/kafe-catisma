@@ -196,6 +196,10 @@ class Bomb {
     /** Işığın yanıp sönmesi. */
     var blink = 0f
     var site = 0
+    /** Kuranın / imha edenin kaçıncı saniyede olduğu: el hareketleri ve ekrandaki rakamlar buna bağlı. */
+    @Volatile var useT = 0f
+    /** Yeni kurulan bomba elden yere iner (1 -> 0). */
+    var settle = 0f
 
     companion object {
         const val NONE = 0
@@ -279,6 +283,10 @@ class Game(private val sounds: Sounds) {
         const val BOMB_FUSE = 40f
         const val PLANT_TIME = 3.5f
         const val DEFUSE_TIME = 6f
+        // Tuşlara basma ve kablo koparma anları (saniye): araclar/handpose.py PLANT ve DEFUSE ile aynı olmalı
+        val PLANT_KEYS = floatArrayOf(0.70f, 1.05f, 1.40f, 1.75f, 2.10f, 2.45f, 2.85f)
+        val DEFUSE_KEYS = floatArrayOf(0.80f, 1.15f, 1.50f, 1.85f, 2.20f, 2.55f)
+        val WIRE_CUTS = floatArrayOf(3.30f, 4.00f, 4.70f, 5.40f)
         const val BLAST_R = 20f
 
         // Anonslar (Sounds.mission)
@@ -962,7 +970,7 @@ class Game(private val sounds: Sounds) {
         for (i in 0..1) {
             val s = world.sites[i]
             marks[i].x = (s[0] + s[2]) / 2f
-            marks[i].y = 1.6f
+            marks[i].y = 2.4f
             marks[i].z = (s[1] + s[3]) / 2f
             marks[i].show = true
         }
@@ -1004,7 +1012,7 @@ class Game(private val sounds: Sounds) {
         val need = if (plant) PLANT_TIME else DEFUSE_TIME
         val before = useT
         useT += dt
-        if ((before * 2.5f).toInt() != (useT * 2.5f).toInt()) sounds.click(0.5f)
+        useSound(p, before, useT, plant)
         useFrac = min(1f, useT / need)
         p.crouchWanted = true
         move(p, 0f, 0f, dt, 0f)
@@ -1017,6 +1025,15 @@ class Game(private val sounds: Sounds) {
             if (plant) plantBomb(p) else defuseBomb(p)
         }
         return true
+    }
+
+    /** Tuş bipi ve kopan kablonun sesi: el hareketiyle aynı anda, yakındakiler de duyar. */
+    private fun useSound(f: Fighter, before: Float, now: Float, plant: Boolean) {
+        bomb.useT = now
+        val v = if (f === player) 0.6f else 0.6f * (1f - earDist(f.x, f.z) / 24f)
+        if (v < 0.03f) return
+        for (t in if (plant) PLANT_KEYS else DEFUSE_KEYS) if (before < t && now >= t) sounds.beep(v * 0.7f, if (plant && t == PLANT_KEYS.last()) 1.9f else 1.55f)
+        if (!plant) for (t in WIRE_CUTS) if (before < t && now >= t) sounds.click(v * 1.5f)
     }
 
     private fun plantBomb(f: Fighter) {
@@ -1034,6 +1051,7 @@ class Game(private val sounds: Sounds) {
         bomb.yaw = f.yaw
         bomb.site = max(0, siteAt(f.x, f.z))
         bomb.fuse = BOMB_FUSE
+        bomb.settle = 1f
         bomb.beepT = 0f
         phaseT = BOMB_FUSE
         f.money = min(f.money + 300, 16000)
@@ -1093,6 +1111,7 @@ class Game(private val sounds: Sounds) {
             Bomb.PLANTED -> {
                 b.fuse -= dt
                 b.blink -= dt
+                b.settle = max(0f, b.settle - dt * 5f)
                 b.beepT -= dt
                 if (b.beepT <= 0f) {
                     // Süre azaldıkça bip sesi sıklaşır
@@ -1104,9 +1123,11 @@ class Game(private val sounds: Sounds) {
                 if (b.fuse <= 0f) boom()
             }
         }
-        m.show = b.state == Bomb.PLANTED || b.state == Bomb.DROPPED && attacking
+        // Simge bombanın üstünde değil, orada duran birinin başından yukarıda: arkasında kimse saklanmaz
+        m.show = b.state == Bomb.PLANTED && b.user !== player || b.state == Bomb.DROPPED && attacking
         m.x = b.x
-        m.y = b.y + 0.5f
+        m.y = b.y + 2.15f
+        for (i in 0..1) marks[i].show = b.state == Bomb.CARRIED || b.state == Bomb.DROPPED
         m.z = b.z
         // Oyuncu bombayı hangi bölgeye götürüyorsa takım da oraya gider
         val c = b.carrier
@@ -1264,6 +1285,7 @@ class Game(private val sounds: Sounds) {
         if (plant && s.useT == 0f && s.path.size - s.pathI > 1 && Random.nextFloat() < 0.97f) return false
         bomb.user = b
         s.useT += dt
+        useSound(b, s.useT - dt, s.useT, plant)
         s.stuckT = 0f
         b.crouchWanted = true
         if (s.useT >= need) {

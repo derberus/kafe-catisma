@@ -1,6 +1,6 @@
 # Birinci şahıs kolları: tam ayrıntılı eller, her silah için ayrı tutuş (handpose.py).
 # Kullanım: blender -b --factory-startup --python export_arms.py -- <karakter.gltf> <arms.skn>
-# Klipler: fp_0 .. fp_4 (silah numarası), fp_5 (el bombası), tek kare; köşeler silah uzayında, "gun" = kabza noktası.
+# Klipler: fp_0 .. fp_4 (silah numarası), fp_5 (el bombası) tek kare; fp_plant, fp_defuse (bomba kurma/imha) çok kareli; köşeler silah uzayında, "gun" = kabza noktası.
 import bpy, sys, os, struct, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handpose as hp
@@ -68,7 +68,7 @@ for i in used:
     w = [(x / t, b) for x, b in w] + [(0., 0)] * (4 - len(w))
     V.append([*p, *n, *np.clip(color(p), 0, 1), *[float(b) for _, b in w], *[x for x, _ in w]])
 H = hp.Hands(rest); clips = []
-for wid, ps in hp.POSES.items():
+def mats(ps):
     M = {}
     for s in 'lr':
         h = H.hand(s, ps[s]); M['hand_' + s] = h; M.update(H.fingers(s, ps[s], h))
@@ -76,14 +76,20 @@ for wid, ps in hp.POSES.items():
         L = np.linalg.norm(rest['hand_' + s] - rest['lowerarm_' + s])
         e = W + hp.nrm(ps[s]["elbow"]) * L  # elbow: bilekten dirseğe doğru yön
         M['lowerarm_' + s] = H.forearm(s, h, e)
+    return M
+for wid, ps in hp.POSES.items():
     gm = np.eye(4); gm[1, 3], gm[2, 3] = hp.GRIP[wid]
-    clips.append((f'fp_{wid}', M, gm))
+    clips.append((f'fp_{wid}', [mats(ps)], gm, 1.))
+FPS = 24.
+for name, seq in (('fp_plant', hp.PLANT), ('fp_defuse', hp.DEFUSE)):   # bomba elde: tuşlara basma, kablo koparma
+    clips.append((name, [mats(hp.bomb_hands(H, seq, i / FPS)) for i in range(int(seq['T'] * FPS) + 1)], np.eye(4), FPS))
 with open(a[1], 'wb') as f:
     f.write(b'SKN1' + struct.pack('<iiii', len(V), len(BONES), len(idx), len(clips)))
     for v in V: f.write(struct.pack('<17f', *v))
     f.write(struct.pack('<%dH' % len(idx), *idx))
-    for n, M, gm in clips:
-        f.write(struct.pack('<i', len(n)) + n.encode() + struct.pack('<if', 1, 1.))
-        for b in BONES: f.write(struct.pack('<12f', *M[b][:3].ravel()))
-        f.write(struct.pack('<12f', *gm[:3].ravel()))
+    for n, F, gm, fps in clips:
+        f.write(struct.pack('<i', len(n)) + n.encode() + struct.pack('<if', len(F), fps))
+        for M in F:
+            for b in BONES: f.write(struct.pack('<12f', *M[b][:3].ravel()))
+        for _ in F: f.write(struct.pack('<12f', *gm[:3].ravel()))
 print('ARMS verts', len(V), 'tris', len(idx) // 3)

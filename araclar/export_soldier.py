@@ -404,10 +404,15 @@ def mixrot(a, b, t):
     q = Matrix(a.tolist()).to_quaternion().slerp(Matrix(b.tolist()).to_quaternion(), t)
     return np.array(q.to_matrix())
 
-def hold(S, wid):
-    """S: kemik -> deri matrisi (oyun ekseni). Gövdeyi döndürür, silahı omuza koyar, kolları bağlar; silah matrisini döndürür."""
+def hold(S, wid, seq=None, t=0.):
+    """seq verilirse silah yerine bomba tutulur (handpose.PLANT / DEFUSE, t saniye). S: kemik -> deri matrisi (oyun ekseni). Gövdeyi döndürür, silahı omuza koyar, kolları bağlar; silah matrisini döndürür."""
     up = np.array([0, 1., 0])
-    tw = TWIST[wid]
+    tw = 0 if seq else TWIST[wid]
+    if seq:   # öne eğilir; bomba yerden alınırken / yere konurken daha çok
+        low = hp.lift(seq, t); j = apply(S['spine_01'], RP['spine_01']); R1 = hp.about(j, hp.rot((1, 0, 0), -(6 + 13 * low))); S['spine_01'] = R1 @ S['spine_01']
+        for n in UPPER: S[n] = R1 @ S[n]
+        j = apply(S['spine_02'], RP['spine_02']); R2 = hp.about(j, hp.rot((1, 0, 0), -(8 + 15 * low)))
+        for n in UPPER: S[n] = R2 @ S[n]
     piv = apply(S['spine_02'], RP['spine_02'])
     # Omuz çizgisi şu an ne kadar dönük? İstenen açıya tamamla
     sl, sr = apply(S['clavicle_l'], RP['upperarm_l']), apply(S['clavicle_r'], RP['upperarm_r'])
@@ -417,7 +422,7 @@ def hold(S, wid):
     S['spine_02'] = half @ S['spine_02']
     for n in ('spine_03', 'neck_01', 'clavicle_l', 'clavicle_r'): S[n] = full @ S[n]
     # Baş ileri bakar, tüfekte biraz dipçiğe yatar
-    hd = hp.about(apply(S['neck_01'], RP['neck_01']), hp.rot((0, 0, 1), 0 if wid == 0 else -9))
+    hd = hp.about(apply(S['neck_01'], RP['neck_01']), hp.rot((1, 0, 0), -34) if seq else hp.rot((0, 0, 1), 0 if wid == 0 else -9))
     S['Head'] = np.eye(4); S['Head'][:3, 3] = apply(S['neck_01'], RP['Head']) - RP['Head']
     S['Head'] = hd @ S['Head']
     neck = np.eye(4); neck[:3, :3] = mixrot(S['neck_01'][:3, :3], S['Head'][:3, :3], .5)
@@ -425,13 +430,15 @@ def hold(S, wid):
     S['Head'][:3, 3] += apply(neck, RP['Head']) - apply(S['Head'], RP['Head'])
     sh = {s: apply(S['clavicle_' + s], RP['upperarm_' + s]) for s in 'lr'}
     g = np.eye(4)
-    if wid == 0:
+    if seq:
+        mid = (sh['l'] + sh['r']) / 2; g[:3, :3] = hp.rot((1, 0, 0), 24 * (1 - low)); g[:3, 3] = [mid[0], mid[1] - .30 - .17 * low, mid[2] - .37 - .03 * low]
+    elif wid == 0:
         mid = (sh['l'] + sh['r']) / 2
         g[:3, 3] = [mid[0] + .035, max(sh['l'][1], sh['r'][1]) + .03, mid[2] - .47]
     else:
         g[:3, 3] = sh['r'] + np.array([-.03, .015, -.085] if wid == 4 else [-.055, .055, -.085]) - np.array(BUTT[wid])
     for s in 'lr':
-        ps = hp.POSES[wid][s]; h = g @ HANDS.hand(s, ps); sgn = 1 if s == 'r' else -1
+        ps = hp.bomb_hands(HANDS, seq, t)[s] if seq else hp.POSES[wid][s]; h = g @ HANDS.hand(s, ps); sgn = 1 if s == 'r' else -1
         W = apply(h, RP['hand_' + s]); A = sh[s]
         l1 = np.linalg.norm(RP['lowerarm_' + s] - RP['upperarm_' + s]); l2 = np.linalg.norm(RP['hand_' + s] - RP['lowerarm_' + s])
         D = W - A; dist = np.linalg.norm(D); lim = (l1 + l2) * .985
@@ -521,6 +528,16 @@ def gait_clip(kind, wid):
         out.append(([S[n] for n in SKIN_BONES], g @ grip_mat(wid)))
     return (out, NF / GAIT[kind]['T'])
 
+def bomb_clip(seq, fps=12.):
+    """Çömelmiş, elindeki bombanın tuşlarına basan / kablolarını koparan asker; silah matrisi bombanın yeridir."""
+    base = use_action(act('Crouch_Idle_Loop'), 1); ad.action = None
+    for pb in pbs: pb.matrix_basis = base[pb.name]
+    bpy.context.view_layer.update()
+    S0 = {n: np.array(G @ (A_w @ pbs[n].matrix @ bind_inv[n] @ A_wi) @ Gi) for n in SKIN_BONES}; out = []
+    for f in range(int(seq['T'] * fps) + 1):
+        S = {n: m.copy() for n, m in S0.items()}; g = hold(S, 0, seq, f / fps); out.append(([S[n] for n in SKIN_BONES], g))
+    return out, fps
+
 def clip(lower, upper, wid, step=1):
     la = act(lower)
     f0, f1 = int(la.frame_range[0]), int(la.frame_range[1])
@@ -551,6 +568,10 @@ for wid, suf in ((0, ''), (1, '_m'), (2, '_r'), (3, '_g'), (4, '_s')):
     VERB = False
     clips.append(("crouch" + suf, clip('Crouch_Idle_Loop', 'Pistol_Aim_Neutral', wid, 4), 7.5))
 clips.append(("death", clip('Death01', None, 2), 30.0))
+
+VERB = True
+clips.append(("use_plant", *bomb_clip(hp.PLANT)))
+clips.append(("use_defuse", *bomb_clip(hp.DEFUSE)))
 
 with open(out_path, "wb") as f:
     f.write(b"SKN1")

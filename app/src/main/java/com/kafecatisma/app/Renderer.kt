@@ -37,6 +37,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     )
     /** El bombası (kendi modelimiz: araclar/build_grenade.py); pim halkası ayrı parça. */
     private val nadeModel: TexModel = ModelLoader.loadMdl(ctx, "grenade")
+    /** Kurulan bomba (kendi modelimiz: araclar/build_bomb.py): gövde, kablolar, lamba ve ekran rakamları ayrı parçalar. */
+    private val bombModel: TexModel = ModelLoader.loadMdl(ctx, "bomb")
+    private val bombDigits = Array(10) { n -> bombModel.parts.firstOrNull { it.mat == 100 + n } }
     private val fxBmp: Bitmap = ctx.assets.open("tex/fx.png").use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().also { o -> o.inPremultiplied = false })!!
     }
@@ -506,11 +509,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val cube = MeshBuilder()
         cube.box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f, 0xFFFFFF, -1f)
         cubeVbo = upload(cube.buffer())
-        val bm = bombMesh()
-        bombN = bm.count
-        bombVbo = upload(bm.buffer())
         // Silah modelleri ve dokuları
-        for (m in gunModels.toList() + propModels.toList() + nadeModel) {
+        for (m in gunModels.toList() + propModels.toList() + nadeModel + bombModel) {
             if (m == null) continue
             for (part in m.parts) part.vbo = upload(part.data)
             val ids = IntArray(1)
@@ -654,62 +654,21 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         return ids[0]
     }
 
-    /** Kurulan bomba (kendi modelimiz): dört patlayıcı kalıbı, bantlar, kablolar, tuş takımı ve ekran. Birim: metre, y yukarı. */
-    private fun bombMesh(): MeshBuilder {
-        val m = MeshBuilder()
-        m.box(-0.23f, 0f, -0.15f, 0.23f, 0.022f, 0.15f, 0x2B2E2A, 9f)
-        for (k in 0..3) {
-            val x = -0.222f + k * 0.113f
-            m.box(x, 0.02f, -0.135f, x + 0.105f, 0.095f, 0.135f, if (k % 2 == 0) 0x8E7B57 else 0x84714E, 0f)
-            m.box(x + 0.012f, 0.0952f, -0.12f, x + 0.093f, 0.0962f, -0.07f, 0xC9BD9E, 0f)
-        }
-        for (z in floatArrayOf(-0.055f, 0.095f)) {
-            m.box(-0.226f, 0.018f, z, 0.226f, 0.099f, z + 0.026f, 0x1C1D1F, 0f)
-            m.box(-0.03f, 0.099f, z - 0.004f, 0.012f, 0.104f, z + 0.03f, 0x9A9C9E, 9f)
-        }
-        // Kumanda kutusu
-        m.box(-0.105f, 0.098f, -0.03f, 0.125f, 0.138f, 0.094f, 0x3A3F39, 9f)
-        m.box(-0.095f, 0.138f, 0.05f, 0.045f, 0.142f, 0.087f, 0x101312, 8f)
-        m.box(-0.085f, 0.142f, 0.057f, 0.035f, 0.143f, 0.080f, 0x7A1512, 4f)
-        for (i in 0..3) for (j in 0..2) m.box(-0.09f + i * 0.034f, 0.138f, -0.022f + j * 0.022f, -0.064f + i * 0.034f, 0.1445f, -0.006f + j * 0.022f, 0xBFC2BC, 0f)
-        m.box(0.06f, 0.138f, -0.02f, 0.115f, 0.150f, 0.035f, 0x23262A, 9f)
-        // Kablolar
-        val cols = intArrayOf(0xB02420, 0x2458A8, 0xD0B030, 0x1F8040)
-        for (k in 0..3) {
-            val z = -0.012f + k * 0.018f
-            m.box(0.125f, 0.112f + k * 0.004f, z, 0.185f, 0.117f + k * 0.004f, z + 0.005f, cols[k], 0f)
-            m.box(0.18f, 0.094f, z, 0.185f, 0.117f + k * 0.004f, z + 0.005f, cols[k], 0f)
-            m.box(-0.165f, 0.108f, z + 0.01f, -0.105f, 0.113f, z + 0.015f, cols[3 - k], 0f)
-            m.box(-0.165f, 0.094f, z + 0.01f, -0.16f, 0.113f, z + 0.015f, cols[3 - k], 0f)
-        }
-        // Anten
-        m.box(0.108f, 0.138f, 0.078f, 0.113f, 0.29f, 0.083f, 0x15171A, 9f)
-        return m
-    }
-    private var bombVbo = 0
-
-    /** Kurulu, yere düşmüş, kurulmakta olan ya da taşınan bomba. */
+    /** Kurulmuş, yere düşmüş ya da sırtta taşınan bomba; kullanan varsa onun elinde çizilir. */
     private fun drawBomb() {
         val b = game.bomb
-        val u = b.user
+        if (b.user?.alive == true) return
         Matrix.setIdentityM(model, 0)
-        var light = false
-        when {
-            b.state == Bomb.PLANTED || b.state == Bomb.DROPPED || b.state == Bomb.DEFUSED -> {
-                drawDisc(b.x, b.y + 0.011f, b.z, 0.42f, 0.5f)
+        when (b.state) {
+            Bomb.PLANTED, Bomb.DROPPED, Bomb.DEFUSED -> {
+                drawDisc(b.x, b.y + 0.011f, b.z, 0.34f, 0.5f)
+                val k = if (b.state == Bomb.PLANTED) b.settle * b.settle else 0f
                 Matrix.setIdentityM(model, 0)
-                Matrix.translateM(model, 0, b.x, b.y + 0.004f, b.z)
-                light = b.state == Bomb.PLANTED && b.blink > 0f
+                Matrix.translateM(model, 0, b.x - sin(b.yaw) * 0.08f * k, b.y + 0.004f + 0.17f * k, b.z + cos(b.yaw) * 0.08f * k)
                 Matrix.rotateM(model, 0, -Math.toDegrees(b.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+                Matrix.scaleM(model, 0, 1.1f, 1.1f, 1.1f)
             }
-            b.state == Bomb.CARRIED && u != null && u.alive -> {
-                // Kurulurken eldeki bomba yere iner
-                val sx = sin(u.yaw)
-                val sz = -cos(u.yaw)
-                Matrix.translateM(model, 0, u.x + sx * 0.6f, u.y + 0.004f, u.z + sz * 0.6f)
-                Matrix.rotateM(model, 0, -Math.toDegrees(u.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
-            }
-            b.state == Bomb.CARRIED -> {
+            Bomb.CARRIED -> {
                 val f = b.carrier ?: return
                 if (!f.alive || f === game.player && game.spec == null || f === game.spec && game.specInside) return
                 if (!inView(f.x, f.y + 1.2f, f.z, 0.6f)) return
@@ -717,20 +676,91 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 Matrix.translateM(model, 0, f.x - sin(f.yaw) * 0.17f, f.y + f.height * 0.70f, f.z + cos(f.yaw) * 0.17f)
                 Matrix.rotateM(model, 0, -Math.toDegrees(f.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
                 Matrix.rotateM(model, 0, 90f, 1f, 0f, 0f)
-                Matrix.scaleM(model, 0, 0.8f, 0.8f, 0.8f)
             }
             else -> return
         }
-        setModel(model, vp)
-        GLES20.glUniform4f(uTint, 1f, 1f, 1f, 1f)
-        GLES20.glUniform1f(uMatU, 0f)
-        bindVbo(bombVbo)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, bombN)
-        bindVbo(cubeVbo)
-        if (light) part(0.088f, 0.158f, 0.008f, 0.022f, 0.014f, 0.022f, rgb(255, 40, 25), 10f)
-        else if (b.state == Bomb.DEFUSED) part(0.088f, 0.158f, 0.008f, 0.02f, 0.012f, 0.02f, rgb(60, 220, 90), 10f)
+        drawBombModel(vp, 1f)
     }
-    private var bombN = 0
+
+    private val PLANT_CODE = intArrayOf(7, 3, 5, 1, 9, 0)
+    private val DEFUSE_CODE = intArrayOf(0, 9, 1, 5, 3, 7)
+    private val shown = IntArray(6)
+
+    /** Bombayı geçerli model matrisinde çizer: kopan kablolar, lamba ve ekrandaki rakamlar oyunun durumundan gelir. */
+    private fun drawBombModel(viewProj: FloatArray, bright: Float) {
+        val b = game.bomb
+        val using = b.user != null
+        val planting = using && b.state == Bomb.CARRIED
+        val t = b.useT
+        var cut = if (b.state == Bomb.DEFUSED) 4 else 0
+        var typed = 0
+        var press = false
+        if (using) {
+            for (k in if (planting) Game.PLANT_KEYS else Game.DEFUSE_KEYS) if (t >= k) { typed++; press = t - k < 0.12f }
+            if (!planting) for (k in Game.WIRE_CUTS) if (t >= k) cut++
+        }
+        // Ekran: tuşlanan şifre, kuruluyken kalan saniye
+        var n = 0
+        if (using && typed > 0 && (planting || t < Game.DEFUSE_KEYS.last() + 0.5f)) {
+            val code = if (planting) PLANT_CODE else DEFUSE_CODE
+            n = min(typed, 6)
+            for (i in 0 until n) shown[i] = code[i]
+        } else if (b.state == Bomb.PLANTED || b.state == Bomb.DEFUSED) {
+            val s = kotlin.math.ceil(b.fuse).toInt().coerceIn(0, 99)
+            n = 2
+            shown[0] = s / 10
+            shown[1] = s % 10
+        }
+        val green = b.state == Bomb.DEFUSED || press
+        val lit = green || b.state == Bomb.PLANTED && b.blink > 0f
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bombModel.tex)
+        setModel(model, viewProj)
+        for (p in bombModel.parts) {
+            val m = p.mat
+            if (m >= 100 || m in 30..33 && m - 30 < cut || m in 40..43 && m - 40 >= cut) continue
+            bindTexVbo(p.vbo)
+            if (m == 50 && lit) {
+                GLES20.glUniform1f(uMatU, 10f)
+                if (green) GLES20.glUniform4f(uTint, 0.25f, 0.95f, 0.35f, 1f) else GLES20.glUniform4f(uTint, 1f, 0.16f, 0.1f, 1f)
+            } else {
+                GLES20.glUniform1f(uMatU, 12f)
+                val k = if (m == 50) bright * 0.35f else bright
+                GLES20.glUniform4f(uTint, k, k, k, 1f)
+            }
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, p.count)
+        }
+        GLES20.glUniform1f(uMatU, 10f)
+        GLES20.glUniform4f(uTint, 1f, 0.2f, 0.12f, 1f)
+        for (i in 0 until n) {
+            val p = bombDigits[shown[i]] ?: continue
+            System.arraycopy(model, 0, tmp, 0, 16)
+            // Ekranın ortası: araclar/handpose.py BOX
+            Matrix.translateM(tmp, 0, -0.038f + (i - (n - 1) * 0.5f) * 0.0142f, 0.0682f, -0.034f)
+            setModel(tmp, viewProj)
+            bindTexVbo(p.vbo)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, p.count)
+        }
+        bindVbo(cubeVbo)
+    }
+
+    /** Kendi elinde bomba: sol el tutar, sağ el tuşlara basar ya da kabloları koparır (araclar/handpose.py). */
+    private fun drawBombView() {
+        val b = game.bomb
+        val planting = b.state == Bomb.CARRIED
+        val t = b.useT
+        val end = if (planting) Game.PLANT_TIME else Game.DEFUSE_TIME
+        val clip = arms.clips[if (planting) "fp_plant" else "fp_defuse"] ?: return
+        // Başta aşağıdan ele gelir, sonunda yere bırakılır
+        val low = max(1f - smooth((t / 0.35f).coerceIn(0f, 1f)), smooth(((t - end + 0.4f) / 0.4f).coerceIn(0f, 1f)))
+        Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
+        System.arraycopy(camWorld, 0, model, 0, 16)
+        Matrix.translateM(model, 0, -0.01f + sin(t * 1.7f) * 0.0015f, -0.055f + sin(t * 2.3f) * 0.0015f - 0.30f * low, -0.37f - 0.05f * low)
+        Matrix.rotateM(model, 0, 50f - 25f * low, 1f, 0f, 0f)
+        System.arraycopy(model, 0, armModel, 0, 16)
+        drawArms(clip, null, t)
+        drawBombModel(vpVm, 1.15f)
+    }
 
     private fun texture(b: Bitmap, mip: Boolean): Int {
         val ids = IntArray(1)
@@ -1232,7 +1262,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 game.gunDrawn = true
                 drawFx(vpVm)
             }
-        } else game.gunDrawn = false
+        } else {
+            game.gunDrawn = false
+            if (game.phase != Game.MENU && p.alive && spec == null && game.bomb.user === p) {
+                GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+                Matrix.invertM(camWorld, 0, view, 0)
+                drawBombView()
+            }
+        }
     }
 
     // ---------------- Yardımcılar ----------------
@@ -1344,7 +1381,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     /** İskeletli asker: hıza göre yürür/koşar, eğilir, ölünce yere yığılır; elinde gerçek silah modeli. */
     private fun drawFighter(f: Fighter, dt: Float) {
-        val moving = f.speedNow > 0.4f
+        val using = f.alive && game.bomb.user === f
+        val moving = f.speedNow > 0.4f && !using
         val hold = when (f.weapon.id) { 0 -> ""; 1 -> "_m"; 2 -> "_r"; 3 -> "_g"; else -> "_s" }
         val clipName = when {
             !f.alive -> "death"
@@ -1353,7 +1391,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
             else -> "idle$hold"
-        }
+        }.let { if (using) (if (game.bomb.state == Bomb.CARRIED) "use_plant" else "use_defuse") else it }
         if (clipName != f.clip) {
             val gaitOld = GAIT_V[f.clip.substringBefore('_')] != null
             val old = soldier.clips[f.clip]
@@ -1384,7 +1422,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             "walk", "jog", "run", "crouchwalk" -> f.speedNow / GAIT_V[clipName.substringBefore('_')]!! * (if (f.backward) -1f else 1f)
             else -> 1f
         }
-        f.animT += dt * rate
+        f.animT = if (using) game.bomb.useT else f.animT + dt * rate
         val clip = soldier.clips[clipName] ?: return
         val loop = clipName != "death"
         soldier.fadeClip = soldier.clips[f.prevClip]
@@ -1446,7 +1484,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.multiplyMM(model, 0, tmp2, 0, gunMat, 0)
             val w = f.weapon
             val gm = gunModels[w.id]
-            if (gm != null) {
+            if (using) drawBombModel(vp, 1f)
+            else if (gm != null) {
                 // kabza elin içinde
                 Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
                 drawGun(gm, vp)
@@ -1671,17 +1710,19 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             projIn[2] = m.z
             projIn[3] = 1f
             Matrix.multiplyMV(projOut, 0, vp, 0, projIn, 0)
+            val dst = sqrt((m.x - eye[0]) * (m.x - eye[0]) + (m.z - eye[2]) * (m.z - eye[2]))
             val w = max(0.05f, abs(projOut[3]))
             var nx = projOut[0] / w
             var ny = projOut[1] / w
+            // Birkaç adım ötedeki bombanın kendisi görünür, simgeye gerek yok
+            if (m === game.marks[2] && dst < 2.5f) { m.on = false; continue }
             // Ekran dışındaysa düğmelerin altında kalmayacak bir kenarda bekler
             val off = projOut[3] < 0.05f || abs(nx) > 0.95f
             if (off) { nx = if (nx < 0f) -0.6f else 0.55f; ny = 0.1f }
             m.sx = (nx * 0.5f + 0.5f) * 900f * aspect
-            m.sy = (0.5f - ny.coerceIn(-0.55f, 0.52f) * 0.5f) * 900f
-            val dx = m.x - eye[0]
-            val dz = m.z - eye[2]
-            m.dist = sqrt(dx * dx + dz * dz)
+            // Simge ve altındaki metre yazısı noktanın üstünde durur
+            m.sy = (0.5f - ny.coerceIn(-0.55f, 0.46f) * 0.5f) * 900f - 48f
+            m.dist = dst
             m.on = true
         }
     }
@@ -2007,15 +2048,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** Kollar aynı duruştaysa köşeler yeniden hesaplanmaz. */
     private var armKey: SkinModel.Clip? = null
     private val armAt = FloatArray(3)
+    private var armT = 0f
 
-    private fun drawArms(clip: SkinModel.Clip, off: FloatArray?) {
+    private fun drawArms(clip: SkinModel.Clip, off: FloatArray?, t: Float = 0f) {
         val ox = off?.get(0) ?: 0f
         val oy = off?.get(1) ?: 0f
         val oz = off?.get(2) ?: 0f
-        if (armKey !== clip || ox != armAt[0] || oy != armAt[1] || oz != armAt[2]) {
+        if (armKey !== clip || t != armT || ox != armAt[0] || oy != armAt[1] || oz != armAt[2]) {
             armKey = clip
+            armT = t
             armAt[0] = ox; armAt[1] = oy; armAt[2] = oz
-            arms.skin(clip, 0f, false, armOut, off)
+            arms.skin(clip, t, false, armOut, off)
             armBuf.position(0)
             armBuf.put(armOut)
             armBuf.position(0)

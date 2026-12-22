@@ -673,7 +673,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
 
         // Nişan alınca artı kaybolur: hedef arpacıkla alınır
-        if (p.alive && !scoped && !game.aiming) drawCrosshair(c)
+        if (p.alive && !scoped && !game.aiming && game.useFrac <= 0f) drawCrosshair(c)
         if (game.hitMark > 0f) {
             cross.color = if (game.hitHead) Color.rgb(255, 60, 50) else Color.WHITE
             cross.strokeWidth = 4f
@@ -747,34 +747,44 @@ class HudView(context: Context, private val game: Game) : View(context) {
         for (m in game.marks) {
             if (!m.on) continue
             val bomb = m === game.marks[2]
-            val r = if (bomb) 30f else 26f
-            fill.color = if (bomb) Color.argb(210, 200, 40, 30) else Color.argb(150, 20, 24, 30)
+            val r = if (bomb) 23f else 22f
+            // Nişan noktasına yaklaştıkça silikleşir: hedefi kapatmaz
+            val near = ((kotlin.math.hypot(m.sx - vw / 2f, m.sy - 450f) - 70f) / 150f).coerceIn(0f, 1f)
+            val a = (0.22f + 0.78f * near) * (if (game.aiming) 0.6f else 1f)
+            fill.color = if (bomb) Color.argb((190 * a).toInt(), 200, 40, 30) else Color.argb((130 * a).toInt(), 20, 24, 30)
             c.drawCircle(m.sx, m.sy, r, fill)
-            ring(c, m.sx, m.sy, r, if (bomb) Color.WHITE else Color.argb(220, 255, 190, 80))
-            if (bomb) iconBomb(c, m.sx, m.sy, 17f)
+            ring(c, m.sx, m.sy, r, if (bomb) Color.argb((230 * a).toInt(), 255, 255, 255) else Color.argb((210 * a).toInt(), 255, 190, 80))
+            if (bomb) iconBomb(c, m.sx, m.sy, 13f, a)
             else {
-                text.textSize = 32f
-                c.drawText(m.label, m.sx, m.sy + 11f, text)
+                text.textSize = 28f
+                text.alpha = (255 * a).toInt()
+                c.drawText(m.label, m.sx, m.sy + 10f, text)
+                text.alpha = 255
                 text.textSize = 34f
             }
-            small.textSize = 21f
+            small.textSize = 20f
+            val sa = small.alpha
+            small.alpha = (sa * a).toInt()
             small.textAlign = Paint.Align.CENTER
-            c.drawText("${m.dist.toInt()} m", m.sx, m.sy + r + 23f, small)
+            c.drawText("${m.dist.toInt()} m", m.sx, m.sy + r + 21f, small)
+            small.alpha = sa
             small.textSize = 26f
         }
     }
 
     /** Fitilli küçük bomba simgesi. */
-    private fun iconBomb(c: Canvas, x: Float, y: Float, s: Float) {
-        fill.color = Color.WHITE
+    private fun iconBomb(c: Canvas, x: Float, y: Float, s: Float, a: Float = 1f) {
+        val white = Color.argb((255 * a).toInt(), 255, 255, 255)
+        fill.color = white
         c.drawRect(x - s, y - s * 0.45f, x + s, y + s * 0.8f, fill)
-        fill.color = Color.rgb(200, 40, 30)
+        fill.color = Color.argb((255 * a).toInt(), 200, 40, 30)
         c.drawRect(x - s * 0.36f, y - s * 0.45f, x - s * 0.24f, y + s * 0.8f, fill)
         c.drawRect(x + s * 0.24f, y - s * 0.45f, x + s * 0.36f, y + s * 0.8f, fill)
-        icon.color = Color.WHITE
+        icon.color = white
         icon.strokeWidth = 3f
         c.drawLine(x, y - s * 0.45f, x + s * 0.35f, y - s * 0.95f, icon)
         c.drawLine(x + s * 0.35f, y - s * 0.95f, x + s * 0.8f, y - s * 0.8f, icon)
+        icon.color = Color.WHITE
     }
 
     /** Bomba kimde yazısı ve basılı tutulan KUR / İMHA ET düğmesi. */
@@ -809,10 +819,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
             icon.color = Color.WHITE
             // Ortadaki ilerleme çubuğu
             fill.color = Color.argb(170, 0, 0, 0)
-            c.drawRoundRect(vw / 2f - 220f, 560f, vw / 2f + 220f, 588f, 10f, 10f, fill)
+            c.drawRoundRect(vw / 2f - 220f, 212f, vw / 2f + 220f, 240f, 10f, 10f, fill)
             fill.color = Color.rgb(120, 240, 130)
-            c.drawRoundRect(vw / 2f - 215f, 565f, vw / 2f - 215f + 430f * f, 583f, 8f, 8f, fill)
-            c.drawText(if (u == 1) "Bomba kuruluyor…" else "Bomba imha ediliyor…", vw / 2f, 545f, small)
+            c.drawRoundRect(vw / 2f - 215f, 217f, vw / 2f - 215f + 430f * f, 235f, 8f, 8f, fill)
+            c.drawText(if (u == 1) "Bomba kuruluyor…" else "Bomba imha ediliyor…", vw / 2f, 198f, small)
         } else c.drawText(if (u == 1) "Kurmak için düğmeye basılı tut" else "İmha için düğmeye basılı tut", vw / 2f, 600f, small)
     }
 

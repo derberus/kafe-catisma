@@ -80,3 +80,42 @@ class Hands:
         d0 = H[:3, :3] @ (w - e); R = swing(d0, W - np.asarray(elbow)) @ H[:3, :3]
         m = np.eye(4); m[:3, :3] = R; m[:3, 3] = W - R @ w
         return m
+
+# ---------------- Bomba kurma ve imha ----------------
+# Bombanın kendi uzayı (build_bomb.py): kumanda kutusunun ortası x, z ve üst yüzü; tuşlar, kablolar.
+# Süreler Game.kt'deki PLANT_TIME / DEFUSE_TIME ve PLANT_KEYS / DEFUSE_KEYS / WIRE_CUTS ile aynı olmalı.
+BOX = (-.032, .004, .064)
+WIRE_Z = [-.046, -.016, .016, .046]; WIRE_END = [(.112, .055, -.046), (.104, .055, -.016), (.112, .055, .016), (.104, .055, .046)]
+def key(k):
+    i = '123456789*0#'.index(k); return np.array([BOX[0] - .026 + i % 3 * .026, BOX[2] + .0035, BOX[1] - .010 + i // 3 * .0165])
+def wire(k):
+    """Kablonun tepe noktası."""
+    return np.array([(BOX[0] + .064 + WIRE_END[k][0]) / 2, .086, (WIRE_Z[k] + WIRE_END[k][2]) / 2])
+PLANT = dict(T=3.5, keys=[(.70, '7'), (1.05, '3'), (1.40, '5'), (1.75, '1'), (2.10, '9'), (2.45, '0'), (2.85, '#')], cuts=[], up=.40, down=.45)
+DEFUSE = dict(T=6.0, keys=[(.80, '0'), (1.15, '9'), (1.50, '1'), (1.85, '5'), (2.20, '3'), (2.55, '7')], cuts=[3.30, 4.00, 4.70, 5.40], up=.45, down=.30)
+sm = lambda t: (lambda u: u * u * (3 - 2 * u))(min(1., max(0., t)))
+POINT = dict(n=(-.62, -.72, .10), f=(-.52, -.40, -.76), curl=(70, 88, 55), index=(6, 14, 8), thumb=(38, 40, 30), elbow=(.66, .20, .72))
+PINCH = dict(n=(-.66, -.68, .10), f=(-.50, -.48, -.66), curl=(60, 74, 45), index=(34, 44, 22), thumb=(46, 22, 14), elbow=(.68, .20, .70))
+LEFT = P((-.118, -.003, .020), (.25, .96, .05), (.86, -.18, -.48), (8, 14, 10), (30, 34, 24), (-.62, -.30, .72), index=(6, 12, 8))
+
+def right_track(seq):
+    """Sağ parmak ucunun yolu: [(zaman, konum, kıstırma 0..1)]."""
+    rest_ = np.array([.105, .135, .115]); K = [(0, rest_, 0.)]
+    for t, k in seq['keys']:
+        p = key(k); up = p + (0, .024, .004); K += [(t - .13, up, 0.), (t - .02, p + (0, .001, 0), 0.), (t + .05, p + (0, .001, 0), 0.), (t + .15, up, 0.)]
+    for i, t in enumerate(seq['cuts']):
+        w = wire(i); K += [(t - .34, w + (.012, .030, .012), .1), (t - .20, w, 1.), (t - .05, w + (.003, .008, .004), 1.), (t + .10, w + (.045, .070, .040), 1.), (t + .22, w + (.055, .060, .050), .2)]
+    K.append((seq['T'] - .1, rest_, 0.)); return K
+
+def lift(seq, t):
+    """Bombanın yerden ele kalkması: 1 yerde/aşağıda, 0 elde."""
+    return max(1 - sm(t / seq['up']), sm((t - seq['T'] + seq['down']) / seq['down']))
+
+def bomb_hands(H, seq, t):
+    """t anında iki elin duruşu (bomba uzayında): {'l': pose, 'r': pose}."""
+    K = right_track(seq); i = max(j for j in range(len(K)) if K[j][0] <= t or j == 0); a = K[i]; b = K[min(i + 1, len(K) - 1)]
+    u = sm((t - a[0]) / (b[0] - a[0])) if b[0] > a[0] else 0.; tip = a[1] + (b[1] - a[1]) * u; k = a[2] + (b[2] - a[2]) * u
+    r = {q: tuple(np.asarray(POINT[q], float) * (1 - k) + np.asarray(PINCH[q], float) * k) for q in POINT}
+    r['at'] = np.zeros(3); h = H.hand('r', r); M = H.fingers('r', r, h); e = M['index_03_r']; q = H.rest['index_04_leaf_r']
+    r['at'] = tip - (e[:3, :3] @ q + e[:3, 3]) + np.array([0, .006, 0.]); l = dict(LEFT)
+    return dict(l=l, r=r)
