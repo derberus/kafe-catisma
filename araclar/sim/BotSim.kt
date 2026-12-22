@@ -336,10 +336,11 @@ private fun yeniler() {
     // Flaş: bakan kör olur, bakmayan az etkilenir
     for (look in listOf(true, false)) {
         val e = start(); val (a, b) = line(9f, 12f); p.nades[0] = 0; p.nades[2] = 1
-        g.input.commands.add(Input.GRENADE); var bl = 0f; var fl = 0f
-        for (q in 0 until 260) {
-            put(p, a); put(e, b); p.yaw = yaw(p, e) + (if (!look && q > 70) 3.14f else 0f); p.pitch = -0.62f; e.cooldown = 1f; e.yaw = yaw(e, p) + (if (look) 0f else 3.14f)
-            g.input.fire = q in 30..50; g.update(dt); bl = maxOf(bl, e.blindT); fl = maxOf(fl, g.flashT)
+        // Atış yolu bomba() ile denenir; burada flaş iki kişinin tam ortasında açılır
+        var bl = 0f; var fl = 0f; g.grenades.add(Grenade((a[0] + b[0]) / 2f, 0.1f, (a[1] + b[1]) / 2f, 0f, 0f, 0f, p, Weapons.FLASH).also { it.fuse = 0.3f })
+        for (q in 0 until 60) {
+            put(p, a); put(e, b); p.yaw = yaw(p, e) + (if (look) 0f else 3.14f); p.pitch = 0f; e.cooldown = 1f; e.reloadT = 0f; e.yaw = yaw(e, p) + (if (look) 0f else 3.14f)
+            g.update(dt); bl = maxOf(bl, e.blindT); fl = maxOf(fl, g.flashT)
         }
         ok(if (look) bl > 1.2f && fl > 1.2f else bl < 0.7f && fl < 0.8f, "flas bakiyor=$look rakip=%.1f sen=%.1f".format(bl, fl))
     }

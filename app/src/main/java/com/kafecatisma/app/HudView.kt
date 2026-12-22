@@ -1430,7 +1430,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText(w.name, r.left + 200f, r.top + 42f, text)
             small.textAlign = Paint.Align.LEFT
             small.textSize = 20f
-            c.drawText(w.desc, r.left + 200f, r.top + 76f, small)
+            fitText(c, w.desc, r.left + 200f, r.top + 76f, 20f, 376f)
             price(c, r.right - 20f, r.top + 42f, if (owned) "SENDE" else "$${w.price}", can)
         }
         for (k in 0..2) {
@@ -1446,7 +1446,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText(Weapons.NADE_NAMES[k], r.left + 78f, r.top + 36f, text)
             small.textAlign = Paint.Align.LEFT
             small.textSize = 19f
-            c.drawText("$n / ${Weapons.NADE_MAX[k]}  •  ${Weapons.NADE_NOTES[k]}", r.left + 78f, r.top + 66f, small)
+            fitText(c, "$n / ${Weapons.NADE_MAX[k]}  •  ${Weapons.NADE_NOTES[k]}", r.left + 78f, r.top + 66f, 19f, 306f)
             price(c, r.right - 16f, r.top + 36f, if (full) "DOLU" else "$${Weapons.NADE_PRICE[k]}", can || full)
         }
         text.textSize = 34f
@@ -1455,6 +1455,15 @@ class HudView(context: Context, private val game: Game) : View(context) {
         small.textAlign = Paint.Align.CENTER
         button(c, bClose, "KAPAT", Color.argb(200, 60, 60, 66), 30f)
         button(c, bReady, "HAZIRIM, BAŞLA", Color.argb(220, 170, 60, 40), 30f)
+    }
+
+    /** Yazıyı verilen genişliğe sığdırır (gerekirse küçülterek). */
+    private fun fitText(c: Canvas, s: String, x: Float, y: Float, size: Float, w: Float) {
+        small.textSize = size
+        val m = small.measureText(s)
+        if (m > w) small.textSize = size * w / m
+        c.drawText(s, x, y, small)
+        small.textSize = size
     }
 
     private fun price(c: Canvas, x: Float, y: Float, s: String, ok: Boolean) {

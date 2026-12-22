@@ -5,7 +5,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageChops
 A = sys.argv[1]; os.makedirs(A + '/icons', exist_ok=True); H, SS = 72, 6
 def save(im, i):   # im: L (gri), alfa ile
     g, a = im; a = a.resize((a.width // SS, a.height // SS), Image.LANCZOS); g = g.resize(a.size, Image.LANCZOS)
-    Image.merge('RGBA', (g, g, g, a)).save(f'{A}/icons/w{i}.png', optimize=True); print(i, a.size)
+    R = {11: (.66, .86, .74), 12: (1, .84, .36)}.get(i, (1, 1, 1))   # sis yeşilimsi, flaş sarı
+    Image.merge('RGBA', (*(g.point(lambda v, k=k: int(v * k)) for k in R), a)).save(f'{A}/icons/w{i}.png', optimize=True); print(i, a.size)
 def oku(yol):   # MDL1: düz köşe listesi, MDL2: sıralı (yakın hâl)
     b = open(yol, 'rb').read(); k = struct.unpack_from('<i', b, 4)[0]; o = 8; T = []
     for _ in range(k):

@@ -121,9 +121,9 @@ class Fx {
             val d = if (i == 6 || i == 10) 0f else if (up) 1.0f else 1.75f
             it.x = x + cos(a) * d; it.z = z + sin(a) * d
             it.y = y + if (i == 10) 2.5f else if (up) 2.05f else 0.95f + (i and 1) * 0.2f
-            it.curtain = true; it.max = life; it.s0 = 0.25f; it.s1 = if (up || i == 10) 1.45f else 1.75f
+            it.curtain = true; it.max = life; it.s0 = 0.25f; it.s1 = if (up || i == 10) 1.65f else 1.95f
             it.tile = i and 1; it.rot = i * 1.7f; it.spin = if (i % 2 == 0) 0.10f else -0.08f
-            val k = 0.74f + 0.05f * (i % 4); it.r = k; it.g = k * 1.01f; it.b = k * 1.02f; it.a = 0.97f
+            val k = 1.0f + 0.05f * (i % 4); it.r = k; it.g = k * 1.01f; it.b = k * 1.02f; it.a = 0.97f
         }
     }
 
