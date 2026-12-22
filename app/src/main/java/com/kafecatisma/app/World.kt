@@ -776,7 +776,7 @@ class World {
         if (len < 1e-3f) return true
         val px = -dz / len * 0.32f
         val pz = dx / len * 0.32f
-        for (h in floatArrayOf(0.3f, 0.9f)) {
+        for (h in floatArrayOf(0.32f, 0.6f, 0.95f, 1.3f, 1.65f)) {
             if (!clear(ax, h, az, bx, h, bz)) return false
             if (!clear(ax + px, h, az + pz, bx + px, h, bz + pz)) return false
             if (!clear(ax - px, h, az - pz, bx - px, h, bz - pz)) return false

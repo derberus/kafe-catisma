@@ -20,9 +20,12 @@ class Sounds {
 }
 
 /** Botları hızlandırılmış oynatır: temas süresi, takılma, yığılma ve kazanma oranı. Oyuncu yerinde durur. */
+private var dbg = 0
 fun main() {
     val dt = 1f / 30f
-    for (size in 1..4) for (diff in 0..2) {
+    (0 until 12).toList().parallelStream().forEach { job ->
+        val size = job / 3 + 1
+        val diff = job % 3
         val g = Game(Sounds())
         g.teamSize = size
         val contact = ArrayList<Float>()
@@ -53,6 +56,10 @@ fun main() {
                                 stuck++
                                 val k = "${(f.x / 2).toInt() * 2},${(f.z / 2).toInt() * 2}"
                                 still[k] = (still[k] ?: 0) + 1
+                                if (size == 1 && diff == 1 && s.holdT <= 0f && dbg++ < 14) {
+                                    val n = if (s.pathI < s.path.size) g.world.nodes[s.path[s.pathI]] else null
+                                    println("DBG %.2f,%.2f y=%.2f durum=%d hedef %.1f,%.1f yol=%d/%d sonraki=%s hiz=%.2f takil=%.1f zemin=%.2f".format(f.x, f.z, f.y, s.state, s.goalX, s.goalZ, s.pathI, s.path.size, n?.let { "%.2f,%.2f".format(it[0], it[1]) }, f.speedNow, s.stuckT, g.world.groundAt(f.x, f.z, 0.27f, f.y)))
+                                }
                             }
                         }
                         pos[f] = floatArrayOf(f.x, f.z)
