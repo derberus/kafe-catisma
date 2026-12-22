@@ -2,7 +2,7 @@
 # Girdi: m2_bake.py, m2_shops.py, m2_props.py çıktıları ve Poly Haven (CC0) dokuları.
 # Kullanım: python -P build_map2.py <ara klasör> <ph2> <assets> <Map2.kt> [ilk]   (ilk: 64 x 48 m'lik ilk harita, city.bin)
 # city2.bin: "CTY2", parça sayısı; parça: isim, bayrak, 6 float sınır, köşe sayısı, sıra sayısı,
-#   bayrak: 0 düz, 1 delikli, 3 ince tel, 10 cephe kabartması (yakın), 11 aynı cephenin düz hâli (uzak);
+#   bayrak: 0 düz, 1 delikli, 3 ince tel, 10 cephe kabartması (yakın), 11 aynı cephenin düz hâli (uzak), 20/21/22 eşyaların yakın/orta/uzak hâli;
 #   köşe 24 bayt (konum 3 short x200 + boş, normal 3 bayt + boş, uv 2 float, renk 3 bayt + boş), sıra (ushort, çift sayıya tamamlanır)
 import sys, math, struct, os, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -17,7 +17,7 @@ f3 = lambda v: np.asarray(v, float)
 # ---------------- Geometri ----------------
 def add(tex, flag, P, N, U, C, I):
     """Köşeler ve sıra; merkezine göre 32 m'lik kareye yazılır."""
-    P = f3(P).reshape(-1, 3); n = len(P); c = P.mean(0); k = (tex, flag, int(np.clip(c[0] // CELL, 0, NX - 1)), int(np.clip(c[2] // CELL, 0, NZ - 1)))
+    P = f3(P).reshape(-1, 3); n = len(P); c = P.mean(0); K_ = CELL // 2 if tex in ('esya', 'esya2') and flag == 0 else CELL; q_ = CELL // K_; k = (tex, flag, int(np.clip(c[0] // K_, 0, NX * q_ - 1)), int(np.clip(c[2] // K_, 0, NZ * q_ - 1)))   # eşyalar daha küçük bölgelere ayrılır
     N = np.broadcast_to(f3(N), (n, 3)); C = np.broadcast_to(f3(C), (n, 3)); Q.setdefault(k, []).append((np.hstack([P, N, f3(U).reshape(-1, 2), C]), np.asarray(I, int).ravel()))
 def quad(tex, a, b, c, d, uv=None, col=(1, 1, 1), flag=0, n=None):
     a, b, c, d = map(f3, (a, b, c, d))
@@ -323,24 +323,32 @@ def bench(x, z, alongZ=False, y=.03):
     solid(x - a, 0, z - b, x + a, y + .46, z + b)
 for f_ in ('esya2.py', 'map1_yerlesim.py' if ILK else 'map2_yerlesim.py'): exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f_), encoding='utf8').read())
 
-# Eşyaların uzak hâli: birbirine yakın köşeler (aynı atlas karesi ve aynı yöne bakan) birleştirilir, sönen üçgenler atılır
-def coarse(v, ix, g=.11):
-    n = v[:, 3:6]; ax = np.abs(n).argmax(1); sg = n[np.arange(len(v)), ax] > 0; K = np.column_stack([np.floor(v[:, :3] / g), np.floor(v[:, 6:8] * 3.9999), ax * 2 + sg]).astype(int)
-    _, first, inv, cnt = np.unique(K, axis=0, return_index=True, return_inverse=True, return_counts=True); inv = inv.ravel(); m = np.zeros((len(first), v.shape[1])); np.add.at(m, inv, v); m /= cnt[:, None]; m[:, 3:6] /= np.linalg.norm(m[:, 3:6], axis=1, keepdims=True) + 1e-9
-    t = inv[ix.reshape(-1, 3)]; t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]; _, i = np.unique(np.sort(t, 1), axis=0, return_index=True); return m, t[np.sort(i)].ravel()
+# Eşyaların orta ve uzak hâli: kenar çökertme (hafiflet.py). Aynı biçimli parçalar bir kez hesaplanır; uzakta 11 cm'den küçükler çizilmez.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from hafiflet import sade
+HAF = {}
+def hafif(v, ix):
+    n = len(ix) // 3; e = np.ptp(v[:, :3], 0).max(); bos = (v[:1], np.zeros(0, int))
+    if n < 14: return (v, ix), ((v, ix) if e > .11 else bos)
+    T = ix.reshape(-1, 3); l = np.linalg.norm(v[T[:, 0], :3] - v[T[:, 1], :3], axis=1); k = (ix.tobytes(), np.round(l[:400] / l.max(), 2).tobytes())
+    if k not in HAF: HAF[k] = sade(v[:, :3], v[:, 3:6], v[:, 6:8], T, [int(n * .4), int(n * .1)] if n > 400 else [int(n * .5), int(n * .2)] if n > 60 else [n, max(12, int(n * .27))])
+    a, b = (t.ravel() for t in HAF[k]); return (v, a), ((v, b) if e > .11 else bos)
 for k in [k for k in Q if k[0] in ('esya', 'esya2') and k[1] == 0]:
-    L = Q.pop(k); Q[(k[0], 10) + k[2:]] = L; Q[(k[0], 11) + k[2:]] = [coarse(v, ix) if len(ix) > 60 else (v, ix) for v, ix in L]
+    L = Q.pop(k); H = [hafif(v, ix) for v, ix in L]; Q[(k[0], 20) + k[2:]] = L; Q[(k[0], 21) + k[2:]] = [h[0] for h in H]; Q[(k[0], 22) + k[2:]] = [h[1] for h in H]
 
 # ---------------- Yazım ----------------
 buf = [b'CTY2', b'']; np_ = 0; tri = 0; tot = {}
 for (tex, flag, i, j), L in sorted(Q.items(), key=lambda k: (k[0][1], k[0][0], k[0][2:])):
     V, I, n = [], [], 0; parts = []
     for v, ix in L:
+        if not len(ix): continue
+        kul, ix = np.unique(ix, return_inverse=True); v = v[kul]; ix = ix.ravel()
         if n + len(v) > 65000: parts.append((V, I)); V, I, n = [], [], 0
         V.append(v); I.append(ix + n); n += len(v)
     parts.append((V, I))
     for V, I in parts:
-        V = np.vstack(V); I = np.concatenate(I); r = np.zeros(len(V), dtype=[('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)]); r['p'][:, :3] = np.round(V[:, :3] * 200); r['n'][:, :3] = np.round(V[:, 3:6] * 127); r['u'] = V[:, 6:8]; r['c'][:, :3] = np.clip(V[:, 8:11] / 1.3 * 255, 0, 255); u, inv = np.unique(r, return_inverse=True); I = inv.ravel()[I].astype('<u2'); tri += len(I) // 3; tot[tex] = tot.get(tex, 0) + len(I) // 3
+        V = np.vstack(V); I = np.concatenate(I)
+        if not len(I): continue
+        kul, I = np.unique(I, return_inverse=True); V = V[kul]; I = I.ravel(); r = np.zeros(len(V), dtype=[('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)]); r['p'][:, :3] = np.round(V[:, :3] * 200); r['n'][:, :3] = np.round(V[:, 3:6] * 127); r['u'] = V[:, 6:8]; r['c'][:, :3] = np.clip(V[:, 8:11] / 1.3 * 255, 0, 255); u, inv = np.unique(r, return_inverse=True); I = inv.ravel()[I].astype('<u2'); tri += len(I) // 3; tot[tex] = tot.get(tex, 0) + len(I) // 3
         b = tex.encode(); buf.append(struct.pack('<i', len(b)) + b + struct.pack('<i6fii', flag, *V[:, :3].min(0), *V[:, :3].max(0), len(u), len(I)) + u.tobytes() + I.tobytes() + (b'\0\0' if len(I) % 2 else b'')); np_ += 1
 buf[1] = struct.pack('<i', np_); open(A + ('/models/city.bin' if ILK else '/models/city2.bin'), 'wb').write(b''.join(buf)); print('parca', np_, 'ucgen', tri, tot, 'MB', sum(map(len, buf)) / 1e6)
 if ILK: sys.exit()   # ilk haritanın çarpışması World.kt içinde

@@ -12,8 +12,10 @@ import java.nio.FloatBuffer
  * Köşe başına 8 float: konum, normal, doku koordinatı.
  */
 class TexModel(val parts: List<Part>, val bitmap: Bitmap) {
-    class Part(val mat: Int, val data: FloatBuffer, val count: Int) {
+    /** index varsa üçgen listesi uzaklığa göre üç hâldedir (yakın, orta, uzak): lod[k]..lod[k+1] arası çizilir. */
+    class Part(val mat: Int, val data: FloatBuffer, val count: Int, val index: java.nio.ShortBuffer? = null, val lod: IntArray? = null) {
         var vbo = 0
+        var ibo = 0
     }
     var tex = 0
     /** En uzun eksendeki boy (namlu ucu z = -length/2). */
@@ -42,8 +44,8 @@ class SkinModel(
     val base: FloatArray,
     val indices: ShortArray,
     val clips: Map<String, Clip>,
-    /** Uzaktan bakınca çizilen indeks sayısı: gerisi kayış, toka gibi küçük ayrıntılar. */
-    val farCount: Int = indices.size
+    /** Yakın, orta ve uzak üçgen listelerinin başladığı yerler (indices içinde). */
+    val lod: IntArray = intArrayOf(0, indices.size)
 ) {
     class Clip(val frames: Int, val fps: Float, val mats: FloatArray, val gun: FloatArray) {
         val duration get() = frames / fps
@@ -233,6 +235,7 @@ object ModelLoader {
         repeat(n) {
             val mat = bb.int
             val count = bb.int
+            val lod = if (magic[3] == '2'.code.toByte()) { val a = bb.int; val b = bb.int; val c = bb.int; intArrayOf(0, a, a + b, a + b + c) } else null
             val fb = ByteBuffer.allocateDirect(count * 8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
             for (i in 0 until count) {
                 for (k in 0 until 8) {
@@ -243,7 +246,13 @@ object ModelLoader {
                 }
             }
             fb.position(0)
-            parts.add(TexModel.Part(mat, fb, count))
+            val index = lod?.let {
+                val ib = ByteBuffer.allocateDirect(it[3] * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+                for (i in 0 until it[3]) ib.put(bb.short)
+                ib.position(0)
+                ib
+            }
+            parts.add(TexModel.Part(mat, fb, count, index, lod))
         }
         val bmp = ctx.assets.open("models/$name.jpg").use { BitmapFactory.decodeStream(it) }
         return TexModel(parts, bmp).also {
@@ -261,9 +270,9 @@ object ModelLoader {
         val nb = bb.int
         val ni = bb.int
         val nc = bb.int
-        // SKN2 (dokulu asker): köşede ek u v, başlıkta uzaktan çizilecek indeks sayısı
+        // SKN2 (dokulu asker): köşede ek u v, başlıkta yakın/orta/uzak indeks sayıları
         val tex = magic[3] == '2'.code.toByte()
-        val far = if (tex) bb.int else ni
+        val lod = if (tex) { val a = bb.int; val b = bb.int; bb.int; intArrayOf(0, a, a + b, ni) } else intArrayOf(0, ni)
         val base = FloatArray(nv * if (tex) 19 else 17)
         for (i in base.indices) base[i] = bb.float
         val idx = ShortArray(ni)
@@ -281,6 +290,6 @@ object ModelLoader {
             for (i in gun.indices) gun[i] = bb.float
             clips[String(nameBytes)] = SkinModel.Clip(frames, fps, mats, gun)
         }
-        return SkinModel(nv, nb, base, idx, clips, far)
+        return SkinModel(nv, nb, base, idx, clips, lod)
     }
 }

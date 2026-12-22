@@ -522,7 +522,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Silah modelleri ve dokuları
         for (m in gunModels.toList() + propModels.toList() + nadeModel + bombModel) {
             if (m == null) continue
-            for (part in m.parts) part.vbo = upload(part.data)
+            for (part in m.parts) {
+                part.vbo = upload(part.data)
+                part.index?.let {
+                    val id = IntArray(1)
+                    GLES20.glGenBuffers(1, id, 0)
+                    part.ibo = id[0]
+                    GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, part.ibo)
+                    GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, it.capacity() * 2, it, GLES20.GL_STATIC_DRAW)
+                    GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+                }
+            }
             val ids = IntArray(1)
             GLES20.glGenTextures(1, ids, 0)
             m.tex = ids[0]
@@ -904,7 +914,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.multiplyMM(mvp, 0, shMat, 0, small200, 0)
             GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0)
             for (c in cityParts) {
-                if (c.flag == 3 || c.flag == 11) continue // ince teller ve uzak cepheler
+                if (c.flag == 3 || c.flag == 11 || c.flag == 20 || c.flag == 22) continue // ince teller ve uzak cepheler
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
                 GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_SHORT, false, 24, 0)
                 if (c.flag == 1) {
@@ -929,7 +939,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 for (part in propModels[pp.model].parts) {
                     GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, part.vbo)
                     GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 32, 0)
-                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, part.count)
+                    drawModelPart(part, 1)
                 }
             }
             GLES20.glDisableVertexAttribArray(ap)
@@ -965,7 +975,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val dz = max(0f, max(b[2] - eye[2], eye[2] - b[5]))
             val d2 = dx * dx + dz * dz
             // Uzaktaki cephelerin kabartması yerine tek düz resim çizilir (üçgen sayısı yarıya iner)
-            val skip = if (d2 < NEAR2) c.flag == 11 else c.flag == 10
+            // Eşyalar üç kademe: yakın, orta, uzak. Dürbünle bakınca kademeler uzağa kayar.
+            val skip = when (c.flag) {
+                10 -> d2 >= NEAR2
+                11 -> d2 < NEAR2
+                20 -> d2 * lodK >= ITEM_NEAR2
+                21 -> d2 * lodK < ITEM_NEAR2 || d2 * lodK >= ITEM_FAR2
+                22 -> d2 * lodK < ITEM_FAR2
+                else -> false
+            }
             c.key = if (skip || !boxInView(b)) 1e9f else d2 + (if (c.flag == 1) 1e6f else 0f)
         }
         // Sıra kareden kareye az değiştiği için araya sokmalı sıralama yeter
@@ -991,6 +1009,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     private val NEAR2 = 24f * 24f
+    private val ITEM_NEAR2 = 7f * 7f
+    private val ITEM_FAR2 = 20f * 20f
+    /** Dürbün büyütmesinin uzaklığa etkisi: normal bakışta 1. */
+    private var lodK = 1f
 
     private fun boxInView(b: FloatArray): Boolean {
         val hx = (b[3] - b[0]) / 2f
@@ -1076,6 +1098,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun aimFrustum(ex: Float, ey: Float, ez: Float) {
         eye[0] = ex; eye[1] = ey; eye[2] = ez
         tanX = 1f / proj[0]
+        lodK = (tanX / 0.82f).let { min(1f, it * it) }
         tanY = 1f / proj[5]
         secX = sqrt(1f + tanX * tanX)
         secY = sqrt(1f + tanY * tanY)
@@ -1092,7 +1115,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Oyun uzun süre yavaş kalırsa çağrılır (MainActivity çözünürlüğü düşürür). */
-    var onSlow: (() -> Unit)? = null
+    var onSlow: ((Float) -> Unit)? = null
     private var slowT = 0f
     private var slowN = 0
     private var slowRow = 0
@@ -1119,7 +1142,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             game.fpsLow = (worst + 0.5f).toInt()
             // Art arda iki yavaş ölçüm: çözünürlük bir kademe düşer
             slowRow = if (fps < 50f) slowRow + 1 else 0
-            if (slowRow >= 2) { slowRow = 0; onSlow?.invoke() }
+            if (slowRow >= 2) { slowRow = 0; onSlow?.invoke(fps) }
             slowT = 0f
             slowN = 0
         }
@@ -1206,7 +1229,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, pr.x, 0f, pr.z)
             Matrix.rotateM(model, 0, pr.yaw, 0f, 1f, 0f)
-            drawGun(propModels[pr.model], vp, 0.9f, bodyMat = 18f)
+            drawGun(propModels[pr.model], vp, 0.9f, bodyMat = 18f, lod = lodAt(pr.x, pr.z, 9f, 24f))
         }
         drawSky()
 
@@ -1299,7 +1322,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Geçerli model matrisinde dokulu silahı çizer; sonra küp tamponuna döner. */
-    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, magOff: FloatArray? = null, boltZ: Float = 0f, hideMag: Boolean = false, bodyMat: Float = 12f) {
+    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, magOff: FloatArray? = null, boltZ: Float = 0f, hideMag: Boolean = false, bodyMat: Float = 12f, lod: Int = 0) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
         for (p in m.parts) {
@@ -1326,9 +1349,26 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform1f(uMatU, bodyMat)
                 GLES20.glUniform4f(uTint, bright, bright, bright, 1f)
             }
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, p.count)
+            drawModelPart(p, lod)
         }
         bindVbo(cubeVbo)
+    }
+
+    /** lod: 0 yakın, 1 orta, 2 uzak (hafif) hâl. */
+    private fun drawModelPart(p: TexModel.Part, lod: Int) {
+        val l = p.lod
+        if (p.ibo == 0 || l == null) { GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, p.count); return }
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, l[lod + 1] - l[lod], GLES20.GL_UNSIGNED_SHORT, l[lod] * 2)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+    }
+
+    /** Ekranda göründüğü boya göre ayrıntı kademesi (dürbün büyütmesi hesaba katılır). */
+    private fun lodAt(x: Float, z: Float, near: Float, mid: Float): Int {
+        val dx = x - eye[0]
+        val dz = z - eye[2]
+        val d2 = (dx * dx + dz * dz) * lodK
+        return if (d2 < near * near) 0 else if (d2 < mid * mid) 1 else 2
     }
 
     private fun setModel(m: FloatArray, viewProj: FloatArray) {
@@ -1447,11 +1487,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Takım arkadaşı biraz mavimsi, rakip biraz kırmızımsı görünür
         if (ally) GLES20.glUniform4f(sTint, 0.80f, 0.92f, 1.06f, 1f) else GLES20.glUniform4f(sTint, 0.98f, 0.90f, 0.80f, 1f)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo)
-        // Uzakta (dürbün büyütmesi hesaba katılır) toka, kayış gibi küçük parçalar çizilmez
-        val ddx = f.x - eye[0]
-        val ddz = f.z - eye[2]
-        val far = (ddx * ddx + ddz * ddz) * tanX * tanX > 22f * 22f
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, if (far) soldier.farCount else soldier.indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
+        // Uzaktaki asker daha az üçgenle çizilir (araclar/hafiflet.py)
+        val lod = lodAt(f.x, f.z, 7f, 18f)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, soldier.lod[lod + 1] - soldier.lod[lod], GLES20.GL_UNSIGNED_SHORT, soldier.lod[lod] * 2)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         GLES20.glDisableVertexAttribArray(A_BONE)
         GLES20.glDisableVertexAttribArray(A_WEIGHT)
@@ -1486,7 +1524,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             else if (gm != null) {
                 // kabza elin içinde
                 Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-                drawGun(gm, vp)
+                drawGun(gm, vp, lod = lodAt(f.x, f.z, 3.5f, 14f))
                 if (f.flash > 0f) {
                     addFlash(w, gm, f)
                 }

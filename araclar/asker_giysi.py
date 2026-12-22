@@ -1,7 +1,7 @@
 # Askerin kıyafeti ve teçhizatı: export_soldier.py çıktısındaki gövde, iskelet ve animasyonlar kalır; üstüne dokulu üniforma, kask, gözlük, plaka taşıyıcı yelek, bot vb. giydirilir.
 # Kullanım: python asker_giysi.py <ham.skn> <soldier.skn> <asker.jpg>
-# Çıktı SKN2: SKN1 ile aynı; başlıkta ek int (uzaktan çizilen indeks sayısı), köşede ek olarak u v (19 float). Duruş: T pozu, x sağ, y yukarı, yüz -z.
-import sys, struct, math, numpy as np
+# Çıktı SKN2: SKN1 ile aynı; başlıkta ek 3 int (yakın, orta, uzak indeks sayısı), köşede ek olarak u v (19 float). Duruş: T pozu, x sağ, y yukarı, yüz -z.
+import os, sys, struct, math, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 HAM, OUT, TEX = sys.argv[1:4]; b = open(HAM, 'rb').read(); nv, nb, ni, nc = struct.unpack_from('<4i', b, 4)
 V = np.frombuffer(b, '<f4', nv * 17, 20).reshape(nv, 17).astype(float); I0 = np.frombuffer(b, '<u2', ni, 20 + nv * 68).reshape(-1, 3).astype(int); KLIP = b[20 + nv * 68 + ni * 2:]
@@ -247,5 +247,9 @@ w, h = R['eldiven'][2:]; a = f3((58, 54, 44)) * (1 + .06 * rg.normal(size=(h, w)
 w, h = R['dizlik'][2:]; resim('dizlik', f3((58, 56, 44)) * (1 + .04 * rg.normal(size=(h, w)) + .06 * alan(w, h, .02, .1))[..., None], lambda d, w, h: [d.rounded_rectangle((w * .16, h * .16, w * .84, h * .84), 14, outline=(30, 30, 24), width=4), [d.line((w * .26, h * q, w * .74, h * q), fill=(36, 36, 28), width=5) for q in (.36, .5, .64)], [d.line((x, y, x + 9, y + 3), fill=(110, 106, 86)) for x, y in zip(rg.integers(30, 120, 12), rg.integers(30, 130, 12))]])
 for n, c_ in (('plastik', (32, 32, 31)), ('celik', (46, 47, 50)), ('kayis', (70, 66, 48))): w, h = R[n][2:]; yaz(n, f3(c_) * (1 + .05 * rg.normal(size=(h, w)))[..., None] * (1 + (.10 * np.sin(np.arange(w) * 1.57)[None, :, None] if n == 'kayis' else 0)))
 Image.fromarray(np.clip(AT * 1.0, 0, 255).astype('u1')).save(TEX, quality=91)
-VV = np.vstack(OUTV); II = np.vstack([a for a, q in zip(OUTI, INCE) if not q] + [a for a, q in zip(OUTI, INCE) if q]); UZAK = 3 * sum(len(a) for a, q in zip(OUTI, INCE) if not q); assert len(VV) < 65535
-open(OUT, 'wb').write(b'SKN2' + struct.pack('<5i', len(VV), nb, II.size, nc, UZAK) + VV.astype('<f4').tobytes() + II.astype('<u2').tobytes() + KLIP); print('kose', len(VV), 'ucgen', len(II), 'uzaktan', UZAK // 3)
+VV = np.vstack(OUTV); II = np.vstack(OUTI); assert len(VV) < 65535
+# Uzaktan çizilen hafif hâller: köşe sırası uzak -> yakın
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from hafiflet import sade, duzenle
+AG = np.zeros((len(VV), nb)); [np.add.at(AG, (np.arange(len(VV)), VV[:, 9 + k].astype(int)), VV[:, 13 + k]) for k in range(4)]
+LL = [II] + sade(VV[:, :3], VV[:, 3:6], VV[:, 17:19], II, [4000, 1500], AG); sec, LL = duzenle(LL, len(VV)); VV = VV[sec]
+open(OUT, 'wb').write(b'SKN2' + struct.pack('<7i', len(VV), nb, sum(l.size for l in LL), nc, *(l.size for l in LL)) + VV.astype('<f4').tobytes() + b''.join(l.astype('<u2').tobytes() for l in LL) + KLIP); print('kose', len(VV), 'ucgen', [len(l) for l in LL], 'kose araligi', [int(l.max()) + 1 for l in LL])

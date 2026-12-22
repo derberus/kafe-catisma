@@ -50,9 +50,9 @@ class MainActivity : Activity() {
             pick(24, 4) ?: pick(24, 2) ?: pick(24, 0) ?: pick(16, 4) ?: pick(16, 0) ?: throw RuntimeException("Uygun ekran ayarı bulunamadı")
         }
         val renderer = Renderer(game, this)
-        // Telefon zorlanırsa 3B görüntünün genişliği kademeli azalır: 1280 -> 1120 -> 960 -> 800 (seçim hatırlanır)
+        // Telefon zorlanırsa 3B görüntünün genişliği kademeli azalır: 1280 -> 1120 -> 960 -> 800, çok yavaşsa 640 (seçim hatırlanır)
         val prefs = getSharedPreferences("ayarlar", MODE_PRIVATE)
-        var maxW = prefs.getFloat("genislik", 1280f)
+        var maxW = prefs.getFloat("genislik2", 1120f)
         fun fit() {
             val w = glView.width
             val h = glView.height
@@ -61,11 +61,11 @@ class MainActivity : Activity() {
                 if (k < 1f) glView.holder.setFixedSize((w * k).toInt(), (h * k).toInt())
             }
         }
-        renderer.onSlow = {
+        renderer.onSlow = { fps ->
             glView.post {
-                if (maxW > 810f) {
+                if (maxW > 810f || (maxW > 650f && fps < 35f)) {
                     maxW -= 160f
-                    prefs.edit().putFloat("genislik", maxW).apply()
+                    prefs.edit().putFloat("genislik2", maxW).apply()
                     fit()
                 }
             }
