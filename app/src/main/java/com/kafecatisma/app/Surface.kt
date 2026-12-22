@@ -221,7 +221,7 @@ class Surfaces(private val cars: Array<TexModel>) {
                 val nz = m.normal[2]
                 i.nx = nx * c + nz * s; i.ny = m.normal[1]; i.nz = -nx * s + nz * c
                 i.item = false
-                i.kind = if (oy + i.dy * t > 0.85f && i.ny < 0.86f && glass(cars[p.model], k, m)) GLASS else METAL
+                i.kind = if (oy + i.dy * t > cars[p.model].maxY * 0.65f && i.ny < 0.86f && glass(cars[p.model], k, m)) GLASS else METAL
             }
         }
         if (hit) {
@@ -240,7 +240,7 @@ class Surfaces(private val cars: Array<TexModel>) {
         return true
     }
 
-    /** Araç dokusunda renksiz ve koyu yer: cam. */
+    /** Araç dokusunda renksiz ve koyu yer: cam (siyah kapılar için yalnız pencere hizasının üstünde sorulur). */
     private fun glass(m: TexModel, part: Int, h: HitMesh): Boolean {
         val p = m.parts[part]
         val ib = p.index!!
