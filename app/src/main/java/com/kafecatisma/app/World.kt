@@ -4,7 +4,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
-import kotlin.random.Random
 
 /** Malzemeler: gölgelendiricide her birinin kendi deseni var. */
 object Mat {
@@ -28,11 +27,7 @@ object Mat {
     const val T_PLANK = 26f
     const val T_RUST = 27f
     const val T_IRON = 28f
-    // Gerçek bina cepheleri (ambientCG, CC0)
-    const val F_BRICK = 29f
-    const val F_GLASS = 30f
-    const val F_BROWN = 31f
-    const val F_GREY = 32f
+    const val T_PAVE = 29f
 }
 
 /** Haritaya yerleşik 3B model (araba vb.): model sırası Renderer.propModels ile aynı. yaw derece. */
@@ -104,8 +99,6 @@ class World(val big: Boolean = false) {
 
     private fun rows(s: String): Array<FloatArray> = s.split(';').map { r -> r.split(' ').map { it.toFloat() }.toFloatArray() }.toTypedArray()
 
-    private val rnd = Random(42)
-
     private fun c(r: Int, g: Int, b: Int) = (r shl 16) or (g shl 8) or b
 
     fun box(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, color: Int, mat: Float, solid: Boolean = true) {
@@ -114,17 +107,15 @@ class World(val big: Boolean = false) {
         if (solid) solids.add(b)
     }
 
-    /** Yalnız çarpışma: görüntüsü araclar/build_city.py ile üretilen city.bin içinde. */
+    /** Yalnız çarpışma: görüntüsü araclar/map1_yerlesim.py ile üretilen city.bin içinde. */
     private fun ghost(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float) {
         solids.add(Box(x0 + ox, y0, z0 + oz, x1 + ox, y1, z1 + oz, 0, Mat.PLAIN, true))
     }
 
     // ---------------- Harita ----------------
 
-    private val wallC = c(196, 188, 172)
-    private val wallBlue = c(92, 110, 140)
-    private val deskC = c(38, 38, 42)
-    private val woodC = c(122, 84, 52)
+    private val wallC = c(188, 186, 180)
+    private val wallBlue = c(70, 84, 104)
 
     /** z sabit, x boyunca duvar; gaps: (başlangıç, bitiş) kapı aralıkları. */
     private fun wallX(z: Float, xa: Float, xb: Float, color: Int, vararg gaps: Float) {
@@ -156,62 +147,40 @@ class World(val big: Boolean = false) {
         }
     }
 
-    private val screenCols = intArrayOf(
-        c(60, 140, 230), c(40, 190, 120), c(220, 120, 40), c(150, 70, 210), c(200, 200, 230), c(230, 60, 70)
-    )
-
-    /** Monitör: ayak, kasa ve parlayan ekran. face: ekranın baktığı yön (+1 / -1, z ekseninde). */
-    private fun monitorZ(x: Float, deskTop: Float, z: Float, face: Float, big: Boolean = false) {
+    /** Monitör: yalnız çarpışma. face: ekranın baktığı yön (görüntüyü ilgilendirir). */
+    private fun monitorZ(x: Float, deskTop: Float, z: Float, big: Boolean = false) {
         val w = if (big) 0.42f else 0.28f
         val h = if (big) 0.34f else 0.22f
-        box(x - 0.04f, deskTop, z - 0.04f, x + 0.04f, deskTop + 0.12f, z + 0.04f, c(25, 25, 28), Mat.PLAIN, false)
-        box(x - w, deskTop + 0.12f, z - 0.025f, x + w, deskTop + 0.12f + h * 2, z + 0.025f, c(20, 20, 22), Mat.PLAIN)
-        box(x - w + 0.02f, deskTop + 0.14f, z + face * 0.026f, x + w - 0.02f, deskTop + 0.1f + h * 2, z + face * 0.03f,
-            screenCols[rnd.nextInt(screenCols.size)], Mat.SCREEN, false)
-        // klavye
-        box(x - 0.22f, deskTop, z + face * 0.18f, x + 0.22f, deskTop + 0.02f, z + face * 0.32f, c(30, 30, 32), Mat.PLAIN, false)
+        ghost(x - w, deskTop + 0.12f, z - 0.025f, x + w, deskTop + 0.12f + h * 2, z + 0.025f)
     }
 
-    private fun monitorX(x: Float, deskTop: Float, z: Float, face: Float, big: Boolean = false) {
+    private fun monitorX(x: Float, deskTop: Float, z: Float, big: Boolean = false) {
         val w = if (big) 0.42f else 0.28f
         val h = if (big) 0.34f else 0.22f
-        box(x - 0.04f, deskTop, z - 0.04f, x + 0.04f, deskTop + 0.12f, z + 0.04f, c(25, 25, 28), Mat.PLAIN, false)
-        box(x - 0.025f, deskTop + 0.12f, z - w, x + 0.025f, deskTop + 0.12f + h * 2, z + w, c(20, 20, 22), Mat.PLAIN)
-        box(x + face * 0.026f, deskTop + 0.14f, z - w + 0.02f, x + face * 0.03f, deskTop + 0.1f + h * 2, z + w - 0.02f,
-            screenCols[rnd.nextInt(screenCols.size)], Mat.SCREEN, false)
-        box(x + face * 0.18f, deskTop, z - 0.22f, x + face * 0.32f, deskTop + 0.02f, z + 0.22f, c(30, 30, 32), Mat.PLAIN, false)
+        ghost(x - 0.025f, deskTop + 0.12f, z - w, x + 0.025f, deskTop + 0.12f + h * 2, z + w)
     }
 
-    /** Oyuncu sandalyesi (z yönüne bakan). */
-    private fun chair(x: Float, z: Float, face: Float, col: Int) {
-        box(x - 0.05f, 0f, z - 0.05f, x + 0.05f, 0.42f, z + 0.05f, c(30, 30, 30), Mat.METAL, false)
-        box(x - 0.26f, 0.42f, z - 0.26f, x + 0.26f, 0.5f, z + 0.26f, col, Mat.PLAIN)
+    /** Oyuncu koltuğu: oturak ve sırtlık çarpışması. face: sırtlığın olduğu yön. */
+    private fun chair(x: Float, z: Float, face: Float) {
+        ghost(x - 0.28f, 0f, z - 0.28f, x + 0.28f, 0.5f, z + 0.28f)
         val bz = z + face * 0.26f
-        box(x - 0.25f, 0.5f, bz - 0.04f, x + 0.25f, 1.2f, bz + 0.04f, col, Mat.PLAIN)
-        // sandalyeye çarpılır ama altından/üstünden mermi geçebilir
-        solids.add(Box(x - 0.28f + ox, 0f, z - 0.28f + oz, x + 0.28f + ox, 0.5f, z + 0.28f + oz, 0, Mat.PLAIN, true))
+        ghost(x - 0.25f, 0.5f, bz - 0.05f, x + 0.25f, 1.25f, bz + 0.05f)
     }
 
-    private fun chairX(x: Float, z: Float, face: Float, col: Int) {
-        box(x - 0.05f, 0f, z - 0.05f, x + 0.05f, 0.42f, z + 0.05f, c(30, 30, 30), Mat.METAL, false)
-        box(x - 0.26f, 0.42f, z - 0.26f, x + 0.26f, 0.5f, z + 0.26f, col, Mat.PLAIN)
+    private fun chairX(x: Float, z: Float, face: Float) {
+        ghost(x - 0.28f, 0f, z - 0.28f, x + 0.28f, 0.5f, z + 0.28f)
         val bx = x + face * 0.26f
-        box(bx - 0.04f, 0.5f, z - 0.25f, bx + 0.04f, 1.2f, z + 0.25f, col, Mat.PLAIN)
-        solids.add(Box(x - 0.28f + ox, 0f, z - 0.28f + oz, x + 0.28f + ox, 0.5f, z + 0.28f + oz, 0, Mat.PLAIN, true))
+        ghost(bx - 0.05f, 0.5f, z - 0.25f, bx + 0.05f, 1.25f, z + 0.25f)
     }
 
     /** x boyunca bilgisayar masası sırası. face: oyuncuların baktığı yön. */
-    private fun deskRow(xa: Float, xb: Float, za: Float, zb: Float, face: Float, seats: Boolean = true) {
-        box(xa, 0f, za, xb, 0.72f, zb, deskC, Mat.PLAIN)
-        box(xa - 0.02f, 0.72f, za - 0.02f, xb + 0.02f, 0.76f, zb + 0.02f, c(70, 70, 76), Mat.WOOD)
+    private fun deskRow(xa: Float, xb: Float, za: Float, zb: Float, face: Float) {
+        ghost(xa, 0f, za, xb, 0.76f, zb)
         val zMon = if (face > 0) za + 0.15f else zb - 0.15f
         var x = xa + 0.5f
         while (x < xb - 0.3f) {
-            monitorZ(x, 0.76f, zMon, face)
-            if (seats) {
-                val cz = if (face > 0) zb + 0.45f else za - 0.45f
-                chair(x + (rnd.nextFloat() - 0.5f) * 0.15f, cz, face, if (rnd.nextBoolean()) c(150, 25, 30) else c(28, 28, 30))
-            }
+            monitorZ(x, 0.76f, zMon)
+            chair(x, if (face > 0) zb + 0.45f else za - 0.45f, face)
             x += 1.0f
         }
     }
@@ -248,27 +217,19 @@ class World(val big: Boolean = false) {
         wallZ(21.5f, 11f, CD, wallC, 12.5f, 14f)
         wallX(11f, 21.5f, CW, wallC)
 
+        // Mobilyanın görüntüsü araclar/map1_yerlesim.py ile üretilir; burada yalnız çarpışma kutuları var
         // ---- Lobi ----
-        // Kasa tezgâhı (L biçimli, ahşap)
-        box(2.5f, 0f, 5f, 3.2f, 1.1f, 9.5f, woodC, Mat.WOOD)
-        box(0.2f, 0f, 4.4f, 3.2f, 1.1f, 5f, woodC, Mat.WOOD)
-        box(2.45f, 1.1f, 4.35f, 3.3f, 1.15f, 9.55f, c(60, 50, 40), Mat.WOOD)
-        monitorX(2.85f, 1.15f, 6.2f, -1f)
-        // Arka raf (içecekler)
-        box(0.15f, 0f, 6f, 0.6f, 2.1f, 9f, c(90, 70, 50), Mat.WOOD)
-        for (k in 0..3) box(0.6f, 0.4f + k * 0.45f, 6.05f, 0.62f, 0.75f + k * 0.45f, 8.95f, c(160 - k * 20, 40 + k * 30, 40), Mat.SCREEN, false)
-        // Buzdolabı
-        box(0.15f, 0f, 1f, 0.95f, 2f, 2.2f, c(200, 30, 30), Mat.METAL)
-        box(0.95f, 0.2f, 1.1f, 0.97f, 1.9f, 2.1f, c(170, 210, 230), Mat.SCREEN, false)
-        // Bekleme koltuğu ve sehpa
-        box(1f, 0f, 14.6f, 4f, 0.45f, 15.8f, c(60, 60, 70), Mat.PLAIN)
-        box(1f, 0.45f, 15.5f, 4f, 0.95f, 15.85f, c(60, 60, 70), Mat.PLAIN)
-        box(1.8f, 0f, 13.3f, 3.2f, 0.42f, 14f, woodC, Mat.WOOD)
-        // Duvarda dev ekran
-        box(5.85f, 1.4f, 13f, 5.9f, 2.4f, 15f, c(60, 170, 230), Mat.SCREEN, false)
-        // Lobi saksısı
-        box(4.9f, 0f, 0.4f, 5.6f, 0.6f, 1.1f, c(120, 70, 40), Mat.PLAIN)
-        box(4.95f, 0.6f, 0.45f, 5.55f, 1.4f, 1.05f, c(40, 110, 50), Mat.PLAIN, false)
+        ghost(2.45f, 0f, 5f, 3.3f, 1.15f, 9.55f)          // kasa tezgâhı
+        ghost(0.2f, 0f, 4.35f, 3.3f, 1.15f, 5f)
+        monitorX(2.85f, 1.15f, 6.2f)
+        ghost(0.15f, 0f, 6f, 0.62f, 2.1f, 9f)             // arka raf
+        ghost(0.15f, 0f, 1f, 0.97f, 2f, 2.2f)             // buzdolabı
+        ghost(1f, 0f, 14.75f, 3.05f, 0.5f, 15.85f)        // kanepe
+        ghost(1f, 0.5f, 15.4f, 3.05f, 0.8f, 15.85f)
+        ghost(3.3f, 0f, 14.85f, 4.15f, 0.5f, 15.8f)       // berjer
+        ghost(3.3f, 0.5f, 15.4f, 4.15f, 1f, 15.8f)
+        ghost(1.35f, 0f, 13.3f, 2.7f, 0.45f, 14f)         // sehpa
+        ghost(4.9f, 0f, 0.4f, 5.6f, 0.7f, 1.1f)           // saksı
 
         // ---- Ana salon ----
         deskRow(7f, 11.2f, 0.15f, 0.85f, 1f)
@@ -278,55 +239,38 @@ class World(val big: Boolean = false) {
         deskRow(7.6f, 11f, 7f, 7.7f, 1f)
         deskRow(12.6f, 16f, 6.3f, 7f, -1f)
         deskRow(12.6f, 16f, 7f, 7.7f, 1f)
-        box(7.6f, 0.76f, 6.97f, 11f, 1.35f, 7.03f, c(80, 90, 110), Mat.PLAIN)
-        box(12.6f, 0.76f, 6.97f, 16f, 1.35f, 7.03f, c(80, 90, 110), Mat.PLAIN)
+        ghost(7.6f, 0.76f, 6.97f, 11f, 1.35f, 7.03f)
+        ghost(12.6f, 0.76f, 6.97f, 16f, 1.35f, 7.03f)
         deskRow(7f, 11.2f, 15.15f, 15.85f, -1f)
         deskRow(12.4f, 16.8f, 15.15f, 15.85f, -1f)
         // Kolonlar
-        box(11.5f, 0f, 3.5f, 12.1f, H, 4.1f, c(170, 165, 160), Mat.T_PLASTER)
-        box(11.5f, 0f, 11f, 12.1f, H, 11.6f, c(170, 165, 160), Mat.T_PLASTER)
-        // Ana salonda karton kutular ve yazıcı masası
-        box(13.5f, 0f, 10.2f, 14.3f, 0.6f, 11f, c(170, 130, 80), Mat.WOOD)
-        box(13.6f, 0.6f, 10.3f, 14.2f, 1.1f, 10.9f, c(160, 125, 75), Mat.WOOD)
-        box(8.2f, 0f, 3.2f, 9.4f, 0.9f, 3.9f, c(90, 90, 95), Mat.METAL)
-        box(8.4f, 0.9f, 3.3f, 9.1f, 1.15f, 3.8f, c(210, 210, 210), Mat.PLAIN)
-        // Duvar şeridi (neon)
-        box(6.12f, 2.6f, 0.2f, 6.16f, 2.66f, 15.8f, c(40, 200, 255), Mat.SCREEN, false)
-        box(16.84f, 2.6f, 0.2f, 16.88f, 2.66f, 15.8f, c(255, 60, 180), Mat.SCREEN, false)
+        box(11.5f, 0f, 3.5f, 12.1f, H, 4.1f, wallC, Mat.T_PLASTER)
+        box(11.5f, 0f, 11f, 12.1f, H, 11.6f, wallC, Mat.T_PLASTER)
+        ghost(13.5f, 0f, 10.2f, 14.3f, 1.05f, 11f)        // koliler
+        ghost(8.2f, 0f, 3.2f, 9.4f, 0.8f, 3.9f)           // yazıcı dolabı
+        ghost(8.45f, 0.8f, 3.3f, 9.1f, 1.2f, 3.8f)
 
         // ---- VIP oyun odası ----
-        box(23.1f, 0f, 1f, 23.85f, 0.74f, 4f, deskC, Mat.PLAIN)
-        box(23.1f, 0f, 5f, 23.85f, 0.74f, 8f, deskC, Mat.PLAIN)
-        monitorX(23.6f, 0.74f, 1.8f, -1f, true)
-        monitorX(23.6f, 0.74f, 3.2f, -1f, true)
-        monitorX(23.6f, 0.74f, 5.8f, -1f, true)
-        monitorX(23.6f, 0.74f, 7.2f, -1f, true)
-        chairX(22.4f, 1.8f, -1f, c(30, 30, 30))
-        chairX(22.4f, 3.2f, -1f, c(160, 30, 160))
-        chairX(22.4f, 5.8f, -1f, c(30, 30, 30))
-        chairX(22.4f, 7.2f, -1f, c(30, 140, 200))
-        // Kanepe ve sehpa
-        box(17.6f, 0f, 0.2f, 21f, 0.45f, 1.1f, c(40, 40, 46), Mat.PLAIN)
-        box(17.6f, 0.45f, 0.15f, 21f, 1f, 0.45f, c(40, 40, 46), Mat.PLAIN)
-        box(18.6f, 0f, 2.6f, 19.9f, 0.45f, 3.6f, c(30, 30, 34), Mat.METAL)
-        // Bilardo / oyun konsolu masası
-        box(18.3f, 0f, 5.2f, 20.5f, 0.85f, 6.6f, c(25, 90, 50), Mat.CARPET)
-        // Mor led
-        box(17.2f, 2.85f, 0.15f, CW - 0.15f, 2.9f, 0.2f, c(170, 60, 255), Mat.SCREEN, false)
-        box(CW - 0.2f, 2.85f, 0.15f, CW - 0.15f, 2.9f, 8.85f, c(170, 60, 255), Mat.SCREEN, false)
+        ghost(23.1f, 0f, 1f, 23.85f, 0.76f, 4f)
+        ghost(23.1f, 0f, 5f, 23.85f, 0.76f, 8f)
+        for (z in floatArrayOf(1.8f, 3.2f, 5.8f, 7.2f)) {
+            monitorX(23.6f, 0.76f, z, true)
+            chairX(22.4f, z, -1f)
+        }
+        ghost(18.1f, 0f, 0.15f, 20.4f, 0.5f, 1.15f)       // kanepe ve sehpa
+        ghost(18.1f, 0.5f, 0.15f, 20.4f, 0.85f, 0.6f)
+        ghost(18.55f, 0f, 2.6f, 19.95f, 0.45f, 3.35f)
+        ghost(18.22f, 0f, 5.12f, 20.58f, 0.9f, 6.68f)     // bilardo
 
         // ---- Koridor, depo, tuvalet ----
-        box(17.3f, 0f, 14.6f, 18.5f, 1.2f, 15.8f, c(160, 120, 70), Mat.WOOD)
-        box(17.4f, 1.2f, 14.9f, 18.2f, 1.8f, 15.7f, c(150, 115, 70), Mat.WOOD)
-        box(20.7f, 0f, 15.25f, 21.4f, 0.9f, 15.85f, c(150, 115, 70), Mat.WOOD)
-        box(17.3f, 0f, 9.3f, 17.8f, 1.3f, 9.8f, c(220, 230, 240), Mat.METAL)
-        box(17.35f, 1.3f, 9.35f, 17.75f, 1.7f, 9.75f, c(120, 180, 230), Mat.GLASS, false)
-        // Tuvalet: lavabo ve kabin bölmeleri
-        box(23.3f, 0.75f, 11.3f, 23.85f, 0.9f, 12.6f, c(235, 235, 235), Mat.PLAIN)
-        box(23.85f, 1.1f, 11.4f, 23.88f, 1.9f, 12.5f, c(150, 190, 210), Mat.GLASS, false)
-        box(21.6f, 0f, 14.3f, 23.9f, 2.1f, 14.35f, c(120, 140, 160), Mat.PLAIN)
-        box(22.6f, 0f, 14.35f, 22.65f, 2.1f, 15.9f, c(120, 140, 160), Mat.PLAIN)
-        box(23.2f, 0f, 15.2f, 23.8f, 0.45f, 15.85f, c(240, 240, 240), Mat.PLAIN)
+        ghost(17.3f, 0f, 14.6f, 18.5f, 1.2f, 15.8f)       // kasalar ve koliler
+        ghost(17.35f, 1.2f, 15.1f, 18.2f, 1.75f, 15.75f)
+        ghost(20.75f, 0f, 15.2f, 21.35f, 0.85f, 15.85f)   // plastik kutular
+        ghost(17.3f, 0f, 9.3f, 17.7f, 1.45f, 9.7f)        // su sebili
+        ghost(23.3f, 0f, 11.3f, 23.88f, 0.88f, 12.6f)     // lavabo
+        ghost(21.6f, 0.12f, 14.3f, 23.9f, 2.1f, 14.35f)   // kabin
+        ghost(22.6f, 0.12f, 14.35f, 22.65f, 2.1f, 15.9f)
+        ghost(23.0f, 0f, 15.1f, 23.6f, 0.8f, 15.88f)      // klozet
 
         // Tavan lambaları
         val lampPos = arrayOf(
@@ -386,11 +330,9 @@ class World(val big: Boolean = false) {
     private fun ground(x0: Float, z0: Float, x1: Float, z1: Float, top: Float, mat: Float, col: Int = TC) =
         box(x0, -0.15f, z0, x1, top, z1, col, mat)
 
-    /** Kenardaki bina bloğu; face: caddeye bakan cephe (0 kuzey sırası → +z, 1 batı → +x, 2 güney → -z). */
-    private fun building(x0: Float, z0: Float, x1: Float, z1: Float, h: Float, mat: Float, col: Int, face: Int, sign: Int) {
-        box(x0, 0f, z0, x1, h, z1, c(170, 170, 170), mat)
-        box(x0 - 0.1f, h, z0 - 0.1f, x1 + 0.1f, h + 0.35f, z1 + 0.1f, c(120, 118, 115), Mat.T_PCONC, false)
-        // Vitrin, tabela, tente, klima ve borular city.bin içinde
+    /** Kenardaki bina bloğu (çarpışma); cephesi araclar/map1_yerlesim.py içinde. */
+    private fun building(x0: Float, z0: Float, x1: Float, z1: Float, h: Float) {
+        ghost(x0, 0f, z0, x1, h, z1)
     }
 
     /** Gerçek araba modeli (CC0, mint.gg): kind 0 sedan, 1 SUV, 2 şehir arabası, 3 kamyonet.
@@ -417,7 +359,7 @@ class World(val big: Boolean = false) {
     private fun crate(x: Float, z: Float, s: Float, stack: Int = 1) {
         for (k in 0 until stack) {
             val o = if (k % 2 == 1) 0.08f else 0f
-            box(x + o, k * s, z - o, x + s + o, (k + 1) * s, z + s - o, c(185, 160, 130), Mat.T_PLANK)
+            ghost(x + o, k * s, z - o, x + s + o, (k + 1) * s, z + s - o)
         }
     }
 
@@ -430,9 +372,8 @@ class World(val big: Boolean = false) {
         ghost(x - lx, 0.1f, z - lz, x + lx, 1.3f, z + lz)
     }
 
-    private fun container(x0: Float, z0: Float, x1: Float, z1: Float, y0: Float, col: Int) {
-        box(x0, y0, z0, x1, y0 + 2.6f, z1, col, Mat.T_IRON)
-        box(x0 - 0.04f, y0 + 2.6f, z0 - 0.04f, x1 + 0.04f, y0 + 2.65f, z1 + 0.04f, c(90, 85, 80), Mat.T_RUST, false)
+    private fun container(x0: Float, z0: Float, x1: Float, z1: Float, y0: Float) {
+        ghost(x0, y0, z0, x1, y0 + 2.6f, z1)
     }
 
     private fun lampPost(x: Float, z: Float) {
@@ -446,36 +387,30 @@ class World(val big: Boolean = false) {
         // ---- Zeminler ----
         ground(0f, 0f, W, D, -0.02f, Mat.T_ASPHALT, c(150, 150, 150))
         // Kaldırımlar (15 cm yüksek, parke taşı)
-        ground(5f, 5f, 62f, 7f, 0.15f, Mat.T_COBBLE)
-        ground(17f, 12.5f, 46f, 16f, 0.15f, Mat.T_COBBLE)
-        ground(17f, 16f, 20f, 32f, 0.15f, Mat.T_COBBLE)
-        ground(5f, 7f, 7f, 44f, 0.15f, Mat.T_COBBLE)
+        ground(5f, 5f, 62f, 7f, 0.15f, Mat.T_PAVE)
+        ground(17f, 12.5f, 46f, 16f, 0.15f, Mat.T_PAVE)
+        ground(17f, 16f, 20f, 32f, 0.15f, Mat.T_PAVE)
+        ground(5f, 7f, 7f, 44f, 0.15f, Mat.T_PAVE)
         // Arka sokak, yan geçit, inşaat alanı, depo zemini ve konteyner sahası
         ground(17f, 32f, 47f, 44f, 0.03f, Mat.T_COBBLE, c(150, 145, 140))
         ground(44f, 16f, 47f, 32f, 0.03f, Mat.T_COBBLE, c(150, 145, 140))
         ground(46f, 12.5f, 47f, 16f, 0.03f, Mat.T_COBBLE, c(150, 145, 140))
         ground(7f, 36f, 17f, 44f, 0.03f, Mat.T_CONC, c(165, 160, 150))
         ground(47f, 7f, 62f, 44f, 0.03f, Mat.T_CONC)
-        // Yol çizgileri
-        var lx = 8f
-        while (lx < 45f) { box(lx, -0.02f, 9.65f, lx + 1.6f, 0.0f, 9.85f, c(230, 230, 220), Mat.PLAIN, false); lx += 3.5f }
-        var lz = 14f
-        while (lz < 35f) { box(11.9f, -0.02f, lz, 12.1f, 0.0f, lz + 1.6f, c(230, 230, 220), Mat.PLAIN, false); lz += 3.5f }
-        // Yaya geçidi
-        for (k in 0..5) box(17.2f + k * 0.7f, -0.02f, 7.3f, 17.6f + k * 0.7f, 0.0f, 12.2f, c(230, 230, 225), Mat.PLAIN, false)
+        // Yol çizgileri ve yaya geçidi map1_yerlesim.py içinde
 
         // ---- Kenardaki binalar (harita sınırı) ----
-        building(0f, 0f, 14f, 5f, 9f, Mat.F_BROWN, c(215, 200, 170), 0, 0)
-        building(14f, 0f, 27f, 5f, 12f, Mat.F_BRICK, c(180, 160, 150), 0, 1)
-        building(27f, 0f, 38f, 5f, 8f, Mat.F_GLASS, c(190, 190, 200), 0, 2)
-        building(38f, 0f, 50f, 5f, 10f, Mat.F_GREY, c(140, 125, 120), 0, 3)
-        building(50f, 0f, 64f, 5f, 7f, Mat.F_BROWN, c(200, 210, 215), 0, 4)
-        building(0f, 5f, 5f, 18f, 10f, Mat.F_BRICK, c(170, 150, 140), 1, 1)
-        building(0f, 18f, 5f, 30f, 8f, Mat.F_GREY, c(220, 190, 160), 1, 2)
-        building(0f, 30f, 5f, 48f, 11f, Mat.F_GLASS, c(185, 180, 175), 1, 3)
-        building(5f, 44f, 22f, 48f, 9f, Mat.F_BROWN, c(205, 205, 190), 2, 0)
-        building(22f, 44f, 40f, 48f, 7f, Mat.F_BRICK, c(165, 145, 140), 2, 4)
-        building(40f, 44f, 47f, 48f, 6f, Mat.F_GREY, c(170, 170, 175), 2, 1)
+        building(0f, 0f, 14f, 5f, 9f)
+        building(14f, 0f, 27f, 5f, 12f)
+        building(27f, 0f, 38f, 5f, 8f)
+        building(38f, 0f, 50f, 5f, 10f)
+        building(50f, 0f, 64f, 5f, 7f)
+        building(0f, 5f, 5f, 18f, 10f)
+        building(0f, 18f, 5f, 30f, 8f)
+        building(0f, 30f, 5f, 48f, 11f)
+        building(5f, 44f, 22f, 48f, 9f)
+        building(22f, 44f, 40f, 48f, 7f)
+        building(40f, 44f, 47f, 48f, 6f)
         // Doğu ve güneydoğu: konteyner sahası beton duvarı
         box(62f, 0f, 5f, W, 4f, 44f, c(180, 180, 178), Mat.T_PCONC)
         box(47f, 0f, 44f, W, 4f, D, c(180, 180, 178), Mat.T_PCONC)
@@ -503,7 +438,7 @@ class World(val big: Boolean = false) {
         ghost(27.5f, 0.15f, 15.1f, 30f, 0.6f, 15.45f)
         // Saksılar
         for (x in floatArrayOf(33f, 36.5f)) {
-            box(x, 0.15f, 13f, x + 1.2f, 0.75f, 13.9f, c(170, 170, 165), Mat.T_PCONC)
+            ghost(x, 0.15f, 13f, x + 1.2f, 0.75f, 13.9f)
         }
 
         // ---- Kafe ile depo arası geçit ----
@@ -527,22 +462,20 @@ class World(val big: Boolean = false) {
         box(7f, 0f, 35.9f, 12.5f, 2.1f, 36.1f, c(225, 228, 230), Mat.T_IRON)
         box(14.5f, 0f, 35.9f, 17f, 2.1f, 36.1f, c(225, 228, 230), Mat.T_IRON)
         box(16.9f, 0f, 36.1f, 17.1f, 2.1f, 40f, c(225, 228, 230), Mat.T_IRON)
-        box(8f, 0f, 38f, 10f, 1f, 39f, c(200, 200, 195), Mat.T_PCONC)
-        box(8.2f, 1f, 38.1f, 9.8f, 2f, 38.9f, c(200, 200, 195), Mat.T_PCONC)
-        box(12f, 0f, 40.5f, 13f, 1f, 42.5f, c(200, 200, 195), Mat.T_PCONC)
-        box(11f, 0f, 37.5f, 14f, 0.5f, 38.5f, c(185, 160, 130), Mat.T_PLANK)
-        box(11.2f, 0.5f, 37.6f, 13.8f, 0.8f, 38.4f, c(185, 160, 130), Mat.T_PLANK)
+        ghost(8f, 0f, 38f, 10f, 1f, 39f)                  // çimento paletleri
+        ghost(8.2f, 1f, 38.1f, 9.8f, 2f, 38.9f)
+        ghost(12f, 0f, 40.5f, 13f, 1f, 42.5f)             // beton boru
+        ghost(11f, 0f, 37.5f, 14f, 0.5f, 38.5f)           // kereste
+        ghost(11.2f, 0.5f, 37.6f, 13.8f, 0.8f, 38.4f)
         // İskele (bina cephesinde)
-        for (x in floatArrayOf(7.5f, 10.5f, 13.5f, 16.5f)) box(x - 0.05f, 0f, 42.8f, x + 0.05f, 6.5f, 42.9f, c(150, 150, 155), Mat.METAL)
-        box(7.4f, 2.9f, 42.6f, 16.6f, 3f, 43.9f, c(185, 160, 130), Mat.T_PLANK, false)
-        box(7.4f, 5.9f, 42.6f, 16.6f, 6f, 43.9f, c(185, 160, 130), Mat.T_PLANK, false)
-        crate(15f, 40.5f, 1f)
+        for (x in floatArrayOf(7.5f, 10.5f, 13.5f, 16.5f)) ghost(x - 0.05f, 0f, 42.8f, x + 0.05f, 6.5f, 42.9f)
+        ghost(15f, 0f, 40.6f, 16f, 0.72f, 41.4f)          // jeneratör
 
         // ---- Konteyner sahası (kuzeydoğu) ----
-        container(48.5f, 7.6f, 54.6f, 10f, 0f, c(200, 110, 95))
-        container(48.5f, 7.6f, 54.6f, 10f, 2.6f, c(110, 150, 200))
-        container(57.5f, 7.5f, 59.9f, 13.6f, 0f, c(110, 190, 140))
-        container(50f, 11.5f, 53f, 13.4f, 0f, c(215, 190, 110))
+        container(48.5f, 7.6f, 54.6f, 10f, 0f)
+        container(48.5f, 7.6f, 54.6f, 10f, 2.6f)
+        container(57.5f, 7.5f, 59.9f, 13.6f, 0f)
+        container(50f, 11.5f, 53f, 13.4f, 0f)
         crate(55.5f, 11.8f, 1f, 2)
 
         // ---- Depo (doğu): oluklu sac duvarlar, iki büyük, bir küçük kapı ----
@@ -561,7 +494,7 @@ class World(val big: Boolean = false) {
         box(56f, 0f, 39.7f, 62f, wh, 40f, ir, Mat.T_IRON)
         box(54f, 2.6f, 39.7f, 56f, wh, 40f, ir, Mat.T_IRON)
         // çatı
-        box(46.8f, wh, 13.8f, 62f, wh + 0.3f, 40.2f, c(150, 140, 130), Mat.T_RUST)
+        box(46.8f, wh, 13.8f, 62f, wh + 0.3f, 40.2f, c(165, 165, 165), Mat.T_IRON)
         // tavan lambaları (görüntü)
         for (z in floatArrayOf(18f, 27f, 36f)) box(53.5f, wh - 0.1f, z - 0.4f, 55.5f, wh, z + 0.4f, c(255, 250, 235), Mat.LAMP, false)
         // Raflar: dikmeler ve raf tahtaları, üstlerinde sandıklar
@@ -570,14 +503,14 @@ class World(val big: Boolean = false) {
             val z1 = seg[1]
             var z = z0
             while (z <= z1 + 0.01f) {
-                box(rx, 0f, z - 0.06f, rx + 0.12f, 3.6f, z + 0.06f, c(40, 80, 150), Mat.METAL)
-                box(rx + 1.08f, 0f, z - 0.06f, rx + 1.2f, 3.6f, z + 0.06f, c(40, 80, 150), Mat.METAL)
+                ghost(rx, 0f, z - 0.06f, rx + 0.12f, 3.6f, z + 0.06f)
+                ghost(rx + 1.08f, 0f, z - 0.06f, rx + 1.2f, 3.6f, z + 0.06f)
                 z += 2.5f
             }
-            for (y in floatArrayOf(0.15f, 1.35f, 2.55f)) box(rx, y, z0, rx + 1.2f, y + 0.08f, z1, c(185, 160, 130), Mat.T_PLANK)
-            box(rx + 0.1f, 0.23f, z0 + 0.3f, rx + 1.1f, 1.1f, z0 + 3f, c(185, 160, 130), Mat.T_PLANK)
-            box(rx + 0.15f, 1.43f, z0 + 4f, rx + 1.05f, 2.2f, z1 - 0.4f, c(170, 150, 120), Mat.T_PLANK)
-            box(rx + 0.1f, 2.63f, z0 + 0.5f, rx + 1.1f, 3.3f, z0 + 2.5f, c(185, 160, 130), Mat.T_PLANK)
+            for (y in floatArrayOf(0.15f, 1.35f, 2.55f)) ghost(rx, y, z0, rx + 1.2f, y + 0.08f, z1)
+            ghost(rx + 0.1f, 0.23f, z0 + 0.3f, rx + 1.1f, 1.1f, z0 + 3f)
+            ghost(rx + 0.15f, 1.43f, z0 + 4f, rx + 1.05f, 2.2f, z1 - 0.4f)
+            ghost(rx + 0.1f, 2.63f, z0 + 0.5f, rx + 1.1f, 3.3f, z0 + 2.5f)
         }
         // Yükleme alanı: sandık yığınları, varil, forklift
         crate(48.5f, 16f, 1.2f, 2)
@@ -590,6 +523,8 @@ class World(val big: Boolean = false) {
         barrel(60.5f, 18.5f)
         barrel(61f, 19.3f)
         ghost(53.5f, 0.2f, 25.5f, 55.3f, 1.4f, 28f)         // forklift (görüntüsü city.bin içinde)
+        ghost(47.5f, 0f, 21.6f, 48.1f, 1f, 22.9f)           // alet tezgâhı ve sandığı
+        ghost(61.2f, 0f, 35.4f, 61.9f, 1.4f, 36.2f)         // el arabası
         ghost(53.7f, 0f, 24.3f, 53.85f, 2.6f, 25.5f)
         ghost(55f, 0f, 24.3f, 55.15f, 2.6f, 25.5f)
     }

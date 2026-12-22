@@ -187,32 +187,12 @@ object ModelLoader {
         return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
     }
 
-    /** Sokak ayrıntıları (araclar/build_city.py): doku başına bir parça, köşe başına 11 float. */
-    fun loadCity(ctx: Context): List<CityPart> {
-        val bytes = ctx.assets.open("models/city.bin").use { it.readBytes() }
-        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        bb.position(4)
-        val n = bb.int
-        return List(n) {
-            val name = ByteArray(bb.int)
-            bb.get(name)
-            val flag = bb.int
-            val count = bb.int
-            val len = count * 11 * 4
-            val db = ByteBuffer.allocateDirect(len).order(ByteOrder.LITTLE_ENDIAN)
-            db.put(bytes, bb.position(), len)
-            bb.position(bb.position() + len)
-            db.position(0)
-            CityPart(String(name), flag, db.asFloatBuffer(), count)
-        }
-    }
-
     /**
-     * Büyük harita (araclar/build_map2.py): 32 m'lik bölgelere ayrılmış, köşesi 24 bayt parçalar.
+     * Haritaların görüntüsü (araclar/build_map2.py; city = ilk harita, city2 = büyük harita): bölgelere ayrılmış, köşesi 24 bayt parçalar.
      * Her parça okunur okunmaz ekran kartına verilir; bellekte birikmez.
      */
-    fun loadCity2(ctx: Context, up: (CityPart) -> Unit): List<CityPart> {
-        java.io.DataInputStream(java.io.BufferedInputStream(ctx.assets.open("models/city2.bin"), 1 shl 16)).use { s ->
+    fun loadCity(ctx: Context, file: String, up: (CityPart) -> Unit): List<CityPart> {
+        java.io.DataInputStream(java.io.BufferedInputStream(ctx.assets.open("models/$file.bin"), 1 shl 16)).use { s ->
             fun i32() = Integer.reverseBytes(s.readInt())
             fun f32() = java.lang.Float.intBitsToFloat(i32())
             fun direct(n: Int): ByteBuffer {

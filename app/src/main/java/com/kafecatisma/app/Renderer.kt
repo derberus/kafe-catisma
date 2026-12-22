@@ -51,11 +51,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var texFiles = emptyArray<String>()
     private var texScale = FloatArray(0)
     private val TEX_FILES = arrayOf(
-        "brick_wall_001", "plastered_wall_02", "painted_concrete_02", "concrete_floor_worn_001",
-        "asphalt_02", "cobblestone_floor_001", "worn_planks", "rusty_metal_02", "corrugated_iron_02",
-        "facade018a", "facade006", "facade020a", "facade019a"
+        "brick_wall_09", "ic_duvar", "painted_concrete_02", "hangar_concrete_floor",
+        "asphalt_02", "cobblestone_square", "worn_planks", "rusty_metal_02", "factory_wall", "concrete_pavers_02"
     )
-    private val TEX_SCALE = floatArrayOf(2.2f, 3f, 3f, 4f, 5f, 2.5f, 2f, 2f, 2.5f, 17f, 21f, 15f, 15f)
+    private val TEX_SCALE = floatArrayOf(2.2f, 3f, 3f, 5f, 5f, 2.6f, 2f, 2f, 2.6f, 2.4f)
 
     // Haritadaki araçlar (CC0, mint.gg): sıra World.car kind ile aynı
     private val propModels: Array<TexModel> = arrayOf(
@@ -233,7 +232,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             }
             if (m == 7.0) { gl_FragColor = vec4(base * 1.15, 1.0); return; }
             if (m == 10.0) { gl_FragColor = vec4(base, 1.0); return; }
-            if (m == 16.0) { gl_FragColor = vec4(texture2D(uTex, vUV).rgb * vC, 1.0); return; }
+            if (m == 16.0) { gl_FragColor = vec4(texture2D(uTex, vUV).rgb * vC * uTint.rgb, 1.0); return; }
             if (m == 17.0) {
                 float r = length((vW.xz - uBlob.xy) / uBlob.z);
                 gl_FragColor = vec4(0.0, 0.0, 0.0, uBlob.w * (1.0 - smoothstep(0.15, 1.0, r)));
@@ -314,7 +313,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 }
                 // Gözün alışması: çok lambalı yerler bembeyaz patlamasın
                 lit = 1.22 * (1.0 - exp(-lit * 0.62));
-                if (m == 13.0 && vW.y < 0.11 && abs(n.y) < 0.5) base = vec3(0.13, 0.12, 0.11);
+                // Eşyaların dibi ve duvar kenarları hafif karanlık kalır: hiçbir şey havada durmaz
+                float ai = texture2D(uAo, (vW.xz + n.xz * 0.3) / uMapS).r;
+                lit *= mix(0.52 + 0.55 * ai, 1.0, clamp(vW.y / 1.6, 0.0, 1.0));
+                if (m == 13.0 && abs(n.y) < 0.5) {
+                    if (vW.y < 0.11) base = vec3(0.13, 0.12, 0.11);
+                    else if (uInH < 4.0 && vW.y < 1.0) base *= vec3(0.40, 0.42, 0.46);
+                    else if (uInH < 4.0 && vW.y < 1.05) base = vec3(0.20, 0.20, 0.21);
+                }
                 col = base * (vec3(1.0, 0.97, 0.92) * lit + sunL * 0.7) + vec3(1.0, 0.97, 0.9) * sp * spec;
             } else {
                 float ao = texture2D(uAo, (vW.xz + n.xz * 0.45) / uMapS).r;
@@ -609,20 +615,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             c.vbo = if (d is FloatBuffer) upload(d) else buffer(GLES20.GL_ARRAY_BUFFER, d as ByteBuffer)
             mapBuf.add(c.vbo)
             c.index?.let { c.ibo = buffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, it as ByteBuffer); mapBuf.add(c.ibo) }
-            c.texId = own[c.tex]!!
+            c.texId = own[c.tex] ?: load(c.tex, c.tex + if (c.tex == "yaprak" || c.tex == "isaret") ".png" else ".jpg")
         }
-        if (world.big) {
-            for (n in arrayOf("c_sari", "c_gri", "c_kiremit", "c_tugla", "c_fabrika", "c_dukkan", "esya")) load(n, "$n.jpg")
-            load("yaprak", "yaprak.png")
-            load("isaret", "isaret.png")
-            skyTex = load("sky", "sky2.jpg", false)
-            cityParts = ModelLoader.loadCity2(app) { give(it) }.toTypedArray()
-        } else {
-            for (n in arrayOf("shops", "props")) load(n, "$n.jpg")
-            load("leaves", "leaves.png")
-            skyTex = load("sky", "sky.jpg", false)
-            cityParts = ModelLoader.loadCity(app).onEach { give(it); it.data = null }.toTypedArray()
-        }
+        skyTex = load("sky", "sky2.jpg", false)
+        cityParts = ModelLoader.loadCity(app, if (world.big) "city2" else "city") { give(it) }.toTypedArray()
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         aoTex = makeAo(world)
         mapTex.add(aoTex)
@@ -890,14 +886,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, worldVbo)
             GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 40, 0)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, worldCount)
-            if (world.big) { Matrix.multiplyMM(mvp, 0, shMat, 0, small200, 0); GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0) }
+            Matrix.multiplyMM(mvp, 0, shMat, 0, small200, 0)
+            GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0)
             for (c in cityParts) {
                 if (c.flag == 3 || c.flag == 11) continue // ince teller ve uzak cepheler
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
-                if (c.ibo != 0) GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_SHORT, false, 24, 0) else GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 44, 0)
+                GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_SHORT, false, 24, 0)
                 if (c.flag == 1) {
                     GLES20.glEnableVertexAttribArray(au)
-                    if (c.ibo != 0) GLES20.glVertexAttribPointer(au, 2, GLES20.GL_FLOAT, false, 24, 12) else GLES20.glVertexAttribPointer(au, 2, GLES20.GL_FLOAT, false, 44, 24)
+                    GLES20.glVertexAttribPointer(au, 2, GLES20.GL_FLOAT, false, 24, 12)
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, c.texId)
                     GLES20.glUniform1f(ul, 1f)
                 }
@@ -934,14 +931,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var scrH = 1
 
     private fun drawPart(c: CityPart) {
-        if (c.ibo != 0) {
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, c.ibo)
-            GLES20.glDrawElements(GLES20.GL_TRIANGLES, c.count, GLES20.GL_UNSIGNED_SHORT, 0)
-        } else GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, c.count)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, c.ibo)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, c.count, GLES20.GL_UNSIGNED_SHORT, 0)
     }
 
-    /** Büyük harita: yalnız ekrana giren bölgeler, yakından uzağa (arkada kalan pikseller boşuna boyanmaz). */
-    private fun drawCity2() {
+    /** Sokak ve eşyalar: yalnız ekrana giren bölgeler, yakından uzağa (arkada kalan pikseller boşuna boyanmaz). */
+    private fun drawCity() {
         bindVbo(worldVbo)
         setModel(small200, vp)
         GLES20.glUniform4f(uTint, 1.3f, 1.3f, 1.3f, 1f)
@@ -973,7 +968,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_BYTE, true, 24, 8)
             GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 24, 12)
             GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_UNSIGNED_BYTE, true, 24, 20)
-            GLES20.glUniform1f(uMatU, if (c.flag == 1) 15f else 14f)
+            GLES20.glUniform1f(uMatU, when (c.flag) { 1 -> 15f; 2 -> 16f; else -> 14f })
             drawPart(c)
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -996,26 +991,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (abs(view[0] * dx + view[4] * dy + view[8] * dz) > d * tanX + rx + rd * tanX) return false
         val ry = abs(view[1]) * hx + abs(view[5]) * hy + abs(view[9]) * hz
         return abs(view[1] * dx + view[5] * dy + view[9] * dz) <= d * tanY + ry + rd * tanY
-    }
-
-    /** Sokak ayrıntıları: konum, normal, doku koordinatı, renk. */
-    private fun drawCity() {
-        setModel(identity, vp)
-        GLES20.glUniform4f(uTint, 1f, 1f, 1f, 1f)
-        GLES20.glDisableVertexAttribArray(aMat)
-        GLES20.glVertexAttrib1f(aMat, -1f)
-        GLES20.glEnableVertexAttribArray(aUV)
-        for (c in cityParts) {
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, c.texId)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
-            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 44, 0)
-            GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 44, 12)
-            GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 44, 24)
-            GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, 44, 32)
-            GLES20.glUniform1f(uMatU, if (c.flag == 3) 14f else 14f + c.flag)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, c.count)
-        }
-        bindVbo(cubeVbo)
     }
 
     /** Bulutlu gökyüzü: en uzak derinlikte, yalnız boş kalan yerlere çizilir. */
@@ -1194,7 +1169,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
         // Harita (büyük haritada binalar önce: arkalarındaki yer boyanmaz)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        if (wd.big) drawCity2()
+        drawCity()
         bindVbo(worldVbo)
         setModel(identity, vp)
         GLES20.glUniform4f(uTint, 1f, 1f, 1f, 1f)
@@ -1218,7 +1193,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.rotateM(model, 0, pr.yaw, 0f, 1f, 0f)
             drawGun(propModels[pr.model], vp, 0.9f, bodyMat = 18f)
         }
-        if (!wd.big) drawCity()
         drawSky()
 
         bindVbo(cubeVbo)
