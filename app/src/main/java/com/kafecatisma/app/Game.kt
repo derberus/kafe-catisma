@@ -105,6 +105,9 @@ class Brain {
     var holdYaw = 0f
     var hearT = 0f
     var stuckN = 0
+    var slideT = 0f
+    var slideX = 0f
+    var slideZ = 0f
     var seenY = -1f
     var target: Fighter? = null
     var aimYaw = 0f
@@ -283,6 +286,7 @@ class Game(private val sounds: Sounds) {
             b.holdT = 0f
             b.hearT = 0f
             b.stuckN = 0
+            b.slideT = 0f
             b.nadeT = 4f + Random.nextFloat() * 6f
         }
         hurtT = 0f
@@ -1140,6 +1144,22 @@ class Game(private val sounds: Sounds) {
         }
     }
 
+    /** Sıkışan bota en açık yönü bulur. */
+    private fun botSlide(b: Fighter) {
+        val s = b.ai ?: return
+        var bestS = -1f
+        for (i in 0 until 16) {
+            val a = i * (PI / 8).toFloat() + Random.nextFloat() * 0.2f
+            val dx = sin(a)
+            val dz = -cos(a)
+            var free = 0
+            while (free < 8 && !world.blocked(b.x + dx * 0.15f * (free + 1), b.z + dz * 0.15f * (free + 1), R, b.y, b.y + b.height)) free++
+            val sc = free + Random.nextFloat() * 2f
+            if (sc > bestS) { bestS = sc; s.slideX = dx; s.slideZ = dz }
+        }
+        s.slideT = 0.35f + Random.nextFloat() * 0.25f
+    }
+
     /** Verilen noktanın 3-9 m çevresinde, takım arkadaşlarının hedefinden uzak bir yere gider. */
     private fun botApproach(b: Fighter, x: Float, z: Float) {
         val s = b.ai ?: return
@@ -1294,7 +1314,15 @@ class Game(private val sounds: Sounds) {
                     s.nadeT = 6f + Random.nextFloat() * 8f
                 }
                 spd = if (s.state == B_HUNT) 3.8f else 3.1f
-                if (s.holdT > 0f) {
+                if (s.slideT > 0f) {
+                    // Köşeye sıkıştı: açık yöne sıyrılır, sonra yolunu yeniden çizer
+                    s.slideT -= dt
+                    mx = s.slideX
+                    mz = s.slideZ
+                    if (s.slideT <= 0f) {
+                        if (s.stuckN >= 2) { s.stuckN = 0; botPickPatrol(b) } else botGoTo(b, s.goalX, s.goalZ)
+                    }
+                } else if (s.holdT > 0f) {
                     // Bekler ve bir yönü kollar: yavaşça sağa sola bakar
                     s.holdT -= dt
                     s.lookT += dt
@@ -1340,13 +1368,7 @@ class Game(private val sounds: Sounds) {
             if (s.stuckT > 0.8f) {
                 s.stuckT = 0f
                 s.stuckN++
-                if (s.stuckN >= 2) {
-                    // Takıldı: en yakın düğüme çekilip başka yere gider
-                    s.stuckN = 0
-                    botPickPatrol(b)
-                    val n = world.nodes[world.nearestNode(b.x, b.z, false)]
-                    if (dist(n[0], n[1], b.x, b.z) > 0.6f && s.path.isEmpty()) botGoTo(b, n[0], n[1])
-                } else botGoTo(b, s.goalX, s.goalZ)
+                botSlide(b)
             }
         }
         // Ayak sesi: yakındakilerin nereden geldiğini duyarsın
