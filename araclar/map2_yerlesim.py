@@ -17,6 +17,14 @@ for x0, x1, s, f, g in N_: block(x0, 0, x1, 6, s, f, 's', dict(s=g)); pipe(x1, 6
 for x0, x1, s, f, g in S_: block(x0, 90, x1, 96, s, f, 'n', dict(n=g)); pipe(x1, 90, f * 3, 'n')
 for z0, z1, s, f, g in ((6, 27, 'kiremit', 3, 'DPKPDPD'), (27, 48, 'gri', 4, 'P1KPD2'), (48, 69, 'sari', 3, 'DKP3PD'), (69, 90, 'fabrika', 3, 'PGKDDP')): block(0, z0, 6, z1, s, f, 'e', dict(e=g)); pipe(6, z1, f * 3, 'e')
 for z0, z1, s, f, g in ((6, 27, 'fabrika', 4, 'DKGPD'), (27, 45, 'sari', 3, 'P0KD'), (45, 66, 'tugla', 4, 'DKPZPD'), (66, 90, 'gri', 3, 'D3PKPDD')): block(122, z0, 128, z1, s, f, 'w', dict(w=g)); pipe(122, z1, f * 3, 'w')
+for L_, k0, k1, f_ in ((N_, 'w', 'e', lambda a, b: (a, 0, b, 6)), (S_, 'w', 'e', lambda a, b: (a, 90, b, 96))):   # komşusundan yüksek binaların yan yüzleri
+    for p, q in zip(L_, L_[1:]):
+        if p[3] > q[3]: yanduvar(*f_(p[0], p[1]), p[2], q[3] * 3, p[3] * 3, k1)
+        if q[3] > p[3]: yanduvar(*f_(q[0], q[1]), q[2], p[3] * 3, q[3] * 3, k0)
+for x0, L_ in ((0, (('kiremit', 3, 6, 27), ('gri', 4, 27, 48), ('sari', 3, 48, 69), ('fabrika', 3, 69, 90))), (122, (('fabrika', 4, 6, 27), ('sari', 3, 27, 45), ('tugla', 4, 45, 66), ('gri', 3, 66, 90)))):
+    for p, q in zip(L_, L_[1:]):
+        if p[1] > q[1]: yanduvar(x0, p[2], x0 + 6, p[3], p[0], q[1] * 3, p[1] * 3, 's')
+        if q[1] > p[1]: yanduvar(x0, q[2], x0 + 6, q[3], q[0], p[1] * 3, q[1] * 3, 'n')
 # ---- iç adalar ----
 block(22, 17, 43, 35, 'sari', 3, g=dict(n='3PKDPP', s='1Z2PD', e='DPKDPD', w='DPDKPD'))
 block(52, 17, 61, 32, 'kiremit', 3, g=dict(n='PKD', s='DZP', e='DDDDD', w='P0DP')); block(64, 17, 76, 32, 'tugla', 4, g=dict(n='K3P', s='P1K', e='DPKPD', w='DDDDD'))
@@ -52,7 +60,7 @@ for x, z in ((49.2, 45.2), (60.8, 45.4), (49.6, 52.8), (61.5, 52.6)):
     vbox(TH, x, .72, z - .5, x + 2.4, .80, z + .5, skip='')
     for a in (x + .06, x + 2.26): vbox(TH, a, .06, z - .45, a + .08, .72, z + .45, (.8, .8, .8))
     vbox(TH, x + .1, .25, z - .42, x + 2.3, .30, z + .42, (.8, .8, .8), skip=''); solid(x, 0, z - .5, x + 2.4, .82, z + .5)
-    for k in range(3): put('asker', x + .45 + k * .75, .8, z + float(rng.uniform(-.1, .1)), float(rng.uniform(-8, 8)), .85) if k != 1 else put('sandikb', x + 1.2, .8, z, 90 + float(rng.uniform(-6, 6)), .62)
+    for k in range(3): put('asker', x + .45 + k * .75, .8, z + float(rng.uniform(-.1, .1)), float(rng.uniform(-8, 8)), .85) if k != 1 else kut(('kap', 'kasa2', 'koli', 'kasa1')[int(x + z) % 4], x + 1.2, .8, z, float(rng.uniform(-6, 6)))
 crates(55.5, 48.4, 1, 2, 2); crates(66.3, 44, 1, 1, 1); barrel((53.2, 54), (53.9, 53.8), (66.9, 53.9)); tyres(47.2, 51.6, 4)
 # ---- batı meydanı ----
 lathe(TA, 33.5, 47, [(.05, 3.1), (.55, 3.1), (.62, 3.05), (.62, 2.7), (.3, 2.65)], n=28); lathe(TA, 33.5, 47, [(.05, .9), (.9, .75), (1.0, 1.35), (1.12, 1.4), (1.12, .2), (2.1, .22), (2.2, .55), (2.3, .5), (2.32, 0)], n=20); lathe('esya', 33.5, 47, [(.42, 2.72), (.421, 0)], n=24, uv=SWU['su'])
@@ -105,7 +113,7 @@ def rack(x, z0, z1):   # depo rafı
         vbox(TH, x + .06, y - .02, z0, x + 1.03, y + .02, z1, (.95, .9, .85), skip='')
         for i in range(n):
             z = z0 + (i + .5) * (z1 - z0) / n; q = rng.random()
-            if q < .55: put('sandikb', x + .55, y + .02, z - .5, 90 + float(rng.uniform(-3, 3)), .9); put('sandikb', x + .55, y + .02, z + .62, 90 + float(rng.uniform(-3, 3)), .9)
+            if q < .55: yigin('koli' if q < .3 else 'kap', x + .1, y + .02, z - 1.05, x + .98, y + .9, z + .02, .2); yigin(('kasa2', 'koli', 'kasa1')[int(q * 97) % 3], x + .1, y + .02, z + .12, x + .98, y + (.9 if q < .4 else .6), z + 1.05, .2)
             elif q < .8: [put('asker', x + .55, y + .02 + j * .3, z - .45 + (j % 2) * .9, 90 + float(rng.uniform(-5, 5)), 1.1) for j in range(3 if y < 2 else 2)]
             else: put('varil', x + .5, y + .02, z - .5, 30); put('varil', x + .5, y + .02, z + .3, 80)
     solid(x, 0, z0 - .05, x + 1.09, 3.7, z1 + .05)
@@ -133,6 +141,10 @@ for z in (28, 50, 70): tree(7.3, z, 6.2, 1.8); tree(120.7, z + 3, 6.3, 1.8)
 for x, z, f in ((6.05, 45.6, 'e'), (121.95, 40.2, 'w'), (43.05, 25, 'e'), (75, 61.95, 'n')): put('pano', x + (.22 if f == 'e' else -.22 if f == 'w' else 0), .13, z - (.22 if f == 'n' else 0), dict(e=90, w=-90, n=180)[f]); solid(x - .44, 0, z - .46, x + .44, 1.2, z + .46)
 # yön yazıları
 for a in (('A>', 6.0, 1.5, 24.5, 'e'), ('A>', 40, 1.6, 17, 'n'), ('B>', 25.2, 1.6, 80, 's'), ('B>', 70.2, 1.5, 80, 's'), ('A>', 84, .75, 31, 'w'), ('B>', 82, 4.6, 64.5, 'w'), ('B', 96.6, 4.2, 58, 'n'), ('A', 90.4, .7, 38.12, 's'), ('B', 82.0, 4.3, 75.5, 'w'), ('A', 112.1, .7, 30, 'e'), ('B', 110, 4.3, 73, 'e')): (sign(*a) if a[4] not in 'nw' or '>' not in a[0] else sign(a[0], *a[1:]))
+# küçük eşyalar
+palet(110.3, 34.4, 111.6, 35.7, .03); cimentolar(110.32, .155, 34.42, 111.58, 35.68, 6); solid(110.3, 0, 34.4, 111.6, 1.12, 35.7); put('jenerator', 111., .03, 33.2, 90, 1.15); solid(110.65, 0, 32.75, 111.35, .7, 33.65); put('elarabasi', 84.5, .03, 32.4, 90, 1.); put('merdiven3', 84.6, .03, 36.8, 60, 1.2)
+put('elarabasi', 109.4, .06, 71.2, -90, 1.); put('tup', 82.6, .06, 74.6, 20); put('tup', 82.65, .06, 74.2, 130)
+for x, z, s in ((63.65, 25.75, 1.), (63.55, 27.75, .9), (89.55, 46.85, 1.), (89.7, 44.85, .9), (48.7, 79.7, 1.)): put('torba', x, .03, z, float(r2.uniform(0, 360)), s)
 # elektrik telleri
 for a, b in (((6, 8.2, 20), (22, 7.8, 21)), ((6, 8, 52), (22, 7.4, 64)), ((43, 8, 20), (52, 8.2, 22)), ((61, 8, 24), (64, 8, 25)), ((40, 8, 70), (49, 8.2, 71)), ((73, 8, 66), (82, 6.8, 66)), ((44, 8, 6), (43, 8.2, 17)), ((68, 8.2, 6), (68, 8.4, 17)), ((56, 8.2, 80), (56, 8.4, 90)), ((112, 5, 0), (112, 5, 0)), ((102, 5.8, 48), (122, 8, 47))):
     if a != b: wire(a, b, .6); wire((a[0], a[1] - .35, a[2] + .3), (b[0], b[1] - .3, b[2] + .3), .7)

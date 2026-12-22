@@ -205,7 +205,7 @@ class World(val big: Boolean = false) {
         skinX(CD, 1f, 0f, CW, 19.0f, 20.6f)
         skinZ(0f, -1f, 0f, CD, 9.4f, 11.2f)
         skinZ(CW, 1f, 0f, CD)
-        box(-0.15f, H + 0.1f, -0.15f, CW + 0.15f, H + 0.35f, CD + 0.15f, c(150, 150, 150), Mat.T_PCONC)
+        box(-0.05f, H + 0.1f, -0.05f, CW + 0.05f, H + 0.35f, CD + 0.05f, c(150, 150, 150), Mat.T_PCONC)
 
         // Lobi ile salon arası duvar (iki geçit)
         wallZ(6f, 0f, CD, wallBlue, 1.5f, 4f, 9f, 12f)
@@ -412,8 +412,8 @@ class World(val big: Boolean = false) {
         building(22f, 44f, 40f, 48f, 7f)
         building(40f, 44f, 47f, 48f, 6f)
         // Doğu ve güneydoğu: konteyner sahası beton duvarı
-        box(62f, 0f, 5f, W, 4f, 44f, c(180, 180, 178), Mat.T_PCONC)
-        box(47f, 0f, 44f, W, 4f, D, c(180, 180, 178), Mat.T_PCONC)
+        box(62f, 0f, 5f, W, 4f, 44f, c(176, 172, 164), Mat.T_PLASTER)
+        box(47f, 0f, 44f, W, 4f, D, c(176, 172, 164), Mat.T_PLASTER)
 
         // ---- Caddeler: arabalar, bariyerler, direkler, durak ----
         car(0, 16f, 21f, true, false)
