@@ -271,7 +271,7 @@ private fun bomba() {
     fun ok(b: Boolean, n: String) = println("DBG bomba ${if (b) "tamam" else "HATA"}: $n")
     val r = java.util.Random(3)
     var worst = 0f; var open = 0; var short = 0; var minFar = 99f; var maxFar = 0f; var n = 0; var maxH = 0f; var sameFuse = 0f
-    repeat(160) { k ->
+    repeat(320) { k ->
         start()
         val nd = g.world.nodes[r.nextInt(g.world.nodes.size)]
         p.x = nd[0]; p.z = nd[1]; p.y = 0f; p.hp = 100f; p.grenades = 1
