@@ -409,10 +409,15 @@ private fun yerden() {
     val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, e, 500f, p, false, false, 1f, 0f, 2)
     ok(g.drops.size == 1 && g.drops[0].w.id == 8 && g.drops[0].mag == 4, "bicakla olenin tufegi duser")
     // Duvarın arkasındaki alınmaz
-    var wall = false
-    g.drops.clear()
-    search@ for (n in w.nodes) for (q in w.nodes) { val l = hypot(n[0] - q[0], n[1] - q[1]); if (l in 0.5f..1.6f && !w.clear(n[0], 1.66f, n[1], q[0], 0.12f, q[1])) { a[0] = n[0]; a[1] = n[1]; g.drops.add(Drop(Weapons.byId(1)!!, q[0], 0.05f, q[1], 0f)); step(30); ok(g.drops[0].y > 0.3f || g.pick == null, "engel arkasi alinmaz"); wall = true; break@search } }
-    if (!wall) println("DBG al duvarli yer bulunamadi, denenmedi")
+    var walls = 0; var bad = 0
+    for (n in w.nodes) for (q in w.nodes) {
+        if (walls >= 25 || hypot(n[0] - q[0], n[1] - q[1]) !in 0.5f..1.6f) continue
+        // Gerçek duvar: ayaktan göze kadar her yükseklikte kapalı
+        if (floatArrayOf(0.15f, 0.6f, 1.1f, 1.66f).any { w.clear(n[0], it, n[1], q[0], it, q[1]) }) continue
+        a[0] = n[0]; a[1] = n[1]; g.drops.clear(); val x = Drop(Weapons.byId(1)!!, q[0], 0.05f, q[1], 0f); g.drops.add(x); step(20); walls++
+        if (g.pick != null) { bad++; println("DBG al duvar n=${n.toList()} q=${q.toList()} silah=${x.x},${x.y},${x.z} goz=${p.x},${p.eyeY},${p.z} acik=${w.clear(p.x, p.eyeY, p.z, x.x, x.y + 0.12f, x.z)}") }
+    }
+    ok(bad == 0, "duvar arkasi alinmaz ($walls yer, $bad hatali)")
 }
 
 /** El bombası: yol çizgisi gerçek atışla aynı mı, sokakta görünmez engele takılıyor mu, 6 saniye ve iptal çalışıyor mu. */
