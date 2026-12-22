@@ -187,6 +187,8 @@ class Input {
         const val SLOT_PRIMARY = 8
         const val SLOT_PISTOL = 9
         const val SLOT_KNIFE = 41
+        /** Yerdeki silahı al. */
+        const val PICK = 42
         /** Bombalar: 97 el, 98 sis, 99 flaş. */
         const val BUY_NADE = 97
         const val CANCEL_NADE = 40
@@ -263,8 +265,8 @@ class Grenade(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: F
     var acc = 0f
     fun set(o: Grenade) { x = o.x; y = o.y; z = o.z; vx = o.vx; vy = o.vy; vz = o.vz }
 }
-/** Ölenin elinden düşen silah: açılar derece. */
-class Drop(val w: Weapon, var x: Float, var y: Float, var z: Float, var yaw: Float) {
+/** Yere düşen silah, içinde kalan mermisiyle: açılar derece. */
+class Drop(val w: Weapon, var x: Float, var y: Float, var z: Float, var yaw: Float, var mag: Int = w.mag, var reserve: Int = w.reserve) {
     var vx = 0f
     var vy = 0f
     var vz = 0f
@@ -360,6 +362,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val KILLCAM = 5f
         /** Vurulunca gövdenin sarsılma süresi. */
         const val HIT_T = 0.34f
+        /** Yerdeki silahın alınabildiği uzaklık. */
+        const val PICK_R = 1.7f
         /** Üst üste öldürme sayılması için iki öldürme arasındaki en uzun süre. */
         const val STREAK_T = 7f
         /** Doldurma sesleri: şarjör çıkar, takılır, kurma kolu çekilir, bırakılır (sürenin oranı; hareketler araclar/handpose.py reload_track). */
@@ -526,6 +530,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     var shake = 0f
     /** Yere düşen silahlar. */
     val drops = ArrayList<Drop>()
+    /** Oyuncunun şu an alabileceği yerdeki silah; aynı silahsa yalnızca mermisi alınır. */
+    @Volatile var pick: Drop? = null
+    @Volatile var pickAmmo = false
     /** Vurulunca kameranın yana yatması ve ateş edince silahın yana savrulması. */
     var viewRoll = 0f
     var kickSide = 0f
@@ -596,6 +603,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         grenades.clear()
         clouds.clear()
         drops.clear()
+        pick = null
         streak = 0
         awardT = 0f
         viewRoll = 0f
@@ -828,6 +836,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (awardT > 0f) awardT -= dt
         if (streakT > 0f) { streakT -= dt; if (streakT <= 0f) streak = 0 }
         updateDrops(dt)
+        findDrop()
         indoorT -= dt
         if (indoorT <= 0f && phase != MENU) { indoorT = 0.3f; feelRoom() }
         painT -= dt
@@ -1056,6 +1065,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
             c == Input.CANCEL_NADE -> cancelNade()
+            c == Input.PICK -> takeDrop()
             c == Input.RELOAD -> if (!nadeOut) startReload(player)
             c == Input.JUMP -> if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false }
             c == Input.SWAP -> { cancelNade(); swap(player) }
@@ -1955,10 +1965,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         return true
     }
 
-    private fun dropGun(f: Fighter, dx: Float, dz: Float) {
+    /** Silahı içindeki mermiyle yere düşürür; elinde bıçak varsa taşıdığı silah düşer. */
+    private fun dropGun(f: Fighter, dx: Float, dz: Float, s: Int = if (f.slot == 2) (if (f.primary != null) 1 else 0) else f.slot) {
         val fx = sin(f.yaw)
         val fz = -cos(f.yaw)
-        drops.add(Drop(f.weapon, f.x + fx * 0.25f, f.y + f.height * 0.68f, f.z + fz * 0.25f, -Math.toDegrees(f.yaw.toDouble()).toFloat()).also {
+        val w = (if (s == 1) f.primary else f.side) ?: return
+        drops.add(Drop(w, f.x + fx * 0.25f, f.y + f.height * 0.68f, f.z + fz * 0.25f, -Math.toDegrees(f.yaw.toDouble()).toFloat(), f.mag[s], f.reserve[s]).also {
             it.vx = dx * 0.7f + fx * 0.9f + (Random.nextFloat() - 0.5f) * 0.7f
             it.vz = dz * 0.7f + fz * 0.9f + (Random.nextFloat() - 0.5f) * 0.7f
             it.vy = 0.8f
@@ -1966,6 +1978,62 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             it.side = if (Random.nextBoolean()) 88f else -88f
         })
         if (drops.size > 16) drops.removeAt(0)
+    }
+
+    /** Yakındaki silahlardan oyuncunun baktığına en yakın olanı bulur. */
+    private fun findDrop() {
+        val p = player
+        var best: Drop? = null
+        var bestS = Float.MAX_VALUE
+        if (phase == LIVE && p.alive && !nadeOut && useT <= 0f) for (d in drops) {
+            if (!d.rest || abs(d.y - p.y) > 1.3f) continue
+            val l = dist(d.x, d.z, p.x, p.z)
+            if (l > PICK_R) continue
+            // Aynı silah varsa yalnızca eksik mermi alınır
+            if (has(d.w) && (d.mag + d.reserve <= 0 || p.reserve[d.w.slot] >= d.w.reserve)) continue
+            val s = l + 0.5f * abs(angDiff(atan2(d.x - p.x, -(d.z - p.z)), p.yaw))
+            if (s < bestS && world.clear(p.x, p.eyeY, p.z, d.x, d.y + 0.12f, d.z)) { bestS = s; best = d }
+        }
+        pickAmmo = best != null && has(best.w)
+        pick = best
+    }
+
+    private fun has(w: Weapon) = if (w.slot == 1) player.primary === w else player.side === w
+
+    /** Yerdeki silahı alır; aynı yerdeki eski silahı yere bırakır. */
+    private fun takeDrop() {
+        val d = pick ?: return
+        val p = player
+        if (phase != LIVE || !p.alive || nadeOut || d !in drops) return
+        val s = d.w.slot
+        pick = null
+        if (has(d.w)) {
+            val n = min(d.w.reserve - p.reserve[s], d.mag + d.reserve)
+            p.reserve[s] += n
+            val left = d.mag + d.reserve - n
+            d.mag = min(left, d.w.mag)
+            d.reserve = left - d.mag
+            sounds.magIn(1f)
+            buzz(18, 80)
+            return
+        }
+        drops.remove(d)
+        if (s == 0 || p.primary != null) dropGun(p, 0f, 0f, s)
+        p.give(d.w)
+        p.mag[s] = d.mag
+        p.reserve[s] = d.reserve
+        p.singleMode = false
+        p.reloadT = 0f
+        p.reloadStage = 0
+        p.shellPend = false
+        p.pumping = false
+        p.cooldown = 0.45f
+        stabT = 0f
+        aiming = false
+        input.aim = false
+        triggerHeld = true
+        sounds.rackBack(1f)
+        buzz(25, 110)
     }
 
     private fun updateDrops(dt: Float) {

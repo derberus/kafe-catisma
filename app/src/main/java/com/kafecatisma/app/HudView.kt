@@ -120,13 +120,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bKnife = Btn("bicak", "Bıçak", 46f)
     private val bCancel = Btn("iptal", "Bomba iptal", 58f)
     private val bUse = Btn("kur", "Kur / imha", 68f)
+    private val bPick = Btn("al", "Yerden al", 64f)
     private val bJoy = Btn("joystick", "Yürüme", 110f)
     private val bScore = Btn("tablo", "Tablo", 36f)
     private val bSlot1 = Btn("silah1", "Ana silah", 157f, 39f)
     private val bSlot2 = Btn("silah2", "Tabanca", 157f, 39f)
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bKnife, bCancel, bUse, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -162,6 +163,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Oyuncu düğmelerini taşıdıysa sonradan eklenenler onların üstüne binmesin: en yakın boş yere geçer
         freeSpot(bUse)
         freeSpot(bKnife)
+        freeSpot(bPick)
         syncRects()
         menu.layout(vw)
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
@@ -219,6 +221,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bKnife, vw - 400f, 296f)
         put(bCancel, 290f, 432f)
         put(bUse, vw - 425f, 420f)
+        put(bPick, vw - 560f, 505f)
         put(bJump, vw - 92f, 815f)
         put(bCrouch, vw - 238f, 830f)
         put(bJoy, 220f, 650f)
@@ -366,6 +369,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             game.phase == Game.BUY && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
             game.canUse > 0 && bUse.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
+            game.pick != null && bPick.hit(x, y) -> { input.commands.add(Input.PICK); return }
             game.nadeOut && bCancel.hit(x, y) -> { input.commands.add(Input.CANCEL_NADE); return }
             bFire.hit(x, y) || bFire2.hit(x, y) -> {
                 roles[id] = ROLE_FIRE
@@ -676,6 +680,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             cross.strokeWidth = 3f
         }
 
+        drawPick(c)
         drawAward(c)
         drawDamageTexts(c)
         drawTop(c)
@@ -1036,6 +1041,18 @@ class HudView(context: Context, private val game: Game) : View(context) {
         roundBtn(c, bJump, false)
         sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
         if (nade) drawNade(c)
+    }
+
+    /** Yakında yerde silah varken çıkan AL düğmesi: silahın simgesi ve adı. */
+    private fun drawPick(c: Canvas) {
+        val d = game.pick ?: return
+        fill.color = Color.argb(225, 150, 100, 20)
+        c.drawCircle(bPick.x, bPick.y, bPick.r, fill)
+        ring(c, bPick.x, bPick.y, bPick.r, Color.WHITE)
+        put(c, d.w.id, bPick.x, bPick.y - 14f, 98f, 44f, 255)
+        small.textAlign = Paint.Align.CENTER
+        c.drawText(if (game.pickAmmo) "MERMİ" else "AL", bPick.x, bPick.y + 38f, small)
+        c.drawText(d.w.name, bPick.x, bPick.y + bPick.r + 28f, small)
     }
 
     /** Kafadan ve üst üste öldürme yazısı: nişangâhın altında, rakibi kapatmaz; büyük girer, yerine oturur, söner. */

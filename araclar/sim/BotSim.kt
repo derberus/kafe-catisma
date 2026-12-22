@@ -46,6 +46,7 @@ fun main(args: Array<String>) {
     bomba()
     yeniler()
     his()
+    yerden()
     kontrol()
     takim()
 }
@@ -381,6 +382,37 @@ private fun his() {
     // Kapalı alan: her haritada çatı altında ve açıkta örnek
     for (h in 0 until World.COUNT) { val q = Game(Sounds(), h); val r = q.world.indoor; q.input.commands.add(Input.START_MED); q.wantMap = h; if (h != 0) q.wantMode = Game.BOMB; q.update(dt); q.input.commands.add(Input.READY); q.update(dt)
         var ic = 0; var dis = 0; for (n in q.world.nodes) { q.player.x = n[0]; q.player.z = n[1]; q.player.y = 0f; val m = Game::class.java.getDeclaredMethod("feelRoom"); m.isAccessible = true; m.invoke(q); if (q.indoorK > 0.5f) ic++ else dis++ }; println("DBG his harita $h kapali=$ic acik=$dis alan=${r.toList()}") }
+}
+
+/** Yerdeki silahı alma: değiştirme, mermi, uzaklık, duvar, bomba elde, bıçakla ölen. */
+private fun yerden() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG al ${if (b) "tamam" else "HATA"}: $n")
+    val g = Game(Sounds()); val p = g.player
+    g.teamSize = 2; g.input.commands.add(Input.START_MED); g.update(dt); g.input.commands.add(Input.READY); g.update(dt)
+    val w = g.world
+    val (a, b) = run { for (a in w.nodes) for (b in w.nodes) { val d = hypot(a[0] - b[0], a[1] - b[1]); if (d in 3f..5f && w.clear(a[0], 0.2f, a[1], b[0], 0.2f, b[1])) return@run a to b }; error("yer yok") }
+    val ux = (b[0] - a[0]) / hypot(b[0] - a[0], b[1] - a[1]); val uz = (b[1] - a[1]) / hypot(b[0] - a[0], b[1] - a[1])
+    fun step(n: Int) = repeat(n) { for (o in g.fighters) if (o !== p) { o.x = 1.5f; o.z = 1.5f; o.blindT = 1f; o.cooldown = 1f }; p.hp = 100f; p.x = a[0]; p.z = a[1]; p.y = 0f; p.vx = 0f; p.vz = 0f; p.yaw = kotlin.math.atan2(ux, -uz); g.update(dt) }
+    fun lay(id: Int, l: Float, m: Int, r: Int) = Drop(Weapons.byId(id)!!, a[0] + ux * l, 0.1f, a[1] + uz * l, 0f, m, r).also { g.drops.add(it) }
+    fun take() { g.input.commands.add(Input.PICK); step(1) }
+    step(5); ok(g.pick == null, "yerde silah yokken dugme yok"); take(); ok(p.primary == null, "bos komut etkisiz")
+    val far = lay(2, 2.6f, 12, 40); step(40); ok(far.rest && g.pick == null, "uzaktaki alinmaz"); g.drops.clear()
+    val d = lay(2, 0.9f, 12, 40); step(40); ok(g.pick === d && !g.pickAmmo, "yakindaki alinir"); take()
+    ok(p.weapon.id == 2 && p.mag[1] == 12 && p.reserve[1] == 40 && g.drops.isEmpty(), "bos ele OT-556, kalan mermisiyle")
+    lay(4, 0.9f, 3, 7); step(40); take(); ok(p.weapon.id == 4 && p.mag[1] == 3 && g.drops.size == 1 && g.drops[0].w.id == 2 && g.drops[0].mag == 12, "degistirince eskisi yere duser")
+    step(80); ok(g.pick?.w?.id == 2, "birakilan geri alinabilir (${g.drops[0].rest})"); g.drops.clear()
+    lay(4, 0.9f, 5, 20); step(40); ok(g.pickAmmo, "ayni silahta mermi"); take(); ok(p.reserve[1] == 20 && g.drops[0].mag + g.drops[0].reserve == 12, "mermi eklendi ${p.reserve[1]}"); step(3); ok(g.pick == null, "mermi doluyken dugme yok"); g.drops.clear()
+    lay(6, 0.9f, 9, 30); step(40); g.input.commands.add(Input.GRENADE); step(5); ok(g.nadeOut && g.pick == null, "bomba eldeyken dugme yok"); g.input.commands.add(Input.CANCEL_NADE); step(5)
+    take(); ok(p.side.id == 6 && p.primary?.id == 4 && p.weapon.id == 6 && p.mag[0] == 9 && g.drops.any { it.w.id == 0 }, "tabanca yerine TK-9")
+    g.drops.clear(); val e = g.fighters.first { it.team == 1 }; e.give(Weapons.byId(8)!!); e.mag[1] = 4; e.slot = 2
+    val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, e, 500f, p, false, false, 1f, 0f, 2)
+    ok(g.drops.size == 1 && g.drops[0].w.id == 8 && g.drops[0].mag == 4, "bicakla olenin tufegi duser")
+    // Duvarın arkasındaki alınmaz
+    var wall = false
+    g.drops.clear()
+    search@ for (n in w.nodes) for (q in w.nodes) { val l = hypot(n[0] - q[0], n[1] - q[1]); if (l in 0.5f..1.6f && !w.clear(n[0], 1.66f, n[1], q[0], 0.12f, q[1])) { a[0] = n[0]; a[1] = n[1]; g.drops.add(Drop(Weapons.byId(1)!!, q[0], 0.05f, q[1], 0f)); step(30); ok(g.drops[0].y > 0.3f || g.pick == null, "engel arkasi alinmaz"); wall = true; break@search } }
+    if (!wall) println("DBG al duvarli yer bulunamadi, denenmedi")
 }
 
 /** El bombası: yol çizgisi gerçek atışla aynı mı, sokakta görünmez engele takılıyor mu, 6 saniye ve iptal çalışıyor mu. */

@@ -98,6 +98,7 @@ object HudSim {
         fxDump()
         g.player.nades[1] = 1; g.player.nades[2] = 2; g.input.commands.add(Input.GRENADE); g.update(dt); g.input.commands.add(Input.GRENADE); repeat(20) { g.update(dt); g.player.hp = 100f }; shot("16_sis_elde")
         g.award = "ÜÇLÜ!"; g.awardSub = "3 öldürme  •  kafadan"; g.awardT = 1.5f; g.hitMark = 0.2f; g.hitKill = true; shot("19_odul"); g.awardT = 0f; g.hitMark = 0f
+        g.pick = Drop(Weapons.byId(2)!!, 0f, 0f, 0f, 0f); shot("20_yerden_al"); g.pick = null
         g.flashT = 0.8f; shot("17_flas_etkisi"); g.flashT = 0f; g.player.nades[1] = 0; g.player.nades[2] = 0
         g.input.commands.add(Input.SLOT_KNIFE); repeat(4) { g.update(dt); g.player.hp = 100f }; shot("18_bicak"); g.input.commands.add(Input.SLOT_PISTOL); repeat(40) { g.update(dt); g.player.hp = 100f }
         // Kayıt kalıcı mı: yeni ekran aynı yerleri okur; dar ekranda da taşmaz

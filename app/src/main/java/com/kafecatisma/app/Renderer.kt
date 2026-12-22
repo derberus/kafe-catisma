@@ -1725,7 +1725,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.rotateM(model, 0, g.pitch, 1f, 0f, 0f)
             Matrix.rotateM(model, 0, g.roll, 0f, 0f, 1f)
             Matrix.translateM(model, 0, 0f, -gripY(g.w.id) - 0.04f, -gripZ(g.w.id) * 0.5f)
-            drawGun(gm, vp, lod = lodAt(g.x, g.z, 3f, 9f))
+            // Alınabilecek silah hafifçe parlar
+            drawGun(gm, vp, if (g === game.pick) 1.7f + 0.5f * sin(System.nanoTime() / 1000000L % 100000L * 0.007f) else 1f, lod = lodAt(g.x, g.z, 3f, 9f))
         }
         // Tüten sis kutusu yerde yatar
         for (g in game.clouds) {
