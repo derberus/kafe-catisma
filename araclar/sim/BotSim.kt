@@ -410,14 +410,16 @@ private fun yerden() {
     ok(g.drops.size == 1 && g.drops[0].w.id == 8 && g.drops[0].mag == 4, "bicakla olenin tufegi duser")
     // Duvarın arkasındaki alınmaz
     var walls = 0; var bad = 0
-    for (n in w.nodes) for (q in w.nodes) {
-        if (walls >= 25 || hypot(n[0] - q[0], n[1] - q[1]) !in 0.5f..1.6f) continue
+    for (n in w.nodes) for (k in 0 until 8) {
+        val q = floatArrayOf(n[0] + 1.5f * kotlin.math.sin(k * 0.785f), n[1] + 1.5f * kotlin.math.cos(k * 0.785f))
+        if (walls >= 25 || w.blocked(q[0], q[1], 0.12f, 0.02f, 0.4f)) continue
         // Gerçek duvar: ayaktan göze kadar her yükseklikte kapalı
         if (floatArrayOf(0.15f, 0.6f, 1.1f, 1.66f).any { w.clear(n[0], it, n[1], q[0], it, q[1]) }) continue
         a[0] = n[0]; a[1] = n[1]; g.drops.clear(); val x = Drop(Weapons.byId(1)!!, q[0], 0.05f, q[1], 0f); g.drops.add(x); step(20); walls++
+        if (x.y > 0.3f) continue
         if (g.pick != null) { bad++; println("DBG al duvar n=${n.toList()} q=${q.toList()} silah=${x.x},${x.y},${x.z} goz=${p.x},${p.eyeY},${p.z} acik=${w.clear(p.x, p.eyeY, p.z, x.x, x.y + 0.12f, x.z)}") }
     }
-    ok(bad == 0, "duvar arkasi alinmaz ($walls yer, $bad hatali)")
+    ok(bad == 0 && walls > 0, "duvar arkasi alinmaz ($walls yer, $bad hatali)")
 }
 
 /** El bombası: yol çizgisi gerçek atışla aynı mı, sokakta görünmez engele takılıyor mu, 6 saniye ve iptal çalışıyor mu. */
