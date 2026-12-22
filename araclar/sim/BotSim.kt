@@ -56,7 +56,7 @@ fun main() {
                                 stuck++
                                 val k = "${(f.x / 2).toInt() * 2},${(f.z / 2).toInt() * 2}"
                                 still[k] = (still[k] ?: 0) + 1
-                                if (size >= 3 && s.holdT <= 0f && dbg++ < 14) {
+                                if (false) {
                                     val n = if (s.pathI < s.path.size) g.world.nodes[s.path[s.pathI]] else null
                                     println("DBG %.2f,%.2f y=%.2f durum=%d hedef %.1f,%.1f yol=%d/%d sonraki=%s tutma=${s.holdT} hiz=%.2f takil=%.1f zemin=%.2f".format(f.x, f.z, f.y, s.state, s.goalX, s.goalZ, s.pathI, s.path.size, n?.let { "%.2f,%.2f".format(it[0], it[1]) }, f.speedNow, s.stuckT, g.world.groundAt(f.x, f.z, 0.27f, f.y)))
                                 }

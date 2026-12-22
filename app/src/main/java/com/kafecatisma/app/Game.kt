@@ -1386,7 +1386,8 @@ class Game(private val sounds: Sounds) {
         val s = b.ai ?: return null
         while (s.pathI < s.path.size) {
             val n = world.nodes[s.path[s.pathI]]
-            if (dist(n[0], n[1], b.x, b.z) < 0.5f) {
+            // Düğüme iyice yanaşmadan dönerse köşeye sürtüp takılır
+            if (dist(n[0], n[1], b.x, b.z) < (if (s.pathI == s.path.size - 1) 0.5f else 0.22f)) {
                 s.pathI++
                 continue
             }
