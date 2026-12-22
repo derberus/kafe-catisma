@@ -247,6 +247,7 @@ class Game(private val sounds: Sounds) {
     // Ölüm kamerası: önce öldüren gösterilir, sonra yaşayan takım arkadaşları izlenir
     /** İzlenen kişi; null ise kamera oyuncunun gözünde. */
     @Volatile var spec: Fighter? = null
+    var specInside = false
     var killer: Fighter? = null
     var killerHp = 0
     var killerHow = ""
@@ -595,7 +596,9 @@ class Game(private val sounds: Sounds) {
         val bz = -sz * 2.5f + sx * side
         val len = sqrt(bx * bx + by * by + bz * bz)
         world.raycast(f.x, fy, f.z, bx / len, by / len, bz / len, len + 0.25f, camHit)
-        val d = max(0.25f, (if (camHit.hit) camHit.t else len + 0.25f) - 0.25f)
+        val d = max(0.02f, (if (camHit.hit) camHit.t else len + 0.25f) - 0.25f)
+        // Sırtı duvardaysa kamera başına girer: o zaman bedeni çizilmez, gözünden bakılır
+        specInside = d < 0.8f
         camX = f.x + bx / len * d
         camY = fy + by / len * d
         camZ = f.z + bz / len * d

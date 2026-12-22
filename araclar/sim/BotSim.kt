@@ -126,7 +126,7 @@ private fun kontrol() {
                             if (guard % 60 == 0) { g.input.commands.add(Input.SPEC_NEXT); steps++ }
                         }
                     }
-                    check(!g.world.blocked(g.camX, g.camZ, 0.02f, g.camY - 0.42f, g.camY + 0.02f), "kamera duvarda")
+                    check(!g.world.blocked(g.camX, g.camZ, 0.005f, g.camY - 0.405f, g.camY + 0.005f), "kamera duvarda")
                     if (s != null) minCam = minOf(minCam, hypot(g.camX - s.x, g.camZ - s.z))
                 }
                 last = g.phase

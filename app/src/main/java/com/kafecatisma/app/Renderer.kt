@@ -402,6 +402,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             for (f in game.fighters) {
                 // Kendi bedenin yalnızca dışarıdan bakarken görünür
                 if (f === p && spec == null) continue
+                if (f === spec && game.specInside) continue
                 val dx = f.x - ex
                 val dz = f.z - ez
                 if (dx * fx + dz * fz < -1.5f && dx * dx + dz * dz > 4f) continue

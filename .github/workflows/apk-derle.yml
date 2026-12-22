@@ -78,3 +78,19 @@ jobs:
           K=app/src/main/java/com/kafecatisma/app
           kotlinc $K/World.kt $K/Weapons.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
           timeout 120 java -cp sim.jar com.kafecatisma.app.BotSimKt
+
+  # Arayüzü sahte Android üstünde çalıştırıp ekranları resme çizer
+  arayuz-denemesi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Arayüz denemesi
+        run: |
+          K=app/src/main/java/com/kafecatisma/app
+          kotlinc $K/World.kt $K/Weapons.kt $K/Game.kt $K/HudView.kt araclar/sim/BotSim.kt araclar/sim/hud -include-runtime -d hud.jar
+          timeout 100 java -Djava.awt.headless=true -cp hud.jar com.kafecatisma.app.HudSimKt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekranlar
+          path: hud
