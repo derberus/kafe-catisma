@@ -16,6 +16,7 @@ class Sounds {
     fun enemyPain(volume: Float, death: Boolean, voice: Boolean, flesh: Boolean) {}
     fun explosion(volume: Float) {}
     fun grenadeBounce(volume: Float) {}
+    fun casing(volume: Float, rate: Float) {}
     fun hurt() {}
     fun say(what: Int, volume: Float, rate: Float) { said.merge(what, 1, Int::plus) }
     fun announce(winner: Int) { said.merge(10 + winner, 1, Int::plus) }
@@ -25,6 +26,7 @@ class Sounds {
 /** Botları hızlandırılmış oynatır: temas süresi, takılma, yığılma ve kazanma oranı. Oyuncu yerinde durur. */
 private var dbg = 0
 fun main() {
+    bomba()
     kontrol()
     val dt = 1f / 30f
     (0 until 12).toList().parallelStream().forEach { job ->
@@ -138,4 +140,71 @@ private fun kontrol() {
         }
         println("DBG kontrol ${size}v$size hatalar=$bad oldurenSn=${killLens.map { "%.1f".format(it) }.distinct()} arkadasSn=%.0f gecis=$steps enYakinKamera=%.2f konusma=${snd.said}".format(mateSec, minCam))
     }
+}
+
+/** El bombası: yol çizgisi gerçek atışla aynı mı, sokakta görünmez engele takılıyor mu, 6 saniye ve iptal çalışıyor mu. */
+private fun bomba() {
+    val dt = 1f / 60f
+    val g = Game(Sounds())
+    val p = g.player
+    fun start() {
+        g.teamSize = 1
+        g.input.commands.add(Input.START_EASY); g.update(dt)
+        g.input.commands.add(Input.READY); g.update(dt)
+        // Rakip uzak köşede kalsın
+        for (f in g.fighters) if (f !== p) { f.x = 62f; f.z = 46f; f.grenades = 0 }
+    }
+    fun step() { for (f in g.fighters) if (f !== p) { f.x = 62f; f.z = 46f; f.hp = 100f }; g.update(dt) }
+    fun ok(b: Boolean, n: String) = println("DBG bomba ${if (b) "tamam" else "HATA"}: $n")
+    val r = java.util.Random(3)
+    var worst = 0f; var open = 0; var short = 0; var minFar = 99f; var maxFar = 0f; var n = 0; var maxH = 0f; var sameFuse = 0f
+    repeat(160) { k ->
+        start()
+        val nd = g.world.nodes[r.nextInt(g.world.nodes.size)]
+        p.x = nd[0]; p.z = nd[1]; p.y = 0f; p.hp = 100f; p.grenades = 1
+        val yaw = r.nextFloat() * 6.28f; val pitch = -0.1f + 0.15f * (k % 5)
+        g.input.commands.add(Input.GRENADE)
+        repeat(30) { step() }
+        g.input.fire = true
+        repeat(20 + r.nextInt(60)) { p.yaw = yaw; p.pitch = pitch; step() }
+        if (g.arcN < 2) { println("DBG bomba HATA: cizgi yok (${p.alive} ${g.phase} ${g.nadeOut} ${g.cookT})"); return@repeat }
+        val left = g.cookT
+        val arc = g.arc.copyOf(); val an = g.arcN
+        g.input.fire = false; p.yaw = yaw; p.pitch = pitch; step()
+        val b = g.grenades.lastOrNull() ?: return@repeat
+        sameFuse = maxOf(sameFuse, kotlin.math.abs(b.fuse - left))
+        val sx = b.x; val sz = b.z
+        // Çizginin sonuna en yakın geçiş
+        var near = 99f; var steps = 0; var far = 0f
+        while (g.grenades.contains(b) && steps++ < 600) {
+            val e = an * 3 - 3
+            near = minOf(near, kotlin.math.sqrt((b.x - arc[e]) * (b.x - arc[e]) + (b.y - arc[e + 1]) * (b.y - arc[e + 1]) + (b.z - arc[e + 2]) * (b.z - arc[e + 2])))
+            far = maxOf(far, hypot(b.x - sx, b.z - sz)); maxH = maxOf(maxH, b.y)
+            step(); p.hp = 100f
+        }
+        worst = maxOf(worst, near); n++
+        // Önü 14 m açık olan sokak atışları uzağa gitmeli
+        val dx = kotlin.math.sin(yaw); val dz = -kotlin.math.cos(yaw); val h = RayHit()
+        val inCafe = nd[0] in g.world.cafeX..g.world.cafeX + 24f && nd[1] in g.world.cafeZ..g.world.cafeZ + 16f
+        if (!inCafe && pitch >= 0.1f && listOf(0.1f, 0.7f, 1.5f, 3f, 5f).all { !g.world.raycast(nd[0], it, nd[1], dx, 0f, dz, 14f, h) }) {
+            open++; if (far < 9f) short++; minFar = minOf(minFar, far); maxFar = maxOf(maxFar, far)
+        }
+    }
+    println("DBG bomba atis=$n cizgiSapmasi=%.2f m acikSokak=$open kisa=$short menzil=%.1f-%.1f m tepe=%.1f m fitilFarki=%.3f".format(worst, minFar, maxFar, maxH, sameFuse))
+    ok(worst < 0.35f && n > 150, "cizgi gercek atisla ayni"); ok(open > 3 && short == 0, "acik alanda onune dusmuyor")
+    // 6 saniye elde tutunca patlar
+    start(); p.hp = 100f; p.grenades = 1; g.input.commands.add(Input.GRENADE); repeat(30) { step() }
+    g.input.fire = true; var t = 0
+    while (p.alive && t < 1000) { step(); t++ }
+    ok(t * dt in 5.9f..6.2f && !p.alive && p.grenades == 0, "elde patladi %.2f sn".format(t * dt)); g.input.fire = false
+    // İptal: bomba cepte kalır, basılı parmak ateş etmez, bırakıp basınca silah çalışır
+    start(); p.hp = 100f; p.grenades = 1; g.input.commands.add(Input.GRENADE); repeat(30) { step() }
+    val mag = p.mag[p.slot]
+    g.input.fire = true; repeat(60) { step() }; ok(g.cookT > 0f, "pim cekildi")
+    g.input.commands.add(Input.CANCEL_NADE); repeat(90) { step() }
+    ok(!g.nadeOut && p.grenades == 1 && g.grenades.isEmpty() && p.mag[p.slot] == mag, "iptal")
+    g.input.fire = false; repeat(5) { step() }; g.input.fire = true; repeat(5) { step() }
+    ok(p.mag[p.slot] == mag - 1 && g.casings.size == 1, "iptalden sonra silah ve kovan")
+    g.input.fire = false; repeat(120) { step() }
+    ok(g.casings.all { it.rest && it.y < 1.2f }, "kovan yerde durdu")
 }

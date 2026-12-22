@@ -1,6 +1,6 @@
 # Birinci şahıs kolları: tam ayrıntılı eller, her silah için ayrı tutuş (handpose.py).
 # Kullanım: blender -b --factory-startup --python export_arms.py -- <karakter.gltf> <arms.skn>
-# Klipler: fp_0 .. fp_4 (silah numarası), tek kare; köşeler silah uzayında, "gun" = kabza noktası.
+# Klipler: fp_0 .. fp_4 (silah numarası), fp_5 (el bombası), tek kare; köşeler silah uzayında, "gun" = kabza noktası.
 import bpy, sys, os, struct, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handpose as hp

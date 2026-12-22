@@ -49,6 +49,11 @@ class Fighter {
     var walkPhase = 0f
     var deadT = 0f
     var flash = 0f
+    /** Namlu alevinin bu atıştaki dönüşü. */
+    var flashRot = 0f
+    /** Elle kurulan silahta kovan, pompa/sürgü çekilince çıkar. */
+    var shellPend = false
+    var pumping = false
     var grenades = 0
     /** Otomatik silahı tek tek ateşleme (oyuncu seçer). */
     var singleMode = false
@@ -157,6 +162,7 @@ class Input {
         const val SLOT_PRIMARY = 8
         const val SLOT_PISTOL = 9
         const val BUY_GRENADE = 99
+        const val CANCEL_NADE = 40
         const val SPEC_NEXT = 30
         const val SPEC_PREV = 31
         const val START_EASY = 10
@@ -171,7 +177,22 @@ class Impact(val x: Float, val y: Float, val z: Float, val nx: Float, val ny: Fl
 class Grenade(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float, val owner: Fighter) {
     var fuse = 2.2f
     var spin = 0f
+    /** Sabit adımlı hesap için biriken süre. */
+    var acc = 0f
+    fun set(o: Grenade) { x = o.x; y = o.y; z = o.z; vx = o.vx; vy = o.vy; vz = o.vz }
 }
+/** Silahtan fırlayan boş kovan: 0 tabanca/makineli, 1 tüfek, 2 pompalı, 3 keskin nişancı. */
+class Casing(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float, val kind: Int, val mine: Boolean) {
+    var life = 9f
+    var yaw = Random.nextFloat() * 6.28f
+    var pitch = 0f
+    var spinY = (Random.nextFloat() - 0.5f) * 24f
+    var spinP = 14f + Random.nextFloat() * 16f
+    var bounces = 0
+    var rest = false
+}
+/** Patlamanın yerde bıraktığı is. */
+class Scorch(val x: Float, val y: Float, val z: Float) { var life = 20f }
 class Blast(val x: Float, val y: Float, val z: Float) { var life = 0f }
 /** Kan damlası: havada uçar, yere ya da duvara değince leke olur. */
 class Blood(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float) {
@@ -205,6 +226,11 @@ class Game(private val sounds: Sounds) {
 
         /** Seni öldüreni gösteren kameranın süresi. */
         const val KILLCAM = 5f
+
+        /** Pimi çekilen bombanın patlama süresi: elde tutulan zaman da sayılır. */
+        const val FUSE = 6f
+        const val THROW_SPEED = 15f
+        const val NADE_STEP = 0.01f
 
         // Telsiz konuşmaları
         const val V_KILL = 0
@@ -282,6 +308,25 @@ class Game(private val sounds: Sounds) {
     val impacts = ArrayList<Impact>()
     val grenades = ArrayList<Grenade>()
     val blasts = ArrayList<Blast>()
+    val casings = ArrayList<Casing>()
+    val scorches = ArrayList<Scorch>()
+    val fx = Fx()
+
+    // Oyuncunun elindeki bomba
+    /** Bomba elde mi (silah yerine)? */
+    @Volatile var nadeOut = false
+    /** Pim çekildiyse patlamaya kalan süre, yoksa -1. */
+    @Volatile var cookT = -1f
+    /** Elin yukarı kalkması ve atıştan sonra kolun savrulması için sayaçlar. */
+    var nadeRaise = 0f
+    var throwT = 0f
+    /** Bombanın izleyeceği yol: x, y, z sıralı noktalar. */
+    val arc = FloatArray(3 * 180)
+    var arcN = 0
+    /** Çizilen silahta namlu ucu ve kovan çıkışının dünyadaki yeri (Renderer yazar). */
+    val muzzlePos = FloatArray(3)
+    val portPos = FloatArray(3)
+    var gunDrawn = false
     val bloods = ArrayList<Blood>()
     val dmgTexts = java.util.concurrent.CopyOnWriteArrayList<DmgText>()
     var shake = 0f
@@ -332,6 +377,9 @@ class Game(private val sounds: Sounds) {
         tracers.clear()
         grenades.clear()
         blasts.clear()
+        casings.clear()
+        scorches.clear()
+        fx.clear()
         bloods.clear()
         dmgTexts.clear()
         // Her round en az bir el bombası
@@ -367,6 +415,7 @@ class Game(private val sounds: Sounds) {
 
     /** Yeni round tertemiz başlar: dürbün, çömelme, tepme, ateş biçimi ve ölüm kamerası önceki rounddan kalmaz. */
     private fun resetPlayerState() {
+        putAwayNade()
         aiming = false
         input.aim = false
         input.crouch = false
@@ -403,6 +452,8 @@ class Game(private val sounds: Sounds) {
         f.reloadT = 0f
         f.reloadStage = 0
         f.flash = 0f
+        f.shellPend = false
+        f.pumping = false
         f.hurtSayT = 0f
         f.helpSaid = false
         f.cooldown = 0f
@@ -457,6 +508,7 @@ class Game(private val sounds: Sounds) {
 
     private fun endRound(winner: Int, why: String) {
         if (phase != LIVE) return
+        putAwayNade()
         lastWinner = winner
         if (winner == 1) pScore++
         if (winner == 2) bScore++
@@ -705,16 +757,17 @@ class Game(private val sounds: Sounds) {
             c == Input.READY -> if (phase == BUY) { buyOpen = false; goLive() }
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
-            c == Input.RELOAD -> startReload(player)
+            c == Input.CANCEL_NADE -> cancelNade()
+            c == Input.RELOAD -> if (!nadeOut) startReload(player)
             c == Input.JUMP -> if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false }
-            c == Input.SWAP -> swap(player)
-            c == Input.SLOT_PRIMARY -> if (player.slot != 1) swap(player)
-            c == Input.SLOT_PISTOL -> if (player.slot != 0) swap(player)
+            c == Input.SWAP -> { cancelNade(); swap(player) }
+            c == Input.SLOT_PRIMARY -> { cancelNade(); if (player.slot != 1) swap(player) }
+            c == Input.SLOT_PISTOL -> { cancelNade(); if (player.slot != 0) swap(player) }
             c == Input.FIRE_MODE -> if (player.weapon.auto) {
                 player.singleMode = !player.singleMode
                 sounds.click(0.8f)
             }
-            c == Input.GRENADE -> if (phase == LIVE) throwGrenade(player, player.yaw, player.pitch + 0.12f, 12.5f)
+            c == Input.GRENADE -> if (nadeOut) cancelNade() else takeNade()
         }
     }
 
@@ -722,6 +775,8 @@ class Game(private val sounds: Sounds) {
         if (f.primary == null) return
         f.slot = 1 - f.slot
         f.reloadT = 0f
+        f.shellPend = false
+        f.pumping = false
         f.cooldown = 0.45f
         if (f === player) {
             aiming = false
@@ -761,6 +816,7 @@ class Game(private val sounds: Sounds) {
         recoilView -= back
 
         p.crouchWanted = input.crouch
+        if (nadeOut) input.aim = false
         aiming = input.aim && p.reloadT <= 0f
         move(p, input.moveX, input.moveY, dt, p.weapon.speed * (if (aiming) 0.6f else 1f))
         // Ayak sesi
@@ -774,7 +830,11 @@ class Game(private val sounds: Sounds) {
         bob += p.speedNow * dt * 1.9f
 
         tickWeapon(p, dt)
+        if (throwT > 0f) throwT -= dt
+        if (nadeOut) { updateNade(dt); return }
         val w = p.weapon
+        // Bomba iptal edilince basılı kalan parmak silahı ateşlemesin
+        if (nadeFinger) { if (input.fire) { triggerHeld = true; return } else nadeFinger = false }
         if (input.fire) {
             if (p.mag[p.slot] <= 0 && p.reloadT <= 0f) {
                 if (!triggerHeld) {
@@ -798,10 +858,15 @@ class Game(private val sounds: Sounds) {
     private fun tickWeapon(f: Fighter, dt: Float) {
         val cd0 = f.cooldown
         if (f.cooldown > 0f) f.cooldown -= dt
-        if (f.weapon.pellets > 1 && f.reloadT <= 0f && (f === player || hearVol(f) > 0.3f)) {
+        if (f.pumping && f.reloadT <= 0f) {
             // Pompanın çekilip itilme sesi (çizimdeki hareketle aynı anda)
-            if (cd0 > 0.60f && f.cooldown <= 0.60f) sounds.rackBack(1.05f)
-            if (cd0 > 0.38f && f.cooldown <= 0.38f && cd0 != 0.45f) sounds.slideForward(1.05f)
+            val near = f === player || hearVol(f) > 0.3f
+            if (near && cd0 > 0.60f && f.cooldown <= 0.60f) sounds.rackBack(1.05f)
+            if (cd0 > 0.38f && f.cooldown <= 0.38f) { f.pumping = false; if (near) sounds.slideForward(1.05f) }
+        }
+        if (f.shellPend && f.cooldown <= (if (f.weapon.pellets > 1) 0.56f else 0.95f)) {
+            f.shellPend = false
+            eject(f)
         }
         f.spreadHeat = max(0f, f.spreadHeat - dt * 4.5f)
         if (f.reloadT > 0f) {
@@ -908,6 +973,10 @@ class Game(private val sounds: Sounds) {
         // Biriken zamanı koru (ateş hızı kare hızına bağlı kalmasın)
         f.cooldown = if (f.cooldown < 0f && f.cooldown > -w.interval) f.cooldown + w.interval else w.interval
         f.flash = 0.06f
+        f.flashRot = Random.nextFloat() * 6.28f
+        f.pumping = w.pellets > 1
+        if (w.pellets > 1 || w.scope) f.shellPend = true else eject(f)
+        muzzleSmoke(f)
         val spread = Math.toRadians(spreadDeg(f).toDouble()).toFloat()
         f.spreadHeat += 1f
         val ox = f.x
@@ -1098,6 +1167,7 @@ class Game(private val sounds: Sounds) {
                 killerHp = kotlin.math.ceil(from.hp).toInt()
                 killerHow = how
                 killT = if (from === f) 0f else KILLCAM
+                putAwayNade()
             }
             layDown(f)
             val solo = teamSize == 1
@@ -1163,17 +1233,193 @@ class Game(private val sounds: Sounds) {
         val sx = f.x + sin(yaw) * 0.3f
         val sz = f.z - cos(yaw) * 0.3f
         grenades.add(Grenade(sx, f.eyeY - 0.1f, sz, dx * speed + f.vx * 0.5f, dy * speed + 1.2f, dz * speed + f.vz * 0.5f, f))
-        if (f === player) {
-            aiming = false
-            input.aim = false
-            sounds.rackBack(1.5f)
-        }
         say(f, V_NADE)
+    }
+
+    // ---- Oyuncunun bombası: ele al → ateşe basılı tut (pim çekilir, 6 sn) → bırakınca atılır ----
+
+    private var nadeFinger = false
+    private var arcClock = 0f
+
+    private fun takeNade() {
+        if (phase != LIVE) return
+        if (player.grenades <= 0) { showMsg("El bomban yok"); return }
+        nadeOut = true
+        cookT = -1f
+        nadeRaise = 0.35f
+        throwT = 0f
+        arcN = 0
+        aiming = false
+        input.aim = false
+        player.reloadT = 0f
+        player.shellPend = false
+        player.pumping = false
+        triggerHeld = true
+        sounds.magOut(1.3f)
+    }
+
+    private fun putAwayNade() {
+        nadeOut = false
+        cookT = -1f
+        throwT = 0f
+        arcN = 0
+    }
+
+    /** Vazgeç: pim yerine takılır, bomba cepte kalır, silah ele gelir. */
+    private fun cancelNade() {
+        if (!nadeOut) return
+        putAwayNade()
+        nadeFinger = true
+        player.cooldown = player.weapon.interval + 0.35f
+        sounds.magIn(1.3f)
+    }
+
+    private fun updateNade(dt: Float) {
+        val p = player
+        if (nadeRaise > 0f) nadeRaise -= dt
+        if (cookT < 0f) {
+            if (!input.fire) triggerHeld = false
+            else if (!triggerHeld && nadeRaise <= 0f) {
+                cookT = FUSE
+                sounds.rackBack(1.7f)
+            }
+            if (cookT < 0f) return
+        }
+        val before = cookT
+        cookT -= dt
+        if (cookT <= 0f) {
+            // Çok bekledi: elinde patladı
+            putAwayNade()
+            nadeFinger = true
+            p.grenades--
+            explode(Grenade(p.x, p.y + p.height * 0.55f, p.z, 0f, 0f, 0f, p))
+            return
+        }
+        // Her saniye, son iki saniyede yarım saniyede bir tık sesi
+        val k = if (cookT < 2f) 2f else 1f
+        if ((before * k).toInt() != (cookT * k).toInt()) sounds.click(if (cookT < 2f) 1f else 0.6f)
+        val g = aimedNade()
+        if (input.fire) { predict(g); return }
+        g.fuse = cookT
+        grenades.add(g)
+        p.grenades--
+        putAwayNade()
+        throwT = 0.4f
+        triggerHeld = false
+        p.cooldown = p.weapon.interval + 0.75f
+        sounds.slideForward(1.5f)
+        say(p, V_NADE)
+    }
+
+    /** Şu anki bakışla atılacak bomba: sağ elden çıkar, bakılan yönün biraz üstüne gider. */
+    private fun aimedNade(): Grenade {
+        val p = player
+        val pi = (p.pitch + 0.12f).coerceAtMost(1.45f)
+        val dx = sin(p.yaw) * cos(pi)
+        val dz = -cos(p.yaw) * cos(pi)
+        var sx = p.x + sin(p.yaw) * 0.25f + cos(p.yaw) * 0.16f
+        var sz = p.z - cos(p.yaw) * 0.25f + sin(p.yaw) * 0.16f
+        var sy = p.eyeY - 0.08f
+        if (solidAt(sx, sy, sz)) { sx = p.x; sz = p.z; if (solidAt(sx, sy, sz)) sy = p.y + p.height * 0.6f }
+        return Grenade(sx, sy, sz, dx * THROW_SPEED + p.vx * 0.5f, sin(pi) * THROW_SPEED + 1.2f, dz * THROW_SPEED + p.vz * 0.5f, p)
+    }
+
+    private val ghostNade = Grenade(0f, 0f, 0f, 0f, 0f, 0f, player)
+
+    /** Yol çizgisi gerçek atışla aynı hesabı kullanır: ikinci yere değişe, durmaya ya da patlamaya kadar. */
+    private fun predict(from: Grenade) {
+        val g = ghostNade
+        g.set(from)
+        arc[0] = g.x; arc[1] = g.y; arc[2] = g.z
+        var n = 1
+        var i = 0
+        var hits = 0
+        val steps = (min(cookT, 3.4f) / NADE_STEP).toInt()
+        while (i < steps && n < arc.size / 3) {
+            val vy = g.vy
+            val hit = stepNade(g)
+            i++
+            if (hit > 0f || i % 3 == 0) { arc[n * 3] = g.x; arc[n * 3 + 1] = g.y; arc[n * 3 + 2] = g.z; n++ }
+            if (vy < 0f && g.vy >= 0f && ++hits >= 2) break
+        }
+        arcN = n
+    }
+
+    /** Boş kovan sağa ve yukarı fırlar. */
+    private fun eject(f: Fighter) {
+        if (f !== player && earDist(f.x, f.z) > 16f) return
+        val w = f.weapon
+        val kind = if (w.pellets > 1) 2 else if (w.scope) 3 else if (w.id == 2) 1 else 0
+        val yaw = f.yaw
+        val fx = sin(yaw)
+        val fz = -cos(yaw)
+        val rx = cos(yaw)
+        val rz = sin(yaw)
+        val x: Float
+        val y: Float
+        val z: Float
+        if (f === player && gunDrawn) { x = portPos[0]; y = portPos[1]; z = portPos[2] } else {
+            x = f.x + fx * 0.35f + rx * 0.16f; y = f.eyeY - 0.22f; z = f.z + fz * 0.35f + rz * 0.16f
+        }
+        val side = 1.5f + Random.nextFloat() * 0.9f
+        val fw = -0.45f + Random.nextFloat() * 0.5f
+        casings.add(Casing(x, y, z, rx * side + fx * fw + f.vx, 1.5f + Random.nextFloat() * 0.9f, rz * side + fz * fw + f.vz, kind, f === player))
+        if (casings.size > 45) casings.removeAt(0)
+    }
+
+    private fun muzzleSmoke(f: Fighter) {
+        if (f !== player && earDist(f.x, f.z) > 16f) return
+        val yaw = f.yaw
+        val pi = if (f === player) f.pitch else f.ai?.aimPitch ?: 0f
+        val dx = sin(yaw) * cos(pi)
+        val dy = sin(pi)
+        val dz = -cos(yaw) * cos(pi)
+        val k = if (f.weapon.pellets > 1 || f.weapon.scope) 1.7f else 1f
+        if (f === player) { if (gunDrawn) fx.gunSmoke(muzzlePos[0], muzzlePos[1], muzzlePos[2], dx, dy, dz, k * 0.7f) }
+        else fx.gunSmoke(f.x + dx * 0.85f + cos(yaw) * 0.12f, f.eyeY - 0.15f + dy * 0.85f, f.z + dz * 0.85f + sin(yaw) * 0.12f, dx, dy, dz, k)
+    }
+
+    private fun updateCasings(dt: Float) {
+        for (c in casings) {
+            c.life -= dt
+            if (c.rest) continue
+            c.vy -= 9.8f * dt
+            val nx = c.x + c.vx * dt
+            val nz = c.z + c.vz * dt
+            if (solidAt(nx, c.y + 0.07f, nz)) { c.vx *= -0.3f; c.vz *= -0.3f } else { c.x = nx; c.z = nz }
+            c.y += c.vy * dt
+            c.yaw += c.spinY * dt
+            c.pitch += c.spinP * dt
+            val r = if (c.kind == 2) 0.014f else 0.008f
+            val g = world.groundAt(c.x, c.z, 0.005f, c.y - 0.35f) + r
+            if (c.y > g || c.vy > 0f) continue
+            c.y = g
+            if (c.bounces == 0 && (c.mine || earDist(c.x, c.z) < 5f)) sounds.casing(if (c.mine) 0.35f else 0.2f, if (c.kind == 2) 0.7f else 1f)
+            c.bounces++
+            c.vy = -c.vy * 0.36f
+            c.vx *= 0.6f
+            c.vz *= 0.6f
+            c.spinP *= 0.6f
+            if (c.vy < 0.45f || c.bounces > 4) { c.rest = true; c.pitch = 0f }
+        }
+        casings.removeAll { it.life <= 0f }
+    }
+
+    /** 1 metrelik karelere bölünmüş kutular: yol çizgisi her karede yüzlerce nokta sorar. */
+    private val cells: Array<ArrayList<Box>> by lazy {
+        val w = world.W.toInt()
+        val d = world.D.toInt()
+        Array(w * d) { ArrayList<Box>() }.also { g ->
+            for (b in world.solids) {
+                for (j in max(0, (b.z0 - 0.06f).toInt())..min(d - 1, (b.z1 + 0.06f).toInt()))
+                    for (i in max(0, (b.x0 - 0.06f).toInt())..min(w - 1, (b.x1 + 0.06f).toInt())) g[j * w + i].add(b)
+            }
+        }
     }
 
     private fun solidAt(x: Float, y: Float, z: Float): Boolean {
         if (x < 0.05f || z < 0.05f || x > world.W - 0.05f || z > world.D - 0.05f) return true
-        for (b in world.solids) {
+        for (b in cells[z.toInt() * world.W.toInt() + x.toInt()]) {
             if (x > b.x0 - 0.05f && x < b.x1 + 0.05f && y > b.y0 - 0.05f && y < b.y1 + 0.05f && z > b.z0 - 0.05f && z < b.z1 + 0.05f) return true
         }
         return false
@@ -1186,6 +1432,10 @@ class Game(private val sounds: Sounds) {
         // Patlamalar
         for (b in blasts) b.life += dt
         blasts.removeAll { it.life > 1.2f }
+        for (s in scorches) s.life -= dt
+        scorches.removeAll { it.life <= 0f }
+        fx.update(dt)
+        updateCasings(dt)
         // Kan
         for (b in bloods) {
             b.life -= dt
@@ -1211,26 +1461,12 @@ class Game(private val sounds: Sounds) {
         while (it.hasNext()) {
             val g = it.next()
             g.fuse -= dt
-            val steps = 3
-            val h = dt / steps
-            repeat(steps) {
-                g.vy -= 12f * h
-                var nx = g.x + g.vx * h
-                if (solidAt(nx, g.y, g.z)) { g.vx = -g.vx * 0.45f; nx = g.x; bounce(g) }
-                var nz = g.z + g.vz * h
-                if (solidAt(nx, g.y, nz)) { g.vz = -g.vz * 0.45f; nz = g.z; bounce(g) }
-                var ny = g.y + g.vy * h
-                if (ny < 0.06f || solidAt(nx, ny, nz) || ny > 2.95f) {
-                    if (g.vy < 0f) {
-                        g.vx *= 0.65f
-                        g.vz *= 0.65f
-                    }
-                    g.vy = -g.vy * 0.4f
-                    if (abs(g.vy) < 0.6f) g.vy = 0f
-                    ny = g.y.coerceAtLeast(0.06f)
-                    bounce(g)
-                }
-                g.x = nx; g.y = ny; g.z = nz
+            // Kare hızından bağımsız sabit adım: atış, yol çizgisiyle birebir aynı gider
+            g.acc += dt
+            while (g.acc >= NADE_STEP) {
+                g.acc -= NADE_STEP
+                val hit = stepNade(g)
+                if (hit > 1.2f) bounce(g, hit)
             }
             g.spin += dt * sqrt(g.vx * g.vx + g.vz * g.vz) * 6f
             if (g.fuse <= 0f) {
@@ -1240,20 +1476,43 @@ class Game(private val sounds: Sounds) {
         }
     }
 
-    private fun bounce(g: Grenade) {
-        val sp = sqrt(g.vx * g.vx + g.vy * g.vy + g.vz * g.vz)
-        if (sp > 1.5f) {
-            val v = (1f - earDist(g.x, g.z) / 18f).coerceIn(0.05f, 0.8f) * min(1f, sp / 8f)
-            sounds.grenadeBounce(v)
+    /** Bombayı bir adım ilerletir; çarptıysa çarpma hızını döndürür. Tavan yalnızca gerçekten tavan olan yerdedir. */
+    private fun stepNade(g: Grenade): Float {
+        val h = NADE_STEP
+        var hit = 0f
+        g.vy -= 12f * h
+        var nx = g.x + g.vx * h
+        if (solidAt(nx, g.y, g.z)) { hit = abs(g.vx); g.vx = -g.vx * 0.45f; nx = g.x }
+        var nz = g.z + g.vz * h
+        if (solidAt(nx, g.y, nz)) { hit = max(hit, abs(g.vz)); g.vz = -g.vz * 0.45f; nz = g.z }
+        var ny = g.y + g.vy * h
+        if (ny < 0.06f || solidAt(nx, ny, nz)) {
+            val v = abs(g.vy)
+            hit = max(hit, v)
+            if (g.vy < 0f) {
+                // Sert düşüşte hız kaybeder, sonra yuvarlanarak yavaşlar
+                val k = if (v > 0.7f) 0.68f else 0.965f
+                g.vx *= k
+                g.vz *= k
+            }
+            g.vy = if (v > 0.7f) -g.vy * 0.4f else 0f
+            ny = g.y.coerceAtLeast(0.06f)
         }
+        g.x = nx; g.y = ny; g.z = nz
+        return hit
     }
+
+    private fun bounce(g: Grenade, speed: Float) =
+        sounds.grenadeBounce((1f - earDist(g.x, g.z) / 18f).coerceIn(0.05f, 0.8f) * min(1f, speed / 8f))
 
     private fun explode(g: Grenade) {
         blasts.add(Blast(g.x, g.y + 0.1f, g.z))
         val d = earDist(g.x, g.z)
         sounds.explosion((1f - d / 30f).coerceIn(0.25f, 1f))
         shake = max(shake, (1f - d / 14f).coerceIn(0f, 1f))
-        impacts.add(Impact(g.x, 0.005f, g.z, 0f, 1f, 0f).also { it.life = 15f })
+        val floor = world.groundAt(g.x, g.z, 0.05f, g.y)
+        fx.explosion(g.x, g.y + 0.1f, g.z, floor)
+        if (g.y - floor < 1.2f) scorches.add(Scorch(g.x, floor, g.z))
         botHear(g.x, g.z, -1)
         val radius = 5.5f
         for (f in fighters.toList()) {

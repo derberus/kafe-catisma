@@ -27,6 +27,8 @@ object HudSim {
         fun moveTo(x: Float, y: Float) = hud.onTouchEvent(MotionEvent(MotionEvent.ACTION_MOVE, 0, x, y))
         fun up() = hud.onTouchEvent(MotionEvent(MotionEvent.ACTION_UP, 0, 0f, 0f))
         fun tap(x: Float, y: Float) { down(x, y); up() }
+        /** Ateş basılıyken ikinci parmakla iptale dokunur. */
+        fun up0() { hud.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 1, 290f, 432f)); g.update(dt); up(); g.update(dt) }
         fun ok(b: Boolean, n: String) = println("DBG hud ${if (b) "tamam" else "HATA"}: $n")
 
         // Ayarlardan düğme taşıma: ateşi yukarı, zıplamayı sola
@@ -55,6 +57,14 @@ object HudSim {
         for (i in 0..5) g.feed.add(Feed("Murat", i % 2, "", "Kurt", 1 - i % 2, i, i == 0 || i == 2 || i == 4))
         shot("12_olum_mesajlari"); g.feed.clear()
         g.aimName = "Pençe"; shot("5_oyun")
+        // Bomba elde: önce bekler, basılı tutunca süre ve çizgi; sonra iptal düğmesi
+        for (f in g.fighters) if (f.team == 1) { f.x = 62f; f.z = 46f }
+        g.player.hp = 100f; g.player.grenades = 1
+        g.input.commands.add(Input.GRENADE); repeat(14) { g.update(dt); g.player.hp = 100f }; shot("13_bomba_elde")
+        down(1600f, 420f); repeat(75) { g.update(dt); g.player.hp = 100f }; shot("14_bomba_sure"); ok(g.cookT > 0f && g.arcN > 2, "bomba suresi")
+        repeat(60) { g.update(dt); g.player.hp = 100f }; shot("15_bomba_son"); up0()
+        ok(!g.nadeOut && g.player.grenades == 1, "bomba iptal")
+        fxDump()
         // Kayıt kalıcı mı: yeni ekran aynı yerleri okur; dar ekranda da taşmaz
         HudView(ctx, g).also { it.size(1600, 900) }.let { shot("6_dar_ekran", it, 1600, 900) }
 
@@ -83,5 +93,34 @@ object HudSim {
         tap(1000f, 820f); tap(1000f, 580f); tap(1160f, 50f); tap(850f, 50f); tap(1200f, 725f)
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == (W - 205f) / W, "eski haline dondu")
     }
+}
+/** Efektlerin köşe dökümü: gerçek gölgelendiriciyle bilgisayarda resme çevrilir. */
+private fun fxDump() {
+    fun cam(fx: Fx, e: FloatArray, yaw: Float, pitch: Float) {
+        val s = kotlin.math.sin(yaw); val c = kotlin.math.cos(yaw); val sp = kotlin.math.sin(pitch); val cp = kotlin.math.cos(pitch)
+        fx.begin(c, 0f, s, -s * sp, cp, c * sp, e[0], e[1], e[2])
+    }
+    fun save(fx: Fx, n: String) {
+        val b = java.nio.ByteBuffer.allocate(fx.n * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until fx.n) b.putFloat(fx.out[i])
+        File("hud/fx_$n.bin").writeBytes(b.array())
+    }
+    // Batı caddesi: kamera (12.5, 1.6, 42) kuzeye bakar, patlama 8 m önde
+    val e = floatArrayOf(12.5f, 1.6f, 42f)
+    val fx = Fx()
+    fx.explosion(12.5f, 0.16f, 34f, 0f)
+    var t = 0f; val at = listOf(0.05f, 0.12f, 0.25f, 0.45f, 0.9f, 1.8f); var k = 0
+    while (k < at.size) { fx.update(1f / 60f); t += 1f / 60f; if (t >= at[k]) { cam(fx, e, 0f, 0f); fx.writeParts(); save(fx, "patlama$k"); println("DBG fx patlama$k parca=${fx.alive} kose=${fx.n / 10}"); k++ } }
+    val m = Fx(); cam(m, e, 0f, 0f)
+    m.muzzle(11.7f, 1.45f, 39.5f, 0.35f, 0f, 0.937f, 0.19f, 0.7f, 1f); m.muzzle(13.3f, 1.45f, 39.5f, 1f, 0f, 0f, 0.19f, 2.1f, 0.7f); m.muzzle(12.5f, 1.45f, 39.5f, 0f, 0f, -1f, 0.13f, 4f, 1f)
+    save(m, "namlu")
+    val g = Game(Sounds()); g.teamSize = 1
+    g.input.commands.add(Input.START_EASY); g.update(0.016f); g.input.commands.add(Input.READY); g.update(0.016f)
+    val p = g.player
+    fun hold() { p.x = e[0]; p.z = e[2]; p.y = 0f; p.vx = 0f; p.vz = 0f; p.yaw = 0f; p.pitch = 0.12f; p.hp = 100f }
+    p.grenades = 1; g.input.commands.add(Input.GRENADE)
+    repeat(40) { hold(); g.update(0.016f) }; g.input.fire = true; repeat(50) { hold(); g.update(0.016f) }
+    cam(g.fx, e, 0f, 0.12f); g.fx.path(g.arc, g.arcN, 0f, 0.8f); save(g.fx, "cizgi")
+    println("DBG fx cizgi nokta=${g.arcN} son=${g.arc[g.arcN * 3 - 3]} ${g.arc[g.arcN * 3 - 2]} ${g.arc[g.arcN * 3 - 1]}")
 }
 fun main() = HudSim.run()

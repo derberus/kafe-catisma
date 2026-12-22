@@ -113,13 +113,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bJump = Btn("zipla", "Zıpla", 58f)
     private val bReload = Btn("doldur", "Doldur", 52f)
     private val bNade = Btn("bomba", "Bomba", 54f)
+    private val bCancel = Btn("iptal", "Bomba iptal", 58f)
     private val bJoy = Btn("joystick", "Yürüme", 110f)
     private val bScore = Btn("tablo", "Tablo", 36f)
     private val bSlot1 = Btn("silah1", "Ana silah", 157f, 39f)
     private val bSlot2 = Btn("silah2", "Tabanca", 157f, 39f)
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bCancel, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -183,6 +184,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bAim, vw - 105f, 400f)
         put(bNade, vw - 250f, 330f)
         put(bReload, vw - 375f, 590f)
+        put(bCancel, 290f, 432f)
         put(bJump, vw - 92f, 815f)
         put(bCrouch, vw - 238f, 830f)
         put(bJoy, 220f, 650f)
@@ -322,6 +324,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 return
             }
             game.phase == Game.BUY && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
+            game.nadeOut && bCancel.hit(x, y) -> { input.commands.add(Input.CANCEL_NADE); return }
             bFire.hit(x, y) || bFire2.hit(x, y) -> {
                 roles[id] = ROLE_FIRE
                 input.fire = true
@@ -844,23 +847,64 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fill.color = if (firing) Color.argb(200, 70, 70, 76) else Color.argb(120, 20, 20, 24)
         c.drawCircle(bFire.x, bFire.y, bFire.r, fill)
         ring(c, bFire.x, bFire.y, bFire.r, if (firing) Color.rgb(255, 200, 80) else Color.argb(220, 255, 255, 255))
-        iconBullet(c, bFire.x, bFire.y, 62f)
+        val nade = game.nadeOut
+        if (nade) iconGrenade(c, bFire.x, bFire.y, 58f, true) else iconBullet(c, bFire.x, bFire.y, 62f)
         fill.color = Color.argb(100, 20, 20, 24)
         c.drawCircle(bFire2.x, bFire2.y, bFire2.r, fill)
         ring(c, bFire2.x, bFire2.y, bFire2.r, Color.argb(200, 255, 200, 80))
-        iconBullet(c, bFire2.x, bFire2.y, 40f)
+        if (nade) iconGrenade(c, bFire2.x, bFire2.y, 36f, true) else iconBullet(c, bFire2.x, bFire2.y, 40f)
 
         roundBtn(c, bAim, input.aim)
         iconScope(c, bAim.x, bAim.y, 34f, w.scope)
         roundBtn(c, bReload, p.reloadT > 0f)
         iconReload(c, bReload.x, bReload.y, 30f, if (p.reloadT > 0f) 1f - p.reloadT / w.reload else -1f)
-        roundBtn(c, bNade, false, p.grenades > 0)
+        roundBtn(c, bNade, nade, p.grenades > 0)
         iconGrenade(c, bNade.x, bNade.y, 32f, p.grenades > 0)
         badge(c, bNade.x + 38f, bNade.y + 38f, p.grenades.toString())
         roundBtn(c, bCrouch, input.crouch)
         iconCrouch(c, bCrouch.x, bCrouch.y, 32f)
         roundBtn(c, bJump, false)
         iconJump(c, bJump.x, bJump.y, 34f)
+        if (nade) drawNade(c)
+    }
+
+    /** Bomba eldeyken: iptal düğmesi, kullanım yazısı ve patlamaya kalan süre. */
+    private fun drawNade(c: Canvas) {
+        fill.color = Color.argb(215, 170, 35, 30)
+        c.drawCircle(bCancel.x, bCancel.y, bCancel.r, fill)
+        ring(c, bCancel.x, bCancel.y, bCancel.r, Color.WHITE)
+        icon.strokeWidth = 8f
+        icon.color = Color.WHITE
+        c.drawLine(bCancel.x - 17f, bCancel.y - 26f, bCancel.x + 17f, bCancel.y + 8f, icon)
+        c.drawLine(bCancel.x + 17f, bCancel.y - 26f, bCancel.x - 17f, bCancel.y + 8f, icon)
+        small.textAlign = Paint.Align.CENTER
+        small.textSize = 22f
+        small.color = Color.WHITE
+        c.drawText("İPTAL", bCancel.x, bCancel.y + 38f, small)
+        small.textSize = 26f
+        val t = game.cookT
+        val cx = vw / 2f
+        if (t < 0f) {
+            c.drawText("Ateşe basılı tut, bırakınca atılır", cx, 640f, small)
+        } else {
+            val hot = t < 2f
+            val col = if (hot) Color.rgb(255, 80, 60) else if (t < 4f) Color.rgb(255, 190, 70) else Color.WHITE
+            val r = 46f
+            val cy = 330f
+            fill.color = Color.argb(150, 0, 0, 0)
+            c.drawCircle(cx, cy, r + 8f, fill)
+            icon.color = Color.argb(70, 255, 255, 255)
+            c.drawCircle(cx, cy, r, icon)
+            icon.color = col
+            arcRect.set(cx - r, cy - r, cx + r, cy + r)
+            c.drawArc(arcRect, -90f, 360f * (t / Game.FUSE).coerceIn(0f, 1f), false, icon)
+            text.color = col
+            c.drawText("%.1f".format(t), cx, cy + 12f, text)
+            text.color = Color.WHITE
+            if (hot) { small.color = col; c.drawText("AT!", cx, cy + 92f, small) }
+        }
+        icon.color = Color.WHITE
+        small.color = Color.argb(230, 255, 255, 255)
     }
 
     // ================= Simgeler =================

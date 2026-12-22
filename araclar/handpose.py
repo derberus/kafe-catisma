@@ -3,7 +3,7 @@
 import numpy as np, math
 
 FINGERS = ['index', 'middle', 'ring', 'pinky']
-GRIP = {0: (-.01, .075), 1: (-.045, .055), 2: (-.02, .2), 3: (-.03, .195), 4: (0., .265)}  # oyundaki gripY/gripZ ile aynı
+GRIP = {0: (-.01, .075), 1: (-.045, .055), 2: (-.02, .2), 3: (-.03, .195), 4: (0., .265), 5: (0., 0.)}  # oyundaki gripY/gripZ ile aynı
 
 def nrm(v): v = np.asarray(v, float); return v / np.linalg.norm(v)
 
@@ -34,6 +34,9 @@ POSES = {
     2: dict(r=right((.004, -.006, .216)), l=under((-.014, .055, -.12), (-.18, -.13, .10))),
     3: dict(r=right((.014, -.024, .212)), l=under((-.002, -.010, -.215), (-.18, -.19, .02))),
     4: dict(r=right((.006, .008, .285), (-.35, -.55, -.75)), l=under((-.012, .034, -.09), (-.18, -.15, .13))),
+    # el bombası: sağ avuç gövdeyi arkadan sarar; sol el aşağıda, ekran dışında
+    5: dict(r=P((.031, -.004, .017), (-.86, .02, -.5), (-.32, .62, -.72), (42, 58, 38), (30, 25, 20), (.10, -.28, .20)),
+            l=P((-.26, -.36, .06), (.9, .2, .1), (.1, -.2, -.95), (40, 55, 30), (20, 10, 10), (-.10, -.25, .25))),
 }
 
 class Hands:
