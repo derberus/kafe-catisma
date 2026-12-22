@@ -2,7 +2,7 @@ name: APK Derle
 
 on:
   push:
-    branches: [main]
+    branches: [main, deneme]
   workflow_dispatch:
 
 permissions:
@@ -55,9 +55,11 @@ jobs:
           path: world_dump.txt
 
       - name: APK dosyasını adlandır
+        if: github.ref == 'refs/heads/main'
         run: cp app/build/outputs/apk/debug/app-debug.apk KafeCatisma.apk
 
       - name: Sürüm olarak yayınla
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
@@ -65,3 +67,14 @@ jobs:
           body: ${{ github.event.head_commit.message }}
           files: KafeCatisma.apk
           make_latest: true
+
+  # Botları ekransız oynatıp ölçer (temas süresi, takılma, yığılma)
+  bot-denemesi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Bot denemesi
+        run: |
+          K=app/src/main/java/com/kafecatisma/app
+          kotlinc $K/World.kt $K/Weapons.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
+          timeout 120 java -cp sim.jar com.kafecatisma.app.BotSimKt

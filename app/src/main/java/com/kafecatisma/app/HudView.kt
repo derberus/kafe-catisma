@@ -122,7 +122,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fireX = vw - 205f
         fireY = 615f
         fire2X = 120f
-        fire2Y = 330f
+        fire2Y = 405f
         bAim.apply { x = vw - 105f; y = 400f; r = 58f }
         bNade.apply { x = vw - 250f; y = 330f; r = 54f }
         bReload.apply { x = vw - 375f; y = 590f; r = 52f }
@@ -414,7 +414,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.color = Color.WHITE
         val t = max(0f, game.phaseT).toInt()
         val time = when (game.phase) {
-            Game.BUY -> "Satın alma: $t"
+            Game.BUY -> if (solo) "Satın alma: $t" else "$t sn"
             Game.LIVE -> "%d:%02d".format(t / 60, t % 60)
             else -> ""
         }

@@ -101,6 +101,10 @@ class Brain {
     var stuckT = 0f
     var nadeT = 0f
     var visT = 0f
+    var holdT = 0f
+    var holdYaw = 0f
+    var hearT = 0f
+    var stuckN = 0
     var seenY = -1f
     var target: Fighter? = null
     var aimYaw = 0f
@@ -261,7 +265,7 @@ class Game(private val sounds: Sounds) {
         // Her round en az bir el bombası
         for (f in fighters) f.grenades = max(f.grenades, 1)
         // Doğma: oyuncunun takımı batı caddesinde, rakipler depoda ya da arka sokakta
-        val enemySet = world.enemySpawns[Random.nextInt(world.enemySpawns.size)]
+        val enemySet = world.enemySpawns[Random.nextInt(world.enemySpawns.size)].toList().shuffled()
         var ai = 0
         var ei = 0
         for (f in fighters) {
@@ -275,6 +279,10 @@ class Game(private val sounds: Sounds) {
             b.state = B_PATROL
             b.path = IntArray(0)
             b.target = null
+            b.seenY = -1f
+            b.holdT = 0f
+            b.hearT = 0f
+            b.stuckN = 0
             b.nadeT = 4f + Random.nextFloat() * 6f
         }
         hurtT = 0f
@@ -460,7 +468,13 @@ class Game(private val sounds: Sounds) {
         phaseT = ROUND_TIME
         buyOpen = false
         showMsg("BAŞLA!")
-        for (f in fighters) if (f.ai != null) botPickPatrol(f)
+        // Rakipler hep birden koşmaz: her biri kısa, farklı bir süre bekleyip ayrı yöne çıkar
+        for (f in fighters) {
+            val s = f.ai ?: continue
+            botPickPatrol(f)
+            s.holdT = if (f.team == player.team) Random.nextFloat() * 0.8f else 1f + Random.nextFloat() * 4f
+            s.holdYaw = f.yaw
+        }
     }
 
     private fun teamHp(t: Int) = fighters.filter { it.team == t }.sumOf { it.hp.toDouble() }.toFloat()
@@ -839,8 +853,7 @@ class Game(private val sounds: Sounds) {
                 b.lastX = from.x
                 b.lastZ = from.z
                 if (b.state != B_FIGHT) {
-                    b.state = B_HUNT
-                    botGoTo(f, from.x, from.z)
+                    botApproach(f, from.x, from.z)
                 }
                 f.yaw = atan2(from.x - f.x, -(from.z - f.z))
             }
@@ -855,6 +868,7 @@ class Game(private val sounds: Sounds) {
             from.money += 300
         }
         if (!f.alive) {
+            layDown(f)
             val solo = teamSize == 1
             when {
                 teamAlive(1) == 0 -> endRound(1, if (solo) (if (from === f) "Rakip kendi bombasıyla öldü! Round senin." else if (head) "Kafadan vurdun! Roundu kazandın." else "Rakibi vurdun! Roundu kazandın.")
@@ -865,6 +879,26 @@ class Game(private val sounds: Sounds) {
                 f.team == 1 -> showMsg((if (from === player) "Bir rakibi vurdun! " else "Bir rakip düştü! ") + "Kalan rakip: ${teamAlive(1)}")
                 else -> showMsg("Takım arkadaşın düştü! Kalan: ${teamAlive(0)}")
             }
+        }
+    }
+
+    /** Ölenler üst üste yığılmasın: yakında başka ceset varsa boş bir yere kayar, yönü de değişir. */
+    private fun layDown(f: Fighter) {
+        f.vx = 0f
+        f.vz = 0f
+        if (f === player) return
+        f.yaw += (Random.nextFloat() - 0.5f) * 1.6f
+        val dead = fighters.filter { it !== f && !it.alive }
+        if (dead.none { dist(it.x, it.z, f.x, f.z) < 1.1f }) return
+        for (r in 1..4) for (i in 0 until 8) {
+            val a = i * (PI / 4).toFloat()
+            val nx = f.x + sin(a) * r * 0.5f
+            val nz = f.z + cos(a) * r * 0.5f
+            if (dead.any { dist(it.x, it.z, nx, nz) < 1.1f }) continue
+            if (world.blocked(nx, nz, R, f.y, f.y + 1f) || !world.clear(f.x, f.y + 0.4f, f.z, nx, f.y + 0.4f, nz)) continue
+            f.x = nx
+            f.z = nz
+            return
         }
     }
 
@@ -1021,16 +1055,55 @@ class Game(private val sounds: Sounds) {
 
     private fun enemiesOf(b: Fighter) = fighters.filter { it.team != b.team && it.alive }
 
+    /**
+     * Devriye hedefi: takım arkadaşlarının gittiği yerlerden ve kendi bulunduğu yerden uzak,
+     * karşı tarafa doğru bir nokta. Round uzarsa rakibin gerçek yerine yaklaşır.
+     */
     private fun botPickPatrol(b: Fighter) {
-        // Çoğunlukla karşı takımdan birinin olabileceği yere doğru yürür
-        val n = world.nodes.size
+        val s = b.ai ?: return
+        val t = ROUND_TIME - phaseT
         val foes = enemiesOf(b)
-        val k = if (foes.isNotEmpty() && Random.nextFloat() < 0.55f) {
-            val e = foes[Random.nextInt(foes.size)]
-            world.nearestNode(e.x + (Random.nextFloat() - 0.5f) * 10f, e.z + (Random.nextFloat() - 0.5f) * 8f, false)
-        } else Random.nextInt(n)
-        val nd = world.nodes[k]
-        botGoTo(b, nd[0], nd[1])
+        val chase = foes.isNotEmpty() && phase == LIVE && t > 45f && Random.nextFloat() < 0.6f
+        val e = if (chase) foes[Random.nextInt(foes.size)] else null
+        // Karşı takımın başladığı kenar (rakip için batı, bizim takım için doğu)
+        val edge = if (b.team == 0) world.nodes.maxOf { it[0] } else world.nodes.minOf { it[0] }
+        var best: FloatArray? = null
+        var bestS = -1e9f
+        repeat(14) {
+            val n = world.nodes[Random.nextInt(world.nodes.size)]
+            val d = dist(n[0], n[1], b.x, b.z)
+            var sc = Random.nextFloat() * 9f
+            if (d < 7f) sc -= 14f
+            if (d > 28f) sc -= (d - 28f) * 0.6f
+            sc -= if (e != null) dist(n[0], n[1], e.x, e.z) * 0.7f else abs(n[0] - edge) * 0.12f
+            for (o in fighters) {
+                val q = o.ai ?: continue
+                if (o === b || o.team != b.team || !o.alive) continue
+                if (dist(n[0], n[1], q.goalX, q.goalZ) < 9f) sc -= 9f
+                if (dist(n[0], n[1], o.x, o.z) < 7f) sc -= 5f
+            }
+            if (sc > bestS) { bestS = sc; best = n }
+        }
+        val g = best ?: return
+        s.state = B_PATROL
+        botGoTo(b, g[0], g[1])
+    }
+
+    /** Beklerken bakılacak yön: en uzağı gören, tercihen karşı tarafa dönük açı (duvara ya da sırtı dönük durmaz). */
+    private fun openYaw(b: Fighter): Float {
+        val toFoe = if (b.team == 0) 1f else -1f
+        var best = b.yaw
+        var bestS = -1f
+        val off = Random.nextFloat() * 0.5f
+        for (i in 0 until 12) {
+            val a = off + i * (2 * PI / 12).toFloat()
+            val dx = sin(a)
+            val dz = -cos(a)
+            world.raycast(b.x, b.eyeY, b.z, dx, 0f, dz, 24f, rh)
+            val sc = (if (rh.hit) rh.t else 24f) + dx * toFoe * 7f + Random.nextFloat() * 4f
+            if (sc > bestS) { bestS = sc; best = a }
+        }
+        return best
     }
 
     private fun botGoTo(b: Fighter, x: Float, z: Float) {
@@ -1049,17 +1122,43 @@ class Game(private val sounds: Sounds) {
         s.stuckT = 0f
     }
 
-    /** Silah/patlama sesi: karşı takımın yakındaki botları oraya yönelir. team: sesi çıkaranın takımı (-1 herkes). */
+    /**
+     * Silah/patlama sesi: karşı takımdan en yakın iki bot bakmaya gider, her biri sesin başka bir yanına.
+     * Diğerleri kendi yoluna devam eder; böylece herkes aynı noktaya yığılmaz. team: sesi çıkaran (-1 herkes).
+     */
     private fun botHear(x: Float, z: Float, team: Int) {
-        for (b in fighters) {
-            val s = b.ai ?: continue
-            if (!b.alive || b.team == team || s.state == B_FIGHT) continue
-            if (dist(x, z, b.x, b.z) > 26f) continue
+        val near = fighters.filter { b ->
+            val s = b.ai
+            s != null && b.alive && b.team != team && s.state != B_FIGHT && s.hearT <= 0f && dist(x, z, b.x, b.z) < 26f
+        }.sortedBy { dist(x, z, it.x, it.z) }.take(2)
+        for (b in near) {
+            val s = b.ai!!
+            s.hearT = 3f + Random.nextFloat() * 2f
             s.lastX = x
             s.lastZ = z
-            s.state = B_HUNT
-            botGoTo(b, x, z)
+            botApproach(b, x, z)
         }
+    }
+
+    /** Verilen noktanın 3-9 m çevresinde, takım arkadaşlarının hedefinden uzak bir yere gider. */
+    private fun botApproach(b: Fighter, x: Float, z: Float) {
+        val s = b.ai ?: return
+        var best = -1
+        var bestS = -1e9f
+        for (i in world.nodes.indices) {
+            val n = world.nodes[i]
+            val d = dist(n[0], n[1], x, z)
+            if (d > 9f) continue
+            var sc = Random.nextFloat() * 5f - dist(n[0], n[1], b.x, b.z) * 0.25f - (if (d < 3f) 4f else 0f)
+            for (o in fighters) {
+                val q = o.ai ?: continue
+                if (o !== b && o.team == b.team && o.alive && dist(n[0], n[1], q.goalX, q.goalZ) < 5f) sc -= 8f
+            }
+            if (sc > bestS) { bestS = sc; best = i }
+        }
+        s.state = B_HUNT
+        s.holdT = 0f
+        if (best >= 0) botGoTo(b, world.nodes[best][0], world.nodes[best][1]) else botGoTo(b, x, z)
     }
 
     /** Bot hedefin bir parçasını görebiliyor mu? Görünen noktanın yüksekliğini döndürür (yoksa -1). */
@@ -1090,7 +1189,7 @@ class Game(private val sounds: Sounds) {
             for (e in fighters) {
                 if (e.team == b.team || !e.alive) continue
                 val d = dist(b.x, b.z, e.x, e.z)
-                if (d > 60f || d >= bestD) continue
+                if (d > 45f || d >= bestD) continue
                 val ang = atan2(e.x - b.x, -(e.z - b.z))
                 val inFov = abs(angDiff(ang, b.yaw)) < 1.25f || (s.state == B_FIGHT && e === s.target) || d < 2.5f
                 if (!inFov) continue
@@ -1129,9 +1228,15 @@ class Game(private val sounds: Sounds) {
                 if (!sees) {
                     s.lostT += dt
                     if (s.lostT > 0.6f || tgt == null || !tgt.alive) {
-                        s.state = B_HUNT
+                        val won = tgt == null || !tgt.alive
                         s.target = null
-                        botGoTo(b, s.lastX, s.lastZ)
+                        s.seenY = -1f
+                        if (won) {
+                            // Vurdu: olduğu yerde kısa süre etrafı kollar, sonra başka yere geçer
+                            botPickPatrol(b)
+                            s.holdT = 0.6f + Random.nextFloat() * 1.4f
+                            s.holdYaw = b.yaw
+                        } else botApproach(b, s.lastX, s.lastZ)
                     }
                 }
                 // Hedefe dön
@@ -1172,6 +1277,7 @@ class Game(private val sounds: Sounds) {
             else -> {
                 b.crouchWanted = false
                 s.nadeT -= dt
+                s.hearT -= dt
                 if (s.state == B_HUNT && b.grenades > 0 && s.nadeT <= 0f) {
                     val dd = dist(b.x, b.z, s.lastX, s.lastZ)
                     // Takım arkadaşı o tarafta değilse bomba atar
@@ -1187,25 +1293,33 @@ class Game(private val sounds: Sounds) {
                     }
                     s.nadeT = 6f + Random.nextFloat() * 8f
                 }
-                spd = if (s.state == B_HUNT) 4f else 3.4f
-                val goal = botNextPoint(b)
-                if (goal == null) {
-                    // Varınca etrafa bakınır
+                spd = if (s.state == B_HUNT) 3.8f else 3.1f
+                if (s.holdT > 0f) {
+                    // Bekler ve bir yönü kollar: yavaşça sağa sola bakar
+                    s.holdT -= dt
                     s.lookT += dt
-                    b.yaw += dt * 1.6f
-                    if (s.lookT > 2.2f) {
-                        s.lookT = 0f
-                        s.state = B_PATROL
-                        botPickPatrol(b)
-                    }
+                    b.yaw = turn(b.yaw, s.holdYaw + sin(s.lookT * 1.3f) * 0.6f, 3.2f * dt)
+                    if (b.mag[b.slot] < b.weapon.mag * 2 / 3) startReload(b)
                 } else {
-                    val dx = goal[0] - b.x
-                    val dz = goal[1] - b.z
-                    val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001f)
-                    mx = dx / len
-                    mz = dz / len
-                    b.yaw = turn(b.yaw, atan2(dx, -dz), 6f * dt)
-                    if (b.mag[b.slot] < b.weapon.mag / 3) startReload(b)
+                    val goal = botNextPoint(b)
+                    if (goal == null) {
+                        // Vardı: yeni hedef seçer, bazen önce köşeyi kollar
+                        botPickPatrol(b)
+                        s.stuckN = 0
+                        if (Random.nextFloat() < 0.6f) {
+                            s.holdT = 0.8f + Random.nextFloat() * 2.2f
+                            s.holdYaw = openYaw(b)
+                            s.lookT = 0f
+                        }
+                    } else {
+                        val dx = goal[0] - b.x
+                        val dz = goal[1] - b.z
+                        val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001f)
+                        mx = dx / len
+                        mz = dz / len
+                        b.yaw = turn(b.yaw, atan2(dx, -dz), 6f * dt)
+                        if (b.mag[b.slot] < b.weapon.mag / 3) startReload(b)
+                    }
                 }
             }
         }
@@ -1225,7 +1339,14 @@ class Game(private val sounds: Sounds) {
             s.stuckT = if (moved < 0.3f * dt) s.stuckT + dt else 0f
             if (s.stuckT > 0.8f) {
                 s.stuckT = 0f
-                botGoTo(b, s.goalX + (Random.nextFloat() - 0.5f), s.goalZ + (Random.nextFloat() - 0.5f))
+                s.stuckN++
+                if (s.stuckN >= 2) {
+                    // Takıldı: en yakın düğüme çekilip başka yere gider
+                    s.stuckN = 0
+                    botPickPatrol(b)
+                    val n = world.nodes[world.nearestNode(b.x, b.z, false)]
+                    if (dist(n[0], n[1], b.x, b.z) > 0.6f && s.path.isEmpty()) botGoTo(b, n[0], n[1])
+                } else botGoTo(b, s.goalX, s.goalZ)
             }
         }
         // Ayak sesi: yakındakilerin nereden geldiğini duyarsın

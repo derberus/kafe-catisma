@@ -13,12 +13,20 @@ bpy.context.view_layer.objects.active = objs[0]
 if len(objs) > 1: bpy.ops.object.join()
 obj = bpy.context.view_layer.objects.active
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+# Doku dikişlerindeki çift köşeleri birleştir: yoksa sadeleştirme gövdede çatlak açar
+import bmesh
+bm = bmesh.new(); bm.from_mesh(obj.data)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4 * max(obj.dimensions))
+for f in bm.faces: f.smooth = True
+bm.to_mesh(obj.data); bm.free()
 cur = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 if cur > tris:
     d = obj.modifiers.new('d', 'DECIMATE'); d.ratio = tris / cur
     bpy.ops.object.modifier_apply(modifier='d')
+obj.data.set_sharp_from_angle(angle=0.7)
 me = obj.data
 me.calc_loop_triangles()
+cn = me.corner_normals
 co = [v.co.copy() for v in me.vertices]
 mn = mathutils.Vector([min(c[i] for c in co) for i in range(3)])
 mx = mathutils.Vector([max(c[i] for c in co) for i in range(3)])
@@ -37,7 +45,7 @@ vs = []
 for lt in me.loop_triangles:
     for li in lt.loops:
         l = me.loops[li]
-        n = l.normal if lt.use_smooth else lt.normal
+        n = cn[li].vector
         vs.append(g(me.vertices[l.vertex_index].co) + gn(n) + (uv[li].uv[0], 1.0 - uv[li].uv[1]))
 os.makedirs(outdir, exist_ok=True)
 with open(os.path.join(outdir, name + '.mdl'), 'wb') as f:

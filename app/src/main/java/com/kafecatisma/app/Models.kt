@@ -39,32 +39,6 @@ class SkinModel(
 
     private val blend = FloatArray(nb * 12)
 
-    /** Sadece önkol ve el üçgenleri (birinci şahıs görünümü için). */
-    val armIndices: ShortArray = run {
-        val arm = intArrayOf(8, 9, 12, 13)
-        val armW = FloatArray(nv)
-        for (v in 0 until nv) {
-            var a = 0f
-            for (k in 0 until 4) {
-                val j = base[v * 17 + 9 + k].toInt()
-                if (j in arm) a += base[v * 17 + 13 + k]
-            }
-            armW[v] = a
-        }
-        val out = ArrayList<Short>()
-        var i = 0
-        while (i < indices.size) {
-            val a = indices[i].toInt() and 0xFFFF
-            val b = indices[i + 1].toInt() and 0xFFFF
-            val c = indices[i + 2].toInt() and 0xFFFF
-            if (armW[a] > 0.5f && armW[b] > 0.5f && armW[c] > 0.5f) {
-                out.add(indices[i]); out.add(indices[i + 1]); out.add(indices[i + 2])
-            }
-            i += 3
-        }
-        out.toShortArray()
-    }
-
     /** Belirli zamandaki kemik matrislerini (iki kare arası) hazırlar. */
     private fun pose(c: Clip, t: Float, loop: Boolean): FloatArray {
         var f = t * c.fps
@@ -87,12 +61,11 @@ class SkinModel(
     fun skin(c: Clip, t: Float, loop: Boolean, out: FloatArray, leftArmOff: FloatArray? = null) {
         val m = pose(c, t, loop)
         if (leftArmOff != null) {
-            // sol önkol ve el bütün olarak kayar, üst kol yarı yarıya
-            for (j in 7..9) {
-                val k = if (j == 7) 0.5f else 1f
-                m[j * 12 + 3] += leftArmOff[0] * k
-                m[j * 12 + 7] += leftArmOff[1] * k
-                m[j * 12 + 11] += leftArmOff[2] * k
+            // Kol modelinde sol taraf kemiklerin ilk yarısıdır: önkol, el ve parmaklar bütün olarak kayar
+            for (j in 0 until nb / 2) {
+                m[j * 12 + 3] += leftArmOff[0]
+                m[j * 12 + 7] += leftArmOff[1]
+                m[j * 12 + 11] += leftArmOff[2]
             }
         }
         var o = 0
@@ -127,7 +100,7 @@ class SkinModel(
         skin(c, 0f, false, tmp)
         var sx = 0f; var sy = 0f; var sz = 0f; var n = 0
         for (v in 0 until nv) {
-            if (base[v * 17 + 9].toInt() == 9 && base[v * 17 + 13] > 0.8f) {
+            if (base[v * 17 + 9].toInt() in 1 until nb / 2) {
                 sx += tmp[v * 10]; sy += tmp[v * 10 + 1]; sz += tmp[v * 10 + 2]; n++
             }
         }

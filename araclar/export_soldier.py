@@ -115,6 +115,7 @@ def dominant(v, me_groups):
 # --- Yelek: göğüs ve sırt köşelerini kopyalayıp dışarı şişir ---
 bm = bmesh.new()
 bm.from_mesh(body.data)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)  # doku dikişlerindeki çift köşeler çatlak yapmasın
 deform = bm.verts.layers.deform.verify()
 gnames = {g.index: g.name for g in body.vertex_groups}
 vest_bones = {'spine_01', 'spine_02', 'spine_03'}
@@ -132,6 +133,21 @@ vest_group = body.vertex_groups.new(name='VEST').index
 for v in new_verts:
     v.co += v.normal * 0.028
     v[deform][vest_group] = 1.0
+# --- Kumaş ve bot: kas çizgileri yumuşar, pantolon bollaşır, ayak parmakları bot içinde kaybolur ---
+vest_set = set(new_verts)
+def region(names): return [v for v in bm.verts if v not in vest_set and (vdom(v) or '').rsplit('_', 1)[0] in names]
+foot = region({'foot', 'ball', 'ball_leaf'})
+cloth = region({'thigh', 'calf', 'upperarm', 'lowerarm'}) + [v for v in bm.verts if v not in vest_set and vdom(v) == 'pelvis']
+cloth = [v for v in cloth if not any(gnames[k].startswith(('hand', 'thumb', 'index', 'middle', 'ring', 'pinky')) for k in v[deform].keys())]
+for _ in range(40): bmesh.ops.smooth_vert(bm, verts=foot, factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+for _ in range(8): bmesh.ops.smooth_vert(bm, verts=foot, factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+for _ in range(7): bmesh.ops.smooth_vert(bm, verts=cloth, factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+bm.normal_update()
+zmin = min(v.co.z for v in bm.verts)
+for v in foot: v.co += v.normal * .024; v.co.y -= .02 * (1 if v.co.z - zmin < .09 else 0); v.co.z = max(v.co.z, zmin)
+for v in cloth:
+    h = v.co.z - zmin
+    v.co += v.normal * (.022 if h < .22 else .020 if h < .95 else .012)
 bm.to_mesh(body.data)
 bm.free()
 
@@ -287,7 +303,7 @@ for v in me.vertices:
         c = (sc[0], sc[1], sc[2])
     elif dom in ('hand_l', 'hand_r'):
         c = (0.20, 0.18, 0.15)  # eldiven
-    elif dom in ('foot_l', 'foot_r', 'ball_l', 'ball_r') or (dom in ('calf_l', 'calf_r') and v.co.z < 0.2):
+    elif dom in ('foot_l', 'foot_r', 'ball_l', 'ball_r') or (dom in ('calf_l', 'calf_r') and v.co.z < 0.22):
         c = (0.16, 0.12, 0.08)  # bot
     else:
         c = camo(v.co)
@@ -369,123 +385,109 @@ def act(name):
         raise RuntimeError("animasyon yok: " + name)
     return a_
 
-# Tüfek tutuşu: sol el ters kinematikle (IK) namlu altına gider
-ik_target = bpy.data.objects.new("ik_hedef", None)
-bpy.context.scene.collection.objects.link(ik_target)
-ik = pbs['lowerarm_l'].constraints.new('IK')
-ik.target = ik_target
-ik.chain_count = 2
-ik.influence = 0.0
-POLE = float(os.environ.get("POLE", "-90"))
-pole_l = bpy.data.objects.new("dirsek_l", None)
-bpy.context.scene.collection.objects.link(pole_l)
-pole_r = bpy.data.objects.new("dirsek_r", None)
-bpy.context.scene.collection.objects.link(pole_r)
-ik.pole_target = pole_l
-ik.pole_angle = math.radians(float(os.environ.get("POLE_L", "-90")))
-ik_target_r = bpy.data.objects.new("ik_hedef_r", None)
-bpy.context.scene.collection.objects.link(ik_target_r)
-ik_r = pbs['lowerarm_r'].constraints.new('IK')
-ik_r.target = ik_target_r
-ik_r.chain_count = 2
-ik_r.influence = 0.0
-ik_r.pole_target = pole_r
-ik_r.pole_angle = math.radians(POLE)
-PALM_BONE = 'middle_01_r' if 'middle_01_r' in pbs else 'hand_r'
+# --- Silah tutuşu: eller handpose.py'deki yerlerine, kollar iki kemikli ters kinematikle oraya gider ---
+import numpy as np
+from mathutils import Quaternion
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import handpose as hp
+GN = np.array(G)
+REST = {b.name: np.array(G @ (A_w @ b.matrix_local)) for b in arm.data.bones}
+RP = {n: m[:3, 3].copy() for n, m in REST.items()}
+HANDS = hp.Hands(RP)
+# Dipçiğin arka ucu (silah uzayında); tabancada kullanılmaz
+BUTT = {1: (0, .02, .355), 2: (-.011, .015, .512), 3: (0, -.03, .28), 4: (-.009, -.01, .528)}
+TWIST = {0: 6, 1: 24, 2: 34, 3: 26, 4: 36}  # gövdenin sağa dönmesi (sol omuz öne)
 
-def clip(lower, upper, upper_frame=None, step=1, rifle=False, only_first=False):
+def apply(m, p): return m[:3, :3] @ np.asarray(p) + m[:3, 3]
+
+def mixrot(a, b, t):
+    q = Matrix(a.tolist()).to_quaternion().slerp(Matrix(b.tolist()).to_quaternion(), t)
+    return np.array(q.to_matrix())
+
+def hold(S, wid):
+    """S: kemik -> deri matrisi (oyun ekseni). Gövdeyi döndürür, silahı omuza koyar, kolları bağlar; silah matrisini döndürür."""
+    up = np.array([0, 1., 0])
+    tw = TWIST[wid]
+    piv = apply(S['spine_02'], RP['spine_02'])
+    # Omuz çizgisi şu an ne kadar dönük? İstenen açıya tamamla
+    sl, sr = apply(S['clavicle_l'], RP['upperarm_l']), apply(S['clavicle_r'], RP['upperarm_r'])
+    cur = math.degrees(math.atan2(-(sl[2] - sr[2]), -(sl[0] - sr[0])))
+    d = tw - cur
+    half = hp.about(piv, hp.rot(up, -d * .5)); full = hp.about(piv, hp.rot(up, -d))
+    S['spine_02'] = half @ S['spine_02']
+    for n in ('spine_03', 'neck_01', 'clavicle_l', 'clavicle_r'): S[n] = full @ S[n]
+    # Baş ileri bakar, tüfekte biraz dipçiğe yatar
+    hd = hp.about(apply(S['neck_01'], RP['neck_01']), hp.rot((0, 0, 1), 0 if wid == 0 else -9))
+    S['Head'] = np.eye(4); S['Head'][:3, 3] = apply(S['neck_01'], RP['Head']) - RP['Head']
+    S['Head'] = hd @ S['Head']
+    neck = np.eye(4); neck[:3, :3] = mixrot(S['neck_01'][:3, :3], S['Head'][:3, :3], .5)
+    np_ = apply(S['neck_01'], RP['neck_01']); neck[:3, 3] = np_ - neck[:3, :3] @ RP['neck_01']; S['neck_01'] = neck
+    S['Head'][:3, 3] += apply(neck, RP['Head']) - apply(S['Head'], RP['Head'])
+    sh = {s: apply(S['clavicle_' + s], RP['upperarm_' + s]) for s in 'lr'}
+    g = np.eye(4)
+    if wid == 0:
+        mid = (sh['l'] + sh['r']) / 2
+        g[:3, 3] = [mid[0] + .035, max(sh['l'][1], sh['r'][1]) + .03, mid[2] - .47]
+    else:
+        g[:3, 3] = sh['r'] + np.array([-.03, .015, -.085] if wid == 4 else [-.055, .055, -.085]) - np.array(BUTT[wid])
+    for s in 'lr':
+        ps = hp.POSES[wid][s]; h = g @ HANDS.hand(s, ps); sgn = 1 if s == 'r' else -1
+        W = apply(h, RP['hand_' + s]); A = sh[s]
+        l1 = np.linalg.norm(RP['lowerarm_' + s] - RP['upperarm_' + s]); l2 = np.linalg.norm(RP['hand_' + s] - RP['lowerarm_' + s])
+        D = W - A; dist = np.linalg.norm(D); lim = (l1 + l2) * .985
+        if dist > lim:  # omuz öne uzanır
+            mv = D / dist * (dist - lim); A = A + mv; D = W - A
+            c = S['clavicle_' + s]; o = apply(c, RP['clavicle_' + s])
+            r = hp.swing(sh[s] - o, A - o); S['clavicle_' + s] = hp.about(o, r) @ c
+            A = apply(S['clavicle_' + s], RP['upperarm_' + s]); D = W - A
+            if VERB: print('REACH', wid, s, 'eksik %.3f' % (dist - lim))
+        dist = min(np.linalg.norm(D), (l1 + l2) * .999); u = D / np.linalg.norm(D)
+        pole = np.array([sgn * (.55 if s == 'r' else .35), -1., .1]); pole = hp.nrm(pole - u * (pole @ u))
+        ca = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist); ca = max(-1, min(1, ca))
+        E = A + u * l1 * ca + pole * l1 * math.sqrt(1 - ca * ca)
+        r0 = RP['lowerarm_' + s] - RP['upperarm_' + s]; Rc = S['clavicle_' + s][:3, :3]
+        Ru = hp.swing(Rc @ r0, E - A) @ Rc
+        m = np.eye(4); m[:3, :3] = Ru; m[:3, 3] = A - Ru @ RP['upperarm_' + s]; S['upperarm_' + s] = m
+        Rh = HANDS.forearm(s, h, E)[:3, :3]
+        rl = RP['hand_' + s] - RP['lowerarm_' + s]; Re = hp.swing(Ru @ rl, W - E) @ Ru
+        Rl = mixrot(Re, Rh, .55); Rl = hp.swing(Rl @ rl, W - E) @ Rl
+        m = np.eye(4); m[:3, :3] = Rl; m[:3, 3] = E - Rl @ RP['lowerarm_' + s]; S['lowerarm_' + s] = m
+        S['hand_' + s] = h
+    return g
+
+VERB = False
+def grip_mat(wid):
+    m = np.eye(4); m[1, 3], m[2, 3] = hp.GRIP[wid]; return m
+
+def clip(lower, upper, wid, step=1):
     la = act(lower)
     f0, f1 = int(la.frame_range[0]), int(la.frame_range[1])
-    ua = act(upper) if upper else None
-    up_pose = None
-    if ua:
-        uf = upper_frame if upper_frame is not None else int(ua.frame_range[0])
-        up_pose = use_action(ua, uf)
+    up_pose = use_action(act(upper), int(act(upper).frame_range[0])) if upper else None
     frames = []
-    loop = lower.endswith('Loop')
-    end = f1 if loop else f1 + 1
-    if only_first:
-        end = f0 + 1
-    for f in range(f0, end, step):
-        ik.influence = 0.0
-        ik_r.influence = 0.0
+    for f in range(f0, f1 if lower.endswith('Loop') else f1 + 1, step):
         low = use_action(la, f)
         ad.action = None
         for pb in pbs:
-            if up_pose and pb.name in UPPER:
-                pb.matrix_basis = up_pose[pb.name]
-            else:
-                pb.matrix_basis = low[pb.name]
+            pb.matrix_basis = up_pose[pb.name] if up_pose and pb.name in UPPER else low[pb.name]
         bpy.context.view_layer.update()
-        # Silah yönü: iki elin ortası ile sağ omuz arası (tabanca duruşundan)
-        hr = A_w @ pbs['hand_r'].matrix
-        hl = A_w @ pbs['hand_l'].matrix
-        pm = A_w @ pbs[PALM_BONE].matrix
-        ua_r = A_w @ pbs['upperarm_r'].matrix
-        palm = (hr.translation + pm.translation) * 0.5
-        hand_p = (hr.translation + hl.translation) * 0.5
-        fwd = (hand_p - ua_r.translation)
-        fwd.z *= 0.6
-        fwd.normalize()
-        up = Vector((0, 0, 1))
-        right = fwd.cross(up).normalized()
-        up = right.cross(fwd).normalized()
-        if rifle:
-            # Dipçik omuzda: sağ bilek omzun önünde, sol el namlu altında
-            sh = ua_r.translation
-            sh_l = (A_w @ pbs['upperarm_l'].matrix).translation
-            # dirsekler aşağıda ve dışarıda
-            pole_r.location = sh + right * 0.35 - up * 0.6 + fwd * 0.1
-            pole_l.location = sh_l - right * 0.35 - up * 0.6 + fwd * 0.2
-            ik_r.influence = 1.0
-            ik_target_r.location = sh + fwd * 0.14 - up * 0.07 - right * 0.09
-            bpy.context.view_layer.update()
-            hr = A_w @ pbs['hand_r'].matrix
-            pm = A_w @ pbs[PALM_BONE].matrix
-            palm = (hr.translation + pm.translation) * 0.5
-            ik.influence = 1.0
-            ik_target.location = palm + fwd * 0.28 - up * 0.03 - right * 0.02
-            bpy.context.view_layer.update()
-            if only_first:
-                for side, shp in (('l', sh_l), ('r', sh)):
-                    el = (A_w @ pbs['lowerarm_' + side].matrix).translation - shp
-                    wr = (A_w @ pbs['hand_' + side].matrix).translation - shp
-                    print("ELBOW", side, "fwd %.2f right %.2f up %.2f" % (el.dot(fwd), el.dot(right), el.dot(up)),
-                          "WRIST fwd %.2f right %.2f up %.2f" % (wr.dot(fwd), wr.dot(right), wr.dot(up)))
-                tl = ik_target.location - (A_w @ pbs['hand_l'].matrix).translation
-                tr = ik_target_r.location - (A_w @ pbs['hand_r'].matrix).translation
-                print("MISS l %.3f r %.3f" % (tl.length, tr.length), "upperarm len", arm.data.bones['upperarm_l'].length, "lower", arm.data.bones['lowerarm_l'].length, "shl-shr", (sh_l - sh).dot(right), (sh_l - sh).dot(fwd))
-        mats = []
-        for n in SKIN_BONES:
-            S = A_w @ pbs[n].matrix @ bind_inv[n] @ A_wi
-            M = G @ S @ Gi
-            mats.append(M)
-        # Silah: sağ avucun içinde, -z namlu yönü
-        # oyun ekseninde: -z namlu (fwd), y yukarı, x sağ
-        Bm = Matrix((
-            (right.x, up.x, -fwd.x, palm.x),
-            (right.y, up.y, -fwd.y, palm.y),
-            (right.z, up.z, -fwd.z, palm.z),
-            (0, 0, 0, 1)))
-        gun = G @ Bm
-        frames.append((mats, gun))
+        S = {n: np.array(G @ (A_w @ pbs[n].matrix @ bind_inv[n] @ A_wi) @ Gi) for n in SKIN_BONES}
+        if up_pose:
+            g = hold(S, wid)
+        else:
+            g = S['hand_r'] @ np.linalg.inv(HANDS.hand('r', hp.POSES[wid]['r']))
+        frames.append(([S[n] for n in SKIN_BONES], g @ grip_mat(wid)))
     return frames
 
-clips = [
-    ("idle", clip('Idle_Loop', 'Pistol_Aim_Neutral', step=2), 15.0),
-    ("walk", clip('Walk_Loop', 'Pistol_Aim_Neutral'), 30.0),
-    ("run", clip('Jog_Fwd_Loop', 'Pistol_Aim_Neutral'), 30.0),
-    ("crouch", clip('Crouch_Idle_Loop', 'Pistol_Aim_Neutral', step=2), 15.0),
-    ("crouchwalk", clip('Crouch_Fwd_Loop', 'Pistol_Aim_Neutral'), 30.0),
-    ("idle_r", clip('Idle_Loop', 'Pistol_Aim_Neutral', step=2, rifle=True), 15.0),
-    ("walk_r", clip('Walk_Loop', 'Pistol_Aim_Neutral', rifle=True), 30.0),
-    ("run_r", clip('Jog_Fwd_Loop', 'Pistol_Aim_Neutral', rifle=True), 30.0),
-    ("crouch_r", clip('Crouch_Idle_Loop', 'Pistol_Aim_Neutral', step=2, rifle=True), 15.0),
-    ("crouchwalk_r", clip('Crouch_Fwd_Loop', 'Pistol_Aim_Neutral', rifle=True), 30.0),
-    ("fp_p", clip('Idle_Loop', 'Pistol_Aim_Neutral', only_first=True), 1.0),
-    ("fp_r", clip('Idle_Loop', 'Pistol_Aim_Neutral', only_first=True, rifle=True), 1.0),
-    ("death", clip('Death01', None), 30.0),
-]
+clips = []
+for wid, suf in ((0, ''), (1, '_m'), (2, '_r'), (3, '_g'), (4, '_s')):
+    VERB = True
+    clips.append(("idle" + suf, clip('Idle_Loop', 'Pistol_Aim_Neutral', wid, 4), 7.5))
+    VERB = False
+    clips.append(("walk" + suf, clip('Walk_Loop', 'Pistol_Aim_Neutral', wid, 2), 15.0))
+    clips.append(("run" + suf, clip('Jog_Fwd_Loop', 'Pistol_Aim_Neutral', wid, 2), 15.0))
+    clips.append(("crouch" + suf, clip('Crouch_Idle_Loop', 'Pistol_Aim_Neutral', wid, 4), 7.5))
+    clips.append(("crouchwalk" + suf, clip('Crouch_Fwd_Loop', 'Pistol_Aim_Neutral', wid, 2), 15.0))
+clips.append(("death", clip('Death01', None, 2), 30.0))
 
 with open(out_path, "wb") as f:
     f.write(b"SKN1")

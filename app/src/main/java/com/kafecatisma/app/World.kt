@@ -89,8 +89,10 @@ class World {
     val allySpawns = arrayOf(floatArrayOf(10f, 26f), floatArrayOf(10f, 24.2f), floatArrayOf(13.8f, 26.2f), floatArrayOf(10f, 27.8f))
     /** Rakip takım: her round depo ya da arka sokak. */
     val enemySpawns = arrayOf(
-        arrayOf(floatArrayOf(50f, 27f), floatArrayOf(50f, 25.2f), floatArrayOf(50f, 28.8f), floatArrayOf(52.6f, 27f)),
-        arrayOf(floatArrayOf(34f, 37.5f), floatArrayOf(36.5f, 37.8f), floatArrayOf(32f, 40.5f), floatArrayOf(38.5f, 40f))
+        // depo arkası, konteyner sahası (kuzeydoğu), güneydoğu köşesi: hepsi oyuncudan 45+ m uzakta
+        arrayOf(floatArrayOf(60.4f, 22.2f), floatArrayOf(57.2f, 25.4f), floatArrayOf(57.2f, 28.6f), floatArrayOf(60.4f, 15.8f)),
+        arrayOf(floatArrayOf(60.4f, 6.2f), floatArrayOf(57.2f, 6.2f), floatArrayOf(54f, 6.2f), floatArrayOf(54f, 12.6f)),
+        arrayOf(floatArrayOf(60.4f, 41.4f), floatArrayOf(57.2f, 41.4f), floatArrayOf(60.4f, 38.2f), floatArrayOf(57.2f, 38.2f))
     )
 
     private val rnd = Random(42)
@@ -389,11 +391,11 @@ class World {
         val half = min(3.5f, (a1 - a0) / 2f - 1f)
         win(face, f, dir, mid, 0.5f, half, 1.9f, c(55, 75, 90), frame)
         val sc = SIGN_COLS[sign % SIGN_COLS.size]
-        if (face == 1) box(f, 2.65f, mid - half, f + 0.08f, 3.15f, mid + half, sc, Mat.SCREEN, false)
-        else box(mid - half, 2.65f, f, mid + half, 3.15f, f + dir * 0.08f, sc, Mat.SCREEN, false)
+        if (face == 1) box(f, 2.65f, mid - half, f + 0.08f, 3.15f, mid + half, sc, Mat.LAMP, false)
+        else box(mid - half, 2.65f, f, mid + half, 3.15f, f + dir * 0.08f, sc, Mat.LAMP, false)
     }
 
-    private val SIGN_COLS = intArrayOf(c(230, 60, 60), c(60, 170, 240), c(250, 190, 40), c(70, 210, 110), c(200, 90, 230))
+    private val SIGN_COLS = intArrayOf(c(168, 38, 34), c(28, 84, 140), c(206, 142, 28), c(30, 112, 62), c(112, 40, 96))
 
     private fun win(face: Int, f: Float, dir: Float, a: Float, y: Float, hw: Float, h: Float, glass: Int, frame: Int) {
         if (face == 1) {
