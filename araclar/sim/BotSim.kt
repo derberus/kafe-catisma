@@ -21,6 +21,10 @@ class Sounds {
     fun headDing() {}
     fun enemyPain(volume: Float, death: Boolean, voice: Boolean, flesh: Boolean) {}
     fun explosion(volume: Float) {}
+    fun knife(hit: Boolean) { said.merge(if (hit) 41 else 40, 1, Int::plus) }
+    fun smokeHiss(volume: Float) { said.merge(42, 1, Int::plus) }
+    fun flashBang(volume: Float) { said.merge(43, 1, Int::plus) }
+    fun earRing(volume: Float) { said.merge(44, 1, Int::plus) }
     fun grenadeBounce(volume: Float) {}
     fun casing(volume: Float, rate: Float) {}
     fun hurt() {}
@@ -38,6 +42,7 @@ fun main(args: Array<String>) {
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
+    yeniler()
     kontrol()
     takim()
 }
@@ -268,6 +273,81 @@ private fun kontrol() {
         }
         println("DBG kontrol ${size}v$size hatalar=$bad oldurenSn=${killLens.map { "%.1f".format(it) }.distinct()} arkadasSn=%.0f gecis=$steps enYakinKamera=%.2f konusma=${snd.said}".format(mateSec, minCam))
     }
+}
+
+/** Bıçak, sis ve flaş: arkadan tek vuruş, sis görüşü keser, flaş kör eder; satın alma ve silah değiştirme. */
+private fun yeniler() {
+    val dt = 1f / 60f
+    val snd = Sounds()
+    val g = Game(snd)
+    val p = g.player
+    fun ok(b: Boolean, n: String) = println("DBG yeni ${if (b) "tamam" else "HATA"}: $n")
+    fun start(live: Boolean = true): Fighter {
+        g.teamSize = 1
+        g.input.commands.add(Input.START_MED); g.update(dt)
+        if (live) { g.input.commands.add(Input.READY); g.update(dt) }
+        return g.fighters.first { it !== p }
+    }
+    // Satın alma: numarayla doğru silah, yedek silah, bomba sınırları
+    start(false); p.money = 16000
+    for (w in Weapons.shop) { g.input.commands.add(Input.BUY + w.id); g.update(dt); ok(p.weapon === w && p.mag[w.slot] == w.mag, "satin al ${w.name}") }
+    repeat(3) { for (k in 0..2) g.input.commands.add(Input.BUY_NADE + k) }; g.update(dt)
+    ok(p.nades.toList() == Weapons.NADE_MAX.toList(), "bomba sinirlari ${p.nades.toList()}")
+    g.input.commands.add(Input.READY); g.update(dt)
+    g.input.commands.add(Input.SLOT_KNIFE); g.update(dt); ok(p.weapon === Weapons.knife, "bicak elde")
+    g.input.commands.add(Input.SLOT_PISTOL); g.update(dt); ok(p.weapon.name == "TK-9", "yedek silah")
+    // Açık bir çizgi bul
+    val w0 = g.world
+    fun line(lo: Float, hi: Float): Pair<FloatArray, FloatArray> {
+        for (a in w0.nodes) for (b in w0.nodes) {
+            val d = hypot(a[0] - b[0], a[1] - b[1])
+            if (d in lo..hi && w0.clear(a[0], 0.3f, a[1], b[0], 0.3f, b[1]) && w0.clear(a[0], 1.6f, a[1], b[0], 1.6f, b[1])) return a to b
+        }
+        error("yer yok")
+    }
+    fun put(f: Fighter, n: FloatArray) { f.x = n[0]; f.z = n[1]; f.y = 0f; f.vx = 0f; f.vz = 0f; f.hp = 100f }
+    fun yaw(a: Fighter, b: Fighter) = kotlin.math.atan2(b.x - a.x, -(b.z - a.z))
+    // Bıçak: önden 55, arkadan ölüm, uzaktan boş
+    for ((far, back) in listOf(false to false, false to true, true to false)) {
+        val e = start(); val (a, b) = line(3f, 4f); g.input.commands.add(Input.SLOT_KNIFE)
+        val k = if (far) 1f else 1.3f / hypot(a[0] - b[0], a[1] - b[1])
+        fun hold() { put(p, a); e.x = a[0] + (b[0] - a[0]) * k; e.z = a[1] + (b[1] - a[1]) * k; e.y = 0f; e.vx = 0f; e.vz = 0f; p.yaw = yaw(p, e); p.pitch = 0f; e.yaw = p.yaw + (if (back) 0f else 3.14f); e.blindT = 2f; p.hp = 100f }
+        repeat(50) { hold(); g.update(dt) }; e.hp = 100f; g.input.fire = true
+        repeat(14) { hold(); g.update(dt) }; g.input.fire = false
+        ok(if (far) e.hp == 100f else if (back) !e.alive else e.hp == 45f, "bicak uzak=$far arkadan=$back can=${e.hp}")
+    }
+    // Sis görüşü keser
+    for (sis in listOf(false, true)) {
+        val e = start(); val (a, b) = line(9f, 12f); var saw = false
+        if (sis) g.clouds.add(Cloud((a[0] + b[0]) / 2f, 0f, (a[1] + b[1]) / 2f).also { it.life = 1f })
+        repeat(90) { put(p, a); put(e, b); e.yaw = yaw(e, p); p.yaw = yaw(p, e); p.pitch = 0f; g.update(dt); if (e.ai!!.seenY >= 0f) saw = true }
+        ok(saw != sis, "sis=$sis rakip gordu=$saw"); ok(g.aimName.isEmpty() == sis, "sis=$sis isim=${g.aimName}")
+    }
+    // Atılan sis açılır, sonra dağılır; içindeyken ekran kapanır
+    run {
+        val e = start(); p.nades[0] = 0; p.nades[1] = 1; p.pitch = -1f
+        fun step() { e.x = 62f; e.z = 46f; p.hp = 100f; g.update(dt) }
+        g.input.commands.add(Input.GRENADE); repeat(30) { step() }; ok(g.nadeOut && g.nadeKind == Weapons.SMOKE, "sis elde")
+        g.input.fire = true; repeat(400) { step() }; ok(g.cookT > 0f && g.arcN > 2, "sis elde acilmaz"); g.input.fire = false
+        repeat(260) { step() }; ok(g.clouds.size == 1 && p.nades[1] == 0 && g.grenades.isEmpty(), "sis acildi")
+        g.clouds.firstOrNull()?.let { p.x = it.x; p.z = it.z; p.y = 0f; step(); ok(g.smokeIn > 0.9f, "sisin ici %.2f".format(g.smokeIn)) }
+        repeat(15 * 60) { step() }; ok(g.clouds.isEmpty() && g.smokeIn == 0f && g.fx.alive < 5, "sis dagildi")
+    }
+    // Flaş: bakan kör olur, bakmayan az etkilenir
+    for (look in listOf(true, false)) {
+        val e = start(); val (a, b) = line(9f, 12f); p.nades[0] = 0; p.nades[2] = 1
+        g.input.commands.add(Input.GRENADE); var bl = 0f; var fl = 0f
+        for (q in 0 until 260) {
+            put(p, a); put(e, b); p.yaw = yaw(p, e) + (if (!look && q > 70) 3.14f else 0f); p.pitch = -0.35f; e.yaw = yaw(e, p) + (if (look) 0f else 3.14f)
+            g.input.fire = q in 30..50; g.update(dt); bl = maxOf(bl, e.blindT); fl = maxOf(fl, g.flashT)
+        }
+        ok(if (look) bl > 1.2f && fl > 1.2f else bl < 0.7f && fl < 0.8f, "flas bakiyor=$look rakip=%.1f sen=%.1f".format(bl, fl))
+    }
+    // Sırayla değiştirme: el → sis → flaş → silah
+    start(); p.nades[0] = 1; p.nades[1] = 1; p.nades[2] = 1; val seq = ArrayList<Int>()
+    repeat(4) { g.input.commands.add(Input.GRENADE); g.update(dt); seq.add(if (g.nadeOut) g.nadeKind else -1) }
+    ok(seq == listOf(0, 1, 2, -1), "bomba sirasi $seq")
+    println("DBG yeni sesler=${snd.said}")
 }
 
 /** El bombası: yol çizgisi gerçek atışla aynı mı, sokakta görünmez engele takılıyor mu, 6 saniye ve iptal çalışıyor mu. */

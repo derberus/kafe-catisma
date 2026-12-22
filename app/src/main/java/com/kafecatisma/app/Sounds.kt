@@ -60,15 +60,24 @@ class Sounds(context: Context) {
         intArrayOf(pool.load(context, R.raw.s_smg_1, 1), pool.load(context, R.raw.s_smg_2, 1), pool.load(context, R.raw.s_smg_3, 1)),
         intArrayOf(pool.load(context, R.raw.s_rifle_1, 1), pool.load(context, R.raw.s_rifle_2, 1), pool.load(context, R.raw.s_rifle_3, 1)),
         intArrayOf(pool.load(context, R.raw.s_shotgun_1, 1), pool.load(context, R.raw.s_shotgun_2, 1)),
-        intArrayOf(pool.load(context, R.raw.s_sniper_1, 1), pool.load(context, R.raw.s_sniper_2, 1))
+        intArrayOf(pool.load(context, R.raw.s_sniper_1, 1), pool.load(context, R.raw.s_sniper_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_tk9_1, 1), pool.load(context, R.raw.s_tk9_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_mk10_1, 1), pool.load(context, R.raw.s_mk10_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_kt21_1, 1), pool.load(context, R.raw.s_kt21_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_md14_1, 1), pool.load(context, R.raw.s_md14_2, 1))
     )
+    private val knifeIds = intArrayOf(pool.load(context, R.raw.s_bicak_1, 1), pool.load(context, R.raw.s_bicak_2, 1))
+    private val knifeHitId = pool.load(context, R.raw.s_bicak_et, 1)
+    private val smokeId = pool.load(context, R.raw.s_sis, 1)
+    private val bangId = pool.load(context, R.raw.s_flas, 1)
+    private val ringId = pool.load(context, R.raw.s_cinlama, 1)
     private val realFar: IntArray = intArrayOf(
         pool.load(context, R.raw.s_pistol_far, 1),
         pool.load(context, R.raw.s_smg_far, 1),
         pool.load(context, R.raw.s_rifle_far, 1),
         pool.load(context, R.raw.s_shotgun_far, 1),
         pool.load(context, R.raw.s_sniper_far, 1)
-    )
+    ).let { it + intArrayOf(it[0], it[1], it[2], it[4]) }
     // Türkçe telsiz konuşmaları ve round anonsu (araclar/make_voices.ps1 + build_voices.py)
     private val voiceIds: Array<IntArray> = arrayOf(
         intArrayOf(pool.load(context, R.raw.v_kill_1, 1), pool.load(context, R.raw.v_kill_2, 1), pool.load(context, R.raw.v_kill_3, 1), pool.load(context, R.raw.v_kill_4, 1)),
@@ -235,6 +244,16 @@ class Sounds(context: Context) {
             pool.play(id, v * 0.9f, v * 0.9f, 2, 0, 0.92f + Random.nextFloat() * 0.14f)
         }
     }
+
+    /** Bıçak: savurma hışırtısı ya da isabet. */
+    fun knife(hit: Boolean) {
+        if (hit) pool.play(knifeHitId, 1f, 1f, 2, 0, 0.95f + Random.nextFloat() * 0.1f)
+        else pool.play(knifeIds[Random.nextInt(2)], 0.8f, 0.8f, 1, 0, 0.94f + Random.nextFloat() * 0.12f)
+    }
+    fun smokeHiss(volume: Float) { val v = volume.coerceIn(0f, 1f); if (v > 0.03f) pool.play(smokeId, v, v, 2, 0, 1f) }
+    /** Flaş: patlama herkese, çınlama gözü kamaşana. */
+    fun flashBang(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(bangId, v, v, 4, 0, 1f) }
+    fun earRing(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(ringId, v, v, 4, 0, 1f) }
 
     fun explosion(volume: Float) {
         val v = volume.coerceIn(0f, 1f)

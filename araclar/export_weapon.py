@@ -75,8 +75,8 @@ def to_game(v):
     return (x, y, z)
 
 # Hareketli parçalar: silahın kemik grupları (şarjör, sürgü/kurma kolu)
-MAG = {'MAGAZINE', 'MAGASINE', 'BULLET', 'BULLET_01', 'BULLET_02'}
-BOLT = {'SLIDE', 'BOLT', 'BOLT_02'}
+MAG = {'MAGAZINE', 'MAGASINE', 'BULLET', 'BULLET_01', 'BULLET_02', 'BULLET_03'}
+BOLT = {'SLIDE', 'BOLT', 'BOLT_02', 'OPERATING_HANDLE'}
 gname = {g.index: g.name.upper() for g in obj.vertex_groups}
 def vrole(vi):
     best, bw = None, 0.5
@@ -88,7 +88,10 @@ def vrole(vi):
     if best in BOLT:
         return 2
     return 0
-slide_y = float(a[8]) if len(a) > 8 else None
+slide_y = float(a[8]) if len(a) > 8 and a[8] != '-' else None
+# Kemiksiz modellerde hareketli parçalar yerinden ayrılır: "rol:z0:z1:y0:y1" (üçgenin tamamı kutunun içindeyse)
+kutular = [tuple(map(float, q.split(':'))) for q in a[9:] if not q.startswith('metal=')]
+metal_png = next((q[6:] for q in a[9:] if q.startswith('metal=')), None)
 uv = me.uv_layers.active.data if me.uv_layers.active else None
 parts = {}
 for lt in me.loop_triangles:
@@ -99,6 +102,9 @@ for lt in me.loop_triangles:
     if slide_y is not None:
         cy = sum(to_game(me.vertices[v].co)[1] for v in lt.vertices) / 3
         role = 2 if cy > slide_y else 0
+    for q in kutular:
+        if all(q[1] <= p[2] <= q[2] and q[3] <= p[1] <= q[4] for p in (to_game(me.vertices[v].co) for v in lt.vertices)):
+            role = int(q[0])
     m += 10 * role
     flat = not lt.use_smooth
     for li in lt.loops:
@@ -129,6 +135,14 @@ if ao_png != '-':
     for i in range(0, len(px), 4):
         k = 0.35 + 0.65 * ap[i]
         px[i] *= k; px[i + 1] *= k; px[i + 2] *= k
+# Metal yerlerin rengi parlak çelik verilmiştir; oyunda yansıma olmadığından koyu çeliğe çekilir
+mp = None
+if metal_png:
+    mi = bpy.data.images.load(metal_png); mi.colorspace_settings.name = 'Non-Color'; mi.scale(texsize, texsize); mp = mi.pixels[:]
+for i in range(0, len(px), 4):
+    l = (px[i] + px[i + 1] + px[i + 2]) / 3
+    if l > .22 and max(px[i:i + 3]) - min(px[i:i + 3]) < .10 and (mp is None or mp[i] > .3):
+        k = (.22 + (l - .22) * .25) / l; px[i] *= k; px[i + 1] *= k; px[i + 2] *= k
 img.pixels[:] = px
 img.filepath_raw = os.path.join(outdir, name + ".jpg")
 img.file_format = 'JPEG'

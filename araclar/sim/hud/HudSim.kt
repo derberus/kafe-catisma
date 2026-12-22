@@ -75,7 +75,8 @@ object HudSim {
         g.fpsAvg = 58; g.fpsLow = 47; g.viewW = 1280
         g.teamSize = 4
         g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }; g.mapReady = true
-        g.buyOpen = false; shot("4_satinalma")
+        g.player.money = 2600; g.input.commands.add(Input.BUY + 6); g.input.commands.add(Input.BUY_NADE + 1); g.update(dt); g.buyOpen = true; g.messageT = 0f; shot("3_satin_al")
+        g.player.nades[1] = 0; g.player.sidearm = null; g.player.mag[0] = 12; g.player.reserve[0] = 36; g.buyOpen = false; shot("4_satinalma")
         g.input.commands.add(Input.READY); g.update(dt)
         down(1600f, 420f); ok(g.input.fire, "yeni yerden ates"); up(); ok(!g.input.fire, "ates birakildi")
         down(1908f, 700f); ok(!g.input.fire, "eski yer bos"); up()
@@ -84,7 +85,7 @@ object HudSim {
         for (f in g.fighters) if (f.ai != null && f.team == 0) { f.tagOn = true; f.tagX = 700f + 130f * g.fighters.indexOf(f); f.tagY = 400f }
         // Ölüm mesajlarının hepsi: beş silah, bomba, kafadan vuruş
         g.feed.clear()
-        for (i in 0..5) g.feed.add(Feed("Murat", i % 2, "", "Kurt", 1 - i % 2, i, i == 0 || i == 2 || i == 4))
+        for (i in 4..12) g.feed.add(Feed("Murat", i % 2, "", "Kurt", 1 - i % 2, i, i == 6 || i == 9))
         shot("12_olum_mesajlari"); g.feed.clear()
         g.aimName = "Pençe"; shot("5_oyun")
         // Bomba elde: önce bekler, basılı tutunca süre ve çizgi; sonra iptal düğmesi
@@ -95,6 +96,9 @@ object HudSim {
         repeat(60) { g.update(dt); g.player.hp = 100f }; shot("15_bomba_son"); up0()
         ok(!g.nadeOut && g.player.grenades == 1, "bomba iptal")
         fxDump()
+        g.player.nades[1] = 1; g.player.nades[2] = 2; g.input.commands.add(Input.GRENADE); g.update(dt); g.input.commands.add(Input.GRENADE); repeat(20) { g.update(dt); g.player.hp = 100f }; shot("16_sis_elde")
+        g.flashT = 0.8f; shot("17_flas_etkisi"); g.flashT = 0f; g.player.nades[1] = 0; g.player.nades[2] = 0
+        g.input.commands.add(Input.SLOT_KNIFE); repeat(4) { g.update(dt); g.player.hp = 100f }; shot("18_bicak"); g.input.commands.add(Input.SLOT_PISTOL); repeat(40) { g.update(dt); g.player.hp = 100f }
         // Kayıt kalıcı mı: yeni ekran aynı yerleri okur; dar ekranda da taşmaz
         HudView(ctx, g).also { it.size(1600, 900) }.let { shot("6_dar_ekran", it, 1600, 900) }
         g.wantMap = World.CARSI; g.wantMode = Game.NORMAL
@@ -142,6 +146,8 @@ private fun fxDump() {
     fx.explosion(12.5f, 0.16f, 34f, 0f)
     var t = 0f; val at = listOf(0.05f, 0.12f, 0.25f, 0.45f, 0.9f, 1.8f); var k = 0
     while (k < at.size) { fx.update(1f / 60f); t += 1f / 60f; if (t >= at[k]) { cam(fx, e, 0f, 0f); fx.writeParts(); save(fx, "patlama$k"); println("DBG fx patlama$k parca=${fx.alive} kose=${fx.n / 10}"); k++ } }
+    val sm = Fx(); sm.smokeCloud(12.5f, 0f, 35f, Cloud.LIFE); repeat(120) { sm.update(1f / 60f) }; cam(sm, e, 0f, 0f); sm.writeParts(); save(sm, "sis")
+    val fb = Fx(); fb.flashPop(12.5f, 0.2f, 34f); repeat(4) { fb.update(1f / 60f) }; cam(fb, e, 0f, 0f); fb.writeParts(); save(fb, "flas")
     val m = Fx(); cam(m, e, 0f, 0f)
     m.muzzle(11.7f, 1.45f, 39.5f, 0.35f, 0f, 0.937f, 0.19f, 0.7f, 1f); m.muzzle(13.3f, 1.45f, 39.5f, 1f, 0f, 0f, 0.19f, 2.1f, 0.7f); m.muzzle(12.5f, 1.45f, 39.5f, 0f, 0f, -1f, 0.13f, 4f, 1f)
     save(m, "namlu")

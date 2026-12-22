@@ -36,6 +36,8 @@ class Fx {
         var r = 1f; var g = 1f; var b = 1f; var a = 1f
         var add = 0f; var drag = 0f; var grav = 0f; var floor = 0f
         var tile = 0; var streak = false
+        /** Sis perdesi: hemen büyür, süresi dolana kadar yoğun kalır. */
+        var curtain = false
         var d2 = 0f
     }
     private val parts = ArrayList<P>()
@@ -46,7 +48,7 @@ class Fx {
 
     private fun add(): P {
         val p = P()
-        if (parts.size >= MAX_PARTS) parts.removeAt(0)
+        if (parts.size >= MAX_PARTS) parts.removeAt(max(0, parts.indexOfFirst { !it.curtain }))
         parts.add(p)
         return p
     }
@@ -105,6 +107,44 @@ class Fx {
             it.x = x; it.y = y + 0.4f; it.z = z
             it.max = if (k == 0) 0.16f else 0.32f; it.s0 = if (k == 0) 3.6f else 2.2f; it.s1 = 5f
             it.tile = GLOW; it.r = 1f; it.g = 0.86f; it.b = 0.6f; it.a = if (k == 0) 1.3f else 0.55f; it.add = 1f
+        }
+    }
+
+    /** Kamera sisin tam içinde: perde ekranı zaten kapatır, sis parçaları çizilmez. */
+    var inSmoke = false
+
+    /** Sis bombası: yerden yükselip birkaç metreyi kaplayan yoğun perde. Az sayıda büyük parça: ekran kartını yormaz. */
+    fun smokeCloud(x: Float, y: Float, z: Float, life: Float) {
+        for (i in 0 until 11) add().let {
+            val up = i in 7..9
+            val a = if (up) i * 2.094f + 0.5f else i * 1.0472f
+            val d = if (i == 6 || i == 10) 0f else if (up) 1.0f else 1.75f
+            it.x = x + cos(a) * d; it.z = z + sin(a) * d
+            it.y = y + if (i == 10) 2.5f else if (up) 2.05f else 0.95f + (i and 1) * 0.2f
+            it.curtain = true; it.max = life; it.s0 = 0.25f; it.s1 = if (up || i == 10) 1.45f else 1.75f
+            it.tile = i and 1; it.rot = i * 1.7f; it.spin = if (i % 2 == 0) 0.10f else -0.08f
+            val k = 0.74f + 0.05f * (i % 4); it.r = k; it.g = k * 1.01f; it.b = k * 1.02f; it.a = 0.97f
+        }
+    }
+
+    /** Flaş bombası: bembeyaz parlama, birkaç kıvılcım ve ince duman. */
+    fun flashPop(x: Float, y: Float, z: Float) {
+        for (k in 0..1) add().let {
+            it.x = x; it.y = y + 0.2f; it.z = z
+            it.max = if (k == 0) 0.14f else 0.30f; it.s0 = if (k == 0) 3.2f else 1.6f; it.s1 = 4.2f
+            it.tile = GLOW; it.a = if (k == 0) 1.6f else 0.8f; it.add = 1f
+        }
+        for (i in 0 until 14) add().let {
+            val a = rn(0f, 6.283f); val s = rn(3f, 9f)
+            it.x = x; it.y = y + 0.1f; it.z = z
+            it.vx = cos(a) * s; it.vy = rn(1f, 6f); it.vz = sin(a) * s
+            it.grav = 9.8f; it.drag = 1.5f; it.max = rn(0.2f, 0.5f); it.s0 = 0.022f; it.s1 = 0.006f
+            it.tile = GLOW; it.streak = true; it.a = 1.6f; it.add = 1f
+        }
+        for (i in 0 until 4) add().let {
+            it.x = x + rn(-0.2f, 0.2f); it.y = y + 0.2f; it.z = z + rn(-0.2f, 0.2f)
+            it.vy = rn(0.3f, 0.8f); it.drag = 1.5f; it.max = rn(1f, 1.8f); it.s0 = 0.3f; it.s1 = 1.1f
+            it.tile = i and 1; it.rot = rn(0f, 6.28f); it.r = 0.8f; it.g = 0.8f; it.b = 0.82f; it.a = 0.35f
         }
     }
 
@@ -247,6 +287,16 @@ class Fx {
         for (i in parts.indices) {
             val p = parts[i]
             if (p.wait > 0f) continue
+            if (p.curtain) {
+                if (inSmoke) continue
+                val g = min(1f, p.life / 0.9f).let { it * (2f - it) }
+                val left = p.max - p.life
+                // Çok yakındaki parça ekranı kaplamadan söner; içerideyken ekran perdesi devreye girer
+                val near = ((sqrt(p.d2) - 0.5f) / 1.1f).coerceIn(0f, 1f)
+                val ca = p.a * min(1f, p.life * 4f) * min(1f, left / 2.5f) * near
+                if (ca > 0.01f) board(p.x, p.y, p.z, p.s0 + (p.s1 - p.s0) * g, p.rot, p.tile, p.r, p.g, p.b, ca, 0f)
+                continue
+            }
             val t = p.life / p.max
             val e = 1f - (1f - t) * (1f - t)
             val s = p.s0 + (p.s1 - p.s0) * e

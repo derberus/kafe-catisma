@@ -1,6 +1,6 @@
 # Birinci şahıs kolları: tam ayrıntılı eller, her silah için ayrı tutuş (handpose.py).
 # Kullanım: blender -b --factory-startup --python export_arms.py -- <karakter.gltf> <arms.skn>
-# Klipler: fp_0 .. fp_4 (silah numarası), fp_5 (el bombası) tek kare; fp_plant, fp_defuse (bomba kurma/imha), fp_bolt (Kartal kurma kolu), fp_throw (bomba fırlatma, kamera uzayında) çok kareli; köşeler silah uzayında, "gun" = kabza noktası.
+# Klipler: fp_0 .. fp_10 (silah numarası; fp_5 bombalar, fp_10 bıçak) tek kare; fp_plant, fp_defuse (bomba kurma/imha), fp_bolt (Kartal kurma kolu), fp_throw (bomba fırlatma, kamera uzayında) çok kareli; köşeler silah uzayında, "gun" = kabza noktası.
 import bpy, sys, os, struct, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handpose as hp
@@ -53,11 +53,11 @@ def color(p):
         k = 1 + .25 * (noise(p, 120) - .5)
         if d < -.028: return np.array([.10, .10, .10]) * k            # bilek bandı
         if d > .075 and d < .135 and up > .012: return np.array([.15, .15, .14]) * k   # parmak üstü koruma
-        if up < -.008: return np.array([.27, .23, .17]) * k            # avuç içi (deri)
-        return np.array([.23, .22, .17]) * k
+        if up < -.008: return np.array([.17, .17, .18]) * k            # avuç içi (deri)
+        return np.array([.15, .16, .18]) * k
     n = noise(p, 14) * .65 + noise(p, 34) * .35; k = 1 + .15 * (noise(p, 150) - .5)
-    if -.062 < d: return np.array([.24, .25, .16]) * k                 # kol manşeti
-    return np.array((.20, .22, .14) if n < .38 else (.36, .36, .24) if n < .55 else (.27, .21, .14) if n < .7 else (.45, .42, .31)) * k
+    if -.062 < d: return np.array([.15, .17, .22]) * k                 # kol manşeti
+    return np.array((.12, .14, .19) if n < .38 else (.25, .29, .37) if n < .55 else (.17, .20, .27) if n < .7 else (.36, .40, .47)) * k
 R3 = mw.to_3x3(); V = []
 for i in used:
     v = me.vertices[i]; p = g(mw @ v.co); n = hp.nrm(gd(R3 @ v.normal))

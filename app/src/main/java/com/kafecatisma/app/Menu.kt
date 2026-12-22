@@ -78,7 +78,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private val shade: Bitmap by lazy { open("logo/golge.png") }
     private val maps = arrayOfNulls<Bitmap>(World.COUNT)
     private fun mapPic(i: Int) = maps[i] ?: open("harita/$i.jpg").also { maps[i] = it }
-    private val icons: Array<Bitmap> by lazy { Array(6) { open("icons/w$it.png") } }
+    private val icons: Array<Bitmap> by lazy { Array(13) { open("icons/w$it.png") } }
 
     private var vw = 1600f
     private val home = Array(5) { RectF() }
@@ -350,27 +350,26 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     private fun drawGuns(c: Canvas) {
         head(c, "SİLAHLAR")
-        val x1 = vw - 70f
-        val bx = max(760f, vw * 0.44f)
-        say(c, "HASAR", bx, 146f, 22f, GREY)
-        val bw = (x1 - bx - 190f) / 3f
-        say(c, "ATIŞ HIZI", bx + bw, 146f, 22f, GREY)
-        say(c, "MENZİL", bx + bw * 2f, 146f, 22f, GREY)
-        say(c, "FİYAT", x1 - 20f, 146f, 22f, GREY, Paint.Align.RIGHT)
-        for ((i, w) in Weapons.all.withIndex()) {
-            val y = 162f + i * 138f
-            val a = ease((pageT - i * 0.05f) / 0.3f)
-            r.set(70f, y, x1, y + 124f)
+        // İki sütun: silahlar ucuzdan pahalıya, bıçak ve bedava tabanca başta
+        val list = Weapons.all.sortedBy { it.price }
+        val cw = (vw - 164f) / 2f
+        for ((i, w) in list.withIndex()) {
+            val x = 70f + (i % 2) * (cw + 24f)
+            val y = 130f + (i / 2) * 146f
+            val a = ease((pageT - i * 0.03f) / 0.3f)
+            r.set(x, y, x + cw, y + 134f)
             slab(c, r, DARK, ORANGE, (a - 1f) * 300f)
             val b = icons[w.id]
-            val ih = min(92f, 210f * b.height / b.width)
-            put(c, b, 100f + (210f - ih * b.width / b.height) / 2f, y + 62f - ih / 2f, ih * b.width / b.height, ih)
-            say(c, w.name, 340f, y + 56f, 38f)
-            fit(c, w.desc, 340f, y + 92f, 23f, bx - 370f, GREY)
-            bar(c, bx, y + 54f, bw - 40f, (w.damage * w.pellets / 144f).coerceIn(0.05f, 1f))
-            bar(c, bx + bw, y + 54f, bw - 40f, (0.075f / w.interval).coerceIn(0.05f, 1f))
-            bar(c, bx + bw * 2f, y + 54f, bw - 40f, (w.range / 120f).coerceIn(0.05f, 1f))
-            say(c, if (w.price == 0) "BEDAVA" else "${w.price} $", x1 - 40f, y + 74f, 32f, Color.rgb(140, 230, 150), Paint.Align.RIGHT)
+            val k = min(170f / b.width, 78f / b.height)
+            put(c, b, x + 112f - b.width * k / 2f, y + 67f - b.height * k / 2f, b.width * k, b.height * k)
+            say(c, w.name, x + 222f, y + 42f, 34f)
+            say(c, if (w.price == 0) "BEDAVA" else "${w.price} $", x + cw - 26f, y + 42f, 28f, Color.rgb(140, 230, 150), Paint.Align.RIGHT)
+            fit(c, w.desc, x + 222f, y + 72f, 21f, cw - 250f, GREY)
+            val bw = (cw - 246f) / 3f
+            for ((q, v) in arrayOf(w.damage * w.pellets / 144f, 0.075f / w.interval, w.range / 120f).withIndex()) {
+                say(c, if (q == 0) "HASAR" else if (q == 1) "HIZ" else "MENZİL", x + 222f + q * bw, y + 99f, 17f, GREY)
+                bar(c, x + 222f + q * bw, y + 106f, bw - 22f, v.coerceIn(0.04f, 1f))
+            }
         }
     }
 
@@ -388,8 +387,8 @@ class Menu(private val context: Context, private val game: Game, private val pre
             "BAK" to "Ekranın sağ yarısında parmağını kaydır",
             "ATEŞ ET" to "Mermi düğmesine bas; basılı tutup kaydırınca nişan da alırsın",
             "NİŞAN AL" to "Nişan düğmesi yakınlaştırır; Kartal'da dürbün açılır",
-            "SİLAH DEĞİŞTİR" to "Alttaki silah kutusuna dokun; tüfeğe tekrar dokun: tekli / otomatik",
-            "EL BOMBASI" to "Bomba düğmesi, sonra ateşe basılı tut: çizgi düşeceği yeri gösterir",
+            "SİLAH DEĞİŞTİR" to "Alttaki kutuya dokun; bıçak düğmesi bıçağı çıkarır, tekrar dokun: silah",
+            "BOMBALAR" to "Bomba düğmesine her dokunuş türü değiştirir; ateşe basılı tut, bırak: atılır",
             "SATIN AL" to "Round başında paranla silah al; rakip vurdukça para kazanırsın",
             "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı"
         )

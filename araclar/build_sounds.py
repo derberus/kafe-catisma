@@ -49,6 +49,22 @@ for k in (1, 2, 3):
 # Pompalı: kalın gövde (M14 kalın perdeye çekilir), patlama ve uzun yankı
 for k in (1, 2):
     save(f's_shotgun_{k}', shot(j('m14', f'm14_fire_0{k + 1}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer03-{k}.ogg'), j('762', f'762_Ext_Close-00{k + 3}.ogg'), 1.3, gb=1.0, gr=0.6, gc=0.45, low=0.8, bp=0.68, rp=0.8, drive=1.5, fade=0.45))
+# TK-9, MK-10, KT-21, MD-14
+for k in (1, 2):
+    save(f's_tk9_{k}', shot(j('Glock', f'Glock-{k}.ogg'), j('M9', f'M9-ExteriorReflectionLayer01-{k}.ogg'), j('9mm', f'9mm_Ext_Close-00{k + 1}.ogg'), 0.7, gr=0.4, gc=0.45, low=0.3, bp=1.06, fade=0.25))
+    save(f's_mk10_{k}', shot(j('UMP', ['UMP-1.ogg', 'UMP-2.ogg'][k - 1]), j('Mp5', f'Mp5_Reflection_Ext_Base_0{1 + k % 2}.ogg'), j('9mm', f'9mm_Ext_Close-00{k + 2}.ogg'), 0.5, gr=0.3, gc=0.45, low=0.45, bp=1.12, fade=0.2))
+    save(f's_kt21_{k}', shot(j('g36c', f'g36c_fire_0{k}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer01-{k + 1}.ogg'), j('556', f'556_Ext_Close-00{k + 1}.ogg'), 0.75, gr=0.45, gc=0.35, low=0.4, bp=0.94, fade=0.3))
+    save(f's_md14_{k}', shot(j('m14', f'm14_fire_0{k + 3}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer03-{k}.ogg'), j('762', f'762_Ext_Close-00{k + 1}.ogg'), 1.1, gr=0.55, gc=0.4, low=0.6, bp=0.92, drive=1.4, fade=0.4))
+def gurultu(n, seed): return np.random.default_rng(seed).normal(0, 1, int(n * SR))
+# Bıçak: havayı kesen hışırtı; isabette kumaş ve et sesi. Tamamı hesapla üretilir.
+for k in (1, 2):
+    n = .26; t = np.arange(int(n * SR)) / SR; e = np.exp(-((t - .09) / .045) ** 2); a = gurultu(n, k); a = hp(lp(a, 2600 + 500 * k), 700) * e; save(f's_bicak_{k}', a / abs(a).max() * .55)
+n = .3; t = np.arange(int(n * SR)) / SR; a = lp(gurultu(n, 5), 900) * np.exp(-t * 22) * 2.2 + hp(lp(gurultu(n, 6), 4200), 1500) * np.exp(-t * 48) * .5 + np.sin(2 * np.pi * (95 * t - 90 * t * t)) * np.exp(-t * 18) * .5; save('s_bicak_et', a / abs(a).max() * .8)
+# Sis bombası: kapsülün açılması ve uzun tıslama
+n = 3.2; t = np.arange(int(n * SR)) / SR; a = hp(lp(gurultu(n, 7), 5200), 900) * (1 - np.exp(-t * 14)) * np.exp(-t * .9) * .55 + lp(gurultu(n, 8), 420) * np.exp(-t * 26) * 2; a[-9600:] *= np.linspace(1, 0, 9600); save('s_sis', a / abs(a).max() * .6)
+# Flaş: tok patlama; ardından kulak çınlaması ayrı kayıt (yalnızca kör olana çalınır)
+save('s_flas', shot(j('m14', 'm14_fire_01.ogg'), j('HK416', 'HK416-ExteriorReflectionLayer03-1.ogg'), j('762', '762_Ext_Close-002.ogg'), 1.4, gb=1.0, gr=.7, gc=.8, low=.9, bp=1.25, drive=2.2, fade=.5))
+n = 3.4; t = np.arange(int(n * SR)) / SR; a = (np.sin(2 * np.pi * 3150 * t) + .35 * np.sin(2 * np.pi * 3171 * t)) * np.minimum(1, t * 30) * np.exp(-t * 1.1); a[-9600:] *= np.linspace(1, 0, 9600); save('s_cinlama', a / abs(a).max() * .3)
 # Uzak sesler
 def far(src, n, p=1.0):
     mix = np.zeros(int(n * SR)); put(mix, pitch(trim(rd(src), 0.02), p), 1.0); return finish(mix, 1.2, 0.3, 0.8)

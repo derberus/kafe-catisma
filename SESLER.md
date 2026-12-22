@@ -13,7 +13,7 @@ Silah sesi, tetik "tık" sesi ve şarjörün yere düşme sesi kodla üretilir (
 
 ## Modeller ve gerçek silah sesleri (hepsi CC0 / kamu malı)
 
-- Silah modelleri (1911, MP5, AK47, M700): "Classic Weapons Pack" — Stein Games (itch.io), CC0.
+- Silah modelleri (1911, MP5, AK47, M700, TEC-9, MAC-10, bullpup tüfek, M14): "Classic Weapons Pack" — Stein Games (itch.io), CC0.
   `app/src/main/assets/models/*.mdl/.jpg` dosyalarına `araclar/export_weapon.py` ile dönüştürüldü (küçültüldü).
 - Asker gövdesi: "Universal Base Characters" — Quaternius, CC0. Kask, yelek, kamuflaj ve eldiven
   `araclar/export_soldier.py` içinde eklendi.
