@@ -32,7 +32,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         ModelLoader.loadMdl(ctx, "m1911"),
         ModelLoader.loadMdl(ctx, "mp5"),
         ModelLoader.loadMdl(ctx, "ak47"),
-        null, // pompalı: kendi çizimimiz
+        ModelLoader.loadMdl(ctx, "pm12"), // kendi modelimiz (araclar/build_shotgun.py)
         ModelLoader.loadMdl(ctx, "m700")
     )
     private val soldier: SkinModel = ModelLoader.loadSkn(ctx, "soldier")
@@ -55,6 +55,21 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val texBmp: Array<Bitmap> = Array(TEX_FILES.size) { i ->
         ctx.assets.open("tex/${TEX_FILES[i]}.jpg").use { BitmapFactory.decodeStream(it) }
     }
+    private val cityParts = ModelLoader.loadCity(ctx)
+    private val cityBmp: Map<String, Bitmap> = mapOf(
+        "shops" to "tex/shops.jpg", "props" to "tex/props.jpg", "leaves" to "tex/leaves.png", "sky" to "tex/sky.jpg"
+    ).mapValues { (_, f) ->
+        val o = BitmapFactory.Options()
+        o.inPremultiplied = false
+        ctx.assets.open(f).use { BitmapFactory.decodeStream(it, null, o)!! }
+    }
+    private var skyTex = 0
+    private var aoTex = 0
+    private var shTex = 0
+    private var shOn = 0f
+    private val shMat = FloatArray(16)
+    /** Güneşin yönü (gökyüzü resmindeki güneşle aynı: araclar/build_sky.py). */
+    private val SUN = floatArrayOf(0.5145f, 0.7409f, 0.4322f)
     private val worldTex = IntArray(TEX_FILES.size)
     private val texStart = IntArray(TEX_FILES.size)
     private val texCount = IntArray(TEX_FILES.size)
@@ -72,10 +87,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     /** Silah modelinde kabzanın yeri (y, z): el bu noktayı kavrar. */
     private fun gripY(id: Int) = when (id) { 0 -> -0.01f; 1 -> -0.045f; 2 -> -0.02f; 3 -> -0.03f; else -> 0f }
-    private fun gripZ(id: Int) = when (id) { 0 -> 0.075f; 1 -> 0.055f; 2 -> 0.2f; 3 -> 0.11f; else -> 0.265f }
+    private fun gripZ(id: Int) = when (id) { 0 -> 0.075f; 1 -> 0.055f; 2 -> 0.2f; 3 -> 0.195f; else -> 0.265f }
     /** Namlunun ucu (x, y): bazı modellerde namlu tam ortada değil. */
     private fun muzzleX(id: Int) = when (id) { 2 -> -0.011f; 4 -> -0.009f; else -> 0f }
-    private fun muzzleY(id: Int) = when (id) { 0 -> 0.05f; 1 -> 0.07f; 2 -> 0.078f; else -> 0.075f }
+    private fun muzzleY(id: Int) = when (id) { 0 -> 0.05f; 1 -> 0.07f; 2 -> 0.078f; 3 -> 0.05f; else -> 0.075f }
+    /** Namlu ucunun z yeri. */
+    private fun muzzleZ(id: Int, m: TexModel) = if (id == 3) -0.549f else -m.length / 2f
     private val gunMat = FloatArray(16)
     private val tmp2 = FloatArray(16)
 
@@ -116,6 +133,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uniform sampler2D uTex;
         uniform float uTS;
         uniform vec4 uIn;
+        uniform sampler2D uSh;
+        uniform sampler2D uAo;
+        uniform mat4 uShM;
+        uniform float uShOn;
+        uniform vec3 uSun;
+        uniform vec4 uBlob;
         varying vec3 vW;
         varying vec3 vN;
         varying vec3 vC;
@@ -123,11 +146,29 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         varying vec2 vUV;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float depthAt(vec2 p) { return dot(texture2D(uSh, p).rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)); }
+        // Güneş gölgesi: bir kez çizilen derinlik resminden, kenarı yumuşatılmış
+        float shadow(vec3 p) {
+            vec3 q = (uShM * vec4(p, 1.0)).xyz * 0.5 + 0.5;
+            float z = q.z - 0.0007;
+            vec2 t = q.xy * 2048.0 - 0.5;
+            vec2 f = fract(t);
+            vec2 b = (floor(t) + 0.5) / 2048.0;
+            float e = 1.0 / 2048.0;
+            float a = mix(step(z, depthAt(b)), step(z, depthAt(b + vec2(e, 0.0))), f.x);
+            float c = mix(step(z, depthAt(b + vec2(0.0, e))), step(z, depthAt(b + vec2(e, e))), f.x);
+            return max(mix(a, c, f.y), 1.0 - uShOn);
+        }
+        vec3 skyCol(float h) {
+            return mix(vec3(0.30, 0.29, 0.28), mix(vec3(0.84, 0.89, 0.95), vec3(0.30, 0.50, 0.80), sqrt(clamp(h, 0.0, 1.0))), smoothstep(-0.06, 0.10, h));
+        }
         void main() {
             vec3 base = vC * uTint.rgb;
             vec3 n = normalize(vN);
             float m = floor(vM + 0.5);
             float spec = 0.0;
+            float refl = 0.0;
+            float leaf = 0.0;
             if (m == 4.0) {
                 // Ekran: kendi ışığı, üstünde pencere ve satır deseni
                 vec3 q = floor(vW * 9.0);
@@ -138,14 +179,37 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             }
             if (m == 7.0) { gl_FragColor = vec4(base * 1.15, 1.0); return; }
             if (m == 10.0) { gl_FragColor = vec4(base, 1.0); return; }
-            if (m == 12.0) {
+            if (m == 16.0) { gl_FragColor = vec4(texture2D(uTex, vUV).rgb * vC, 1.0); return; }
+            if (m == 17.0) {
+                float r = length((vW.xz - uBlob.xy) / uBlob.z);
+                gl_FragColor = vec4(0.0, 0.0, 0.0, uBlob.w * (1.0 - smoothstep(0.15, 1.0, r)));
+                return;
+            }
+            if (m == 12.0 || m == 18.0) {
                 base = texture2D(uTex, vUV).rgb * uTint.rgb * 1.25;
                 spec = 0.35;
+                if (m == 18.0) refl = 0.10;
+            } else if (m == 14.0) {
+                base = texture2D(uTex, vUV).rgb * vC * 1.3;
+                spec = 0.06;
+            } else if (m == 15.0) {
+                vec4 t = texture2D(uTex, vUV);
+                if (t.a < 0.4) discard;
+                base = t.rgb * vC * 1.25;
+                leaf = 1.0;
             } else if (m == 13.0) {
                 // Harita dokusu: yüzeyin yönüne göre dünya koordinatından doku koordinatı
                 vec3 an = abs(n);
                 vec2 uv = an.y > 0.5 ? vW.xz : (an.x > 0.5 ? vec2(vW.z, -vW.y) : vec2(vW.x, -vW.y));
-                base = texture2D(uTex, uv / uTS).rgb * vC * 1.55;
+                uv /= uTS;
+                base = texture2D(uTex, uv).rgb;
+                if (uTS < 10.0) {
+                    // Kabartma (ışık yönünde ikinci örnek) ve büyük ölçekli leke: döşeme tekrarı belli olmasın
+                    float e = dot(base - texture2D(uTex, uv + vec2(0.004, -0.003)).rgb, vec3(0.6));
+                    float mac = dot(texture2D(uTex, uv * 0.137 + 0.31).rgb, vec3(0.333));
+                    base *= (1.0 + 1.6 * e) * (0.72 + 0.62 * mac);
+                }
+                base *= vC * 1.55;
                 spec = 0.08;
             } else if (m == 1.0) {
                 vec2 uv = vW.xz / 0.6;
@@ -168,34 +232,101 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 base *= mix(0.7, 1.0, step(0.03, min(f.x, f.y)));
             } else if (m == 8.0) {
                 spec = 0.9;
+                refl = 0.35;
             } else if (m == 9.0) {
                 spec = 0.6;
             }
-            // Işık: ortam + tavan lambaları + yukarıdan gelen yumuşak ışık
             vec3 V = normalize(uCam - vW);
-            float lit = 0.3 + 0.14 * (n.y * 0.5 + 0.5);
-            float sp = 0.0;
-            for (int i = 0; i < 8; i++) {
-                vec3 L = uL[i] - vW;
-                float d2 = dot(L, L);
-                vec3 l = L * inversesqrt(d2);
-                float att = 1.0 / (1.0 + 0.09 * d2);
-                lit += max(dot(n, l), 0.0) * att * 1.5;
-                vec3 h = normalize(l + V);
-                sp += pow(max(dot(n, h), 0.0), 40.0) * att;
-            }
-            // Dışarıda güneş ve gökyüzü ışığı; kafenin içinde lambalar
+            // Kafenin içi tavan lambalarıyla, dışarısı güneş ve gökyüzüyle aydınlanır
             float inside = step(uIn.x, vW.x) * step(vW.x, uIn.z) * step(uIn.y, vW.z) * step(vW.z, uIn.w) * step(vW.y, 3.2);
-            vec3 sunD = vec3(0.42, 0.82, 0.38);
-            float sun = 0.46 + 0.16 * (n.y * 0.5 + 0.5) + max(dot(n, sunD), 0.0) * 0.75;
-            vec3 outLit = vec3(1.02, 0.99, 0.93) * sun + vec3(0.1) * min(lit - 0.3, 1.0);
-            vec3 L3 = mix(outLit, vec3(lit), inside);
-            vec3 col = base * L3 + vec3(1.0, 0.97, 0.9) * sp * spec * (0.3 + 0.7 * inside);
-            float fog = smoothstep(28.0, 110.0, length(uCam - vW));
-            col = mix(col, vec3(0.66, 0.73, 0.82), fog * (1.0 - inside));
+            float ndl = max(dot(n, uSun), 0.0);
+            if (leaf > 0.5) ndl = clamp((dot(n, uSun) + 0.6) / 1.6, 0.0, 1.0);
+            float sh = ndl > 0.0 ? shadow(vW + n * 0.05) : 0.0;
+            vec3 sunL = vec3(1.18, 1.06, 0.88) * ndl * sh;
+            vec3 col;
+            if (inside > 0.5) {
+                float lit = 0.3 + 0.14 * (n.y * 0.5 + 0.5);
+                float sp = 0.0;
+                for (int i = 0; i < 8; i++) {
+                    vec3 L = uL[i] - vW;
+                    float d2 = dot(L, L);
+                    vec3 l = L * inversesqrt(d2);
+                    float att = 1.0 / (1.0 + 0.09 * d2);
+                    lit += max(dot(n, l), 0.0) * att * 1.5;
+                    vec3 h = normalize(l + V);
+                    sp += pow(max(dot(n, h), 0.0), 40.0) * att;
+                }
+                col = base * (vec3(lit) + sunL * 0.7) + vec3(1.0, 0.97, 0.9) * sp * spec;
+            } else {
+                float ao = texture2D(uAo, (vW.xz + n.xz * 0.45) / vec2(64.0, 48.0)).r;
+                ao = mix(ao, 1.0, clamp(vW.y / 5.0, 0.0, 1.0));
+                vec3 amb = mix(vec3(0.33, 0.30, 0.27), vec3(0.50, 0.56, 0.66), n.y * 0.5 + 0.5) * (0.30 + 0.70 * ao);
+                col = base * (amb + sunL);
+                if (refl > 0.0) {
+                    float fr = refl + (1.0 - refl) * pow(1.0 - max(dot(n, V), 0.0), 5.0) * 0.8;
+                    col = mix(col, skyCol(reflect(-V, n).y) * (0.35 + 0.65 * ao), fr);
+                }
+                float sp = pow(max(dot(n, normalize(uSun + V)), 0.0), 48.0);
+                col += vec3(1.0, 0.95, 0.85) * sp * spec * sh;
+                float fog = smoothstep(20.0, 130.0, length(uCam - vW));
+                col = mix(col, vec3(0.74, 0.81, 0.90), fog * 0.75);
+            }
             gl_FragColor = vec4(col, 1.0);
         }
     """
+
+    // Gölge resmi: güneşten bakan derinlik (renge paketlenir)
+    private val SH_VS = """
+        uniform mat4 uMVP;
+        attribute vec3 aPos;
+        attribute vec2 aUV;
+        varying vec2 vUV;
+        void main() { vUV = aUV; gl_Position = uMVP * vec4(aPos, 1.0); }
+    """
+    private val SH_FS = """
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
+        precision mediump float;
+        #endif
+        uniform sampler2D uTex;
+        uniform float uLeaf;
+        varying vec2 vUV;
+        void main() {
+            if (uLeaf > 0.5 && texture2D(uTex, vUV).a < 0.4) discard;
+            vec3 e = fract(gl_FragCoord.z * vec3(1.0, 255.0, 65025.0));
+            e -= e.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
+            gl_FragColor = vec4(e, 1.0);
+        }
+    """
+    private val SKY_VS = """
+        attribute vec2 aPos;
+        uniform vec3 uF;
+        uniform vec3 uR;
+        uniform vec3 uU;
+        varying vec3 vD;
+        void main() { vD = uF + uR * aPos.x + uU * aPos.y; gl_Position = vec4(aPos, 1.0, 1.0); }
+    """
+    private val SKY_FS = """
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
+        precision mediump float;
+        #endif
+        uniform sampler2D uTex;
+        varying vec3 vD;
+        void main() {
+            vec3 d = normalize(vD);
+            float u = atan(d.x, -d.z) / 6.2831853;
+            float v = 1.0 - asin(clamp(d.y, 0.0, 1.0)) / 1.5707963;
+            gl_FragColor = vec4(texture2D(uTex, vec2(fract(u), clamp(v, 0.002, 0.996))).rgb, 1.0);
+        }
+    """
+    private var skyProg = 0
+    private var skyVbo = 0
+    private var uShMU = 0
+    private var uShOnU = 0
+    private var uBlobU = 0
 
     private var prog = 0
     private var aPos = 0
@@ -250,6 +381,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uL = GLES20.glGetUniformLocation(prog, "uL")
         uTSU = GLES20.glGetUniformLocation(prog, "uTS")
         uInU = GLES20.glGetUniformLocation(prog, "uIn")
+        uShMU = GLES20.glGetUniformLocation(prog, "uShM")
+        uShOnU = GLES20.glGetUniformLocation(prog, "uShOn")
+        uBlobU = GLES20.glGetUniformLocation(prog, "uBlob")
+        skyProg = link(SKY_VS, SKY_FS)
+        val sq = ByteBuffer.allocateDirect(6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        sq.put(floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f))
+        sq.position(0)
+        skyVbo = upload(sq)
 
         val world = game.world
         val data = MeshBuilder()
@@ -320,7 +459,245 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         GLES20.glUseProgram(prog)
         GLES20.glUniform1i(uTexU, 0)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uSh"), 1)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uAo"), 2)
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(prog, "uSun"), SUN[0], SUN[1], SUN[2])
+
+        // Sokak parçaları, gökyüzü, köşe karartması ve güneş gölgesi
+        val own = HashMap<String, Int>()
+        for ((k, b) in cityBmp) own[k] = texture(b, k != "sky")
+        skyTex = own["sky"]!!
+        for (c in cityParts) {
+            c.vbo = upload(c.data)
+            c.texId = own[c.tex] ?: worldTex[TEX_FILES.indexOf(c.tex)]
+        }
+        aoTex = makeAo(world)
+        makeShadow(world)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, aoTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glUseProgram(prog)
+        GLES20.glUniformMatrix4fv(uShMU, 1, false, shMat, 0)
+        GLES20.glUniform1f(uShOnU, shOn)
         lastNanos = 0L
+    }
+
+    private fun texture(b: Bitmap, mip: Boolean): Int {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, if (mip) GLES20.GL_LINEAR_MIPMAP_LINEAR else GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, if (mip) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0)
+        if (mip) GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+        return ids[0]
+    }
+
+    /** Kuş bakışı köşe karartması: her noktadan çevredeki duvarların göğü ne kadar kapattığı (25 cm aralık). */
+    private fun makeAo(world: World): Int {
+        val w = 256
+        val h = 192
+        val hg = FloatArray(w * h)
+        for (b in world.solids) {
+            if (b.y0 > 1.5f || b.y1 < 0.3f) continue
+            val i0 = (b.x0 * 4f).toInt().coerceIn(0, w - 1)
+            val i1 = (b.x1 * 4f - 0.01f).toInt().coerceIn(0, w - 1)
+            val j0 = (b.z0 * 4f).toInt().coerceIn(0, h - 1)
+            val j1 = (b.z1 * 4f - 0.01f).toInt().coerceIn(0, h - 1)
+            for (j in j0..j1) for (i in i0..i1) hg[j * w + i] = max(hg[j * w + i], b.y1)
+        }
+        val dist = floatArrayOf(0.3f, 0.7f, 1.4f, 2.8f, 5.5f)
+        val px = ByteBuffer.allocateDirect(w * h).order(ByteOrder.nativeOrder())
+        for (j in 0 until h) for (i in 0 until w) {
+            var open = 0f
+            for (k in 0 until 12) {
+                val a = k * 0.5236f + 0.2f
+                val ca = cos(a)
+                val sa = sin(a)
+                var hor = 0f
+                for (r in dist) {
+                    val x = (i + ca * r * 4f + 0.5f).toInt()
+                    val z = (j + sa * r * 4f + 0.5f).toInt()
+                    if (x < 0 || z < 0 || x >= w || z >= h) continue
+                    val y = hg[z * w + x]
+                    hor = max(hor, y / sqrt(y * y + r * r))
+                }
+                open += 1f - hor * 0.92f
+            }
+            px.put((open / 12f * 255f).toInt().toByte())
+        }
+        px.position(0)
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+        texParams(GLES20.GL_LINEAR)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, w, h, 0, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, px)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+        return ids[0]
+    }
+
+    private fun texParams(filter: Int) {
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, filter)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, filter)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    }
+
+    /** Harita ve güneş sabit olduğu için gölge resmi yalnız bir kez çizilir; oyun sırasında bedava. */
+    private fun makeShadow(world: World) {
+        val n = 2048
+        val lv = FloatArray(16)
+        val lp = FloatArray(16)
+        Matrix.setLookAtM(lv, 0, 32f + SUN[0] * 60f, SUN[1] * 60f, 24f + SUN[2] * 60f, 32f, 0f, 24f, 0f, 1f, 0f)
+        // Haritanın sekiz köşesini ışığın gözünden kutuya sığdır
+        val lo = floatArrayOf(1e9f, 1e9f, 1e9f)
+        val hi = floatArrayOf(-1e9f, -1e9f, -1e9f)
+        val q = FloatArray(4)
+        for (k in 0 until 8) {
+            Matrix.multiplyMV(q, 0, lv, 0, floatArrayOf(if (k and 1 == 0) 0f else 64f, if (k and 2 == 0) -0.2f else 14.5f, if (k and 4 == 0) 0f else 48f, 1f), 0)
+            for (a in 0 until 3) { lo[a] = min(lo[a], q[a]); hi[a] = max(hi[a], q[a]) }
+        }
+        Matrix.orthoM(lp, 0, lo[0], hi[0], lo[1], hi[1], -hi[2] - 1f, -lo[2] + 1f)
+        Matrix.multiplyMM(shMat, 0, lp, 0, lv, 0)
+
+        val ids = IntArray(3)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glGenTextures(1, ids, 0)
+        shTex = ids[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shTex)
+        texParams(GLES20.GL_NEAREST)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, n, n, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        GLES20.glGenRenderbuffers(1, ids, 1)
+        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, ids[1])
+        GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, GLES20.GL_DEPTH_COMPONENT16, n, n)
+        GLES20.glGenFramebuffers(1, ids, 2)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ids[2])
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, shTex, 0)
+        GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES20.GL_DEPTH_ATTACHMENT, GLES20.GL_RENDERBUFFER, ids[1])
+        shOn = 0f
+        if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) {
+            shOn = 1f
+            val pr = link(SH_VS, SH_FS)
+            GLES20.glUseProgram(pr)
+            val ap = GLES20.glGetAttribLocation(pr, "aPos")
+            val au = GLES20.glGetAttribLocation(pr, "aUV")
+            val um = GLES20.glGetUniformLocation(pr, "uMVP")
+            val ul = GLES20.glGetUniformLocation(pr, "uLeaf")
+            for (a in 0 until 8) GLES20.glDisableVertexAttribArray(a)
+            GLES20.glViewport(0, 0, n, n)
+            GLES20.glClearColor(1f, 1f, 1f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            GLES20.glEnableVertexAttribArray(ap)
+            GLES20.glVertexAttrib2f(au, 0f, 0f)
+            GLES20.glUniformMatrix4fv(um, 1, false, shMat, 0)
+            GLES20.glUniform1f(ul, 0f)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, worldVbo)
+            GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 40, 0)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, worldCount)
+            for (c in cityParts) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
+                GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 44, 0)
+                if (c.flag == 1) {
+                    GLES20.glEnableVertexAttribArray(au)
+                    GLES20.glVertexAttribPointer(au, 2, GLES20.GL_FLOAT, false, 44, 24)
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, c.texId)
+                    GLES20.glUniform1f(ul, 1f)
+                }
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, c.count)
+                if (c.flag == 1) {
+                    GLES20.glDisableVertexAttribArray(au)
+                    GLES20.glUniform1f(ul, 0f)
+                }
+            }
+            for (pp in world.props) {
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, pp.x, 0f, pp.z)
+                Matrix.rotateM(model, 0, pp.yaw, 0f, 1f, 0f)
+                Matrix.multiplyMM(mvp, 0, shMat, 0, model, 0)
+                GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0)
+                for (part in propModels[pp.model].parts) {
+                    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, part.vbo)
+                    GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 32, 0)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, part.count)
+                }
+            }
+            GLES20.glDisableVertexAttribArray(ap)
+            GLES20.glDeleteProgram(pr)
+            GLES20.glClearColor(0.74f, 0.81f, 0.9f, 1f)
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glDeleteFramebuffers(1, ids, 2)
+        GLES20.glDeleteRenderbuffers(1, ids, 1)
+    }
+
+    /** Sokak ayrıntıları: konum, normal, doku koordinatı, renk. */
+    private fun drawCity() {
+        setModel(identity, vp)
+        GLES20.glUniform4f(uTint, 1f, 1f, 1f, 1f)
+        GLES20.glDisableVertexAttribArray(aMat)
+        GLES20.glVertexAttrib1f(aMat, -1f)
+        GLES20.glEnableVertexAttribArray(aUV)
+        for (c in cityParts) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, c.texId)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
+            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 44, 0)
+            GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 44, 12)
+            GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 44, 24)
+            GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, 44, 32)
+            GLES20.glUniform1f(uMatU, 14f + c.flag)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, c.count)
+        }
+        bindVbo(cubeVbo)
+    }
+
+    /** Bulutlu gökyüzü: en uzak derinlikte, yalnız boş kalan yerlere çizilir. */
+    private fun drawSky() {
+        GLES20.glUseProgram(skyProg)
+        val th = 1f / proj[5]
+        val tw = 1f / proj[0]
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uR"), view[0] * tw, view[4] * tw, view[8] * tw)
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uU"), view[1] * th, view[5] * th, view[9] * th)
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uF"), -view[2], -view[6], -view[10])
+        for (a in intArrayOf(aPos, aNrm, aCol, aMat, aUV)) if (a >= 0) GLES20.glDisableVertexAttribArray(a)
+        val ap = GLES20.glGetAttribLocation(skyProg, "aPos")
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skyVbo)
+        GLES20.glEnableVertexAttribArray(ap)
+        GLES20.glVertexAttribPointer(ap, 2, GLES20.GL_FLOAT, false, 8, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, skyTex)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glDepthMask(false)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        GLES20.glDepthMask(true)
+        GLES20.glDepthFunc(GLES20.GL_LESS)
+        GLES20.glDisableVertexAttribArray(ap)
+        GLES20.glUseProgram(prog)
+        bindVbo(cubeVbo)
+    }
+
+    /** Ayak altındaki yumuşak gölge. */
+    private fun drawBlob(f: Fighter) {
+        val gy = game.world.groundAt(f.x, f.z, 0.15f, f.y)
+        val k = (1f - (f.y - gy) / 2f).coerceIn(0.2f, 1f)
+        val r = if (f.alive) 0.55f else 0.85f
+        GLES20.glUniform4f(uBlobU, f.x, f.z, r, 0.55f * k)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, f.x, max(gy, 0f) + 0.012f, f.z)
+        System.arraycopy(model, 0, tmp, 0, 16)
+        Matrix.scaleM(tmp, 0, r * 2f, 0.004f, r * 2f)
+        setModel(tmp, vp)
+        GLES20.glUniform1f(uMatU, 17f)
+        // yalnız üst yüz (küpün 5. yüzü)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 24, 6)
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
@@ -393,8 +770,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, pr.x, 0f, pr.z)
             Matrix.rotateM(model, 0, pr.yaw, 0f, 1f, 0f)
-            drawGun(propModels[pr.model], vp, 0.9f)
+            drawGun(propModels[pr.model], vp, 0.9f, bodyMat = 18f)
         }
+        drawCity()
+        drawSky()
 
         bindVbo(cubeVbo)
         if (game.phase != Game.MENU) {
@@ -406,6 +785,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 val dx = f.x - ex
                 val dz = f.z - ez
                 if (dx * fx + dz * fz < -1.5f && dx * dx + dz * dz > 4f) continue
+                drawBlob(f)
                 drawFighter(f, dt)
             }
             drawImpacts()
@@ -463,7 +843,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Geçerli model matrisinde dokulu silahı çizer; sonra küp tamponuna döner. */
-    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, magOff: FloatArray? = null, boltZ: Float = 0f, hideMag: Boolean = false) {
+    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, magOff: FloatArray? = null, boltZ: Float = 0f, hideMag: Boolean = false, bodyMat: Float = 12f) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
         for (p in m.parts) {
@@ -487,7 +867,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform1f(uMatU, 9f)
                 GLES20.glUniform4f(uTint, 0.8f * bright, 0.6f * bright, 0.25f * bright, 1f)
             } else {
-                GLES20.glUniform1f(uMatU, 12f)
+                GLES20.glUniform1f(uMatU, bodyMat)
                 GLES20.glUniform4f(uTint, bright, bright, bright, 1f)
             }
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, p.count)
@@ -594,26 +974,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
                 drawGun(gm, vp)
                 if (f.flash > 0f) {
-                    part(muzzleX(w.id), muzzleY(w.id), -gm.length / 2f - 0.07f, 0.14f, 0.14f, 0.18f, rgb(255, 210, 120), 10f)
+                    part(muzzleX(w.id), muzzleY(w.id), muzzleZ(w.id, gm) - 0.07f, 0.14f, 0.14f, 0.18f, rgb(255, 210, 120), 10f)
                 }
-            } else {
-                Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-                shotgunParts(vp, 0f)
-                if (f.flash > 0f) part(0f, 0.015f, -0.5f, 0.14f, 0.14f, 0.18f, rgb(255, 210, 120), 10f)
             }
         }
-    }
-
-    /** Pompalı (pakette olmadığı için kutulardan). */
-    private fun shotgunParts(vv: FloatArray, kick: Float) {
-        val dark = rgb(32, 32, 35)
-        val mid = rgb(58, 58, 62)
-        part(0f, 0.015f, -0.15f, 0.04f, 0.04f, 0.55f, dark, 9f, vv)
-        part(0f, -0.03f, -0.2f, 0.035f, 0.035f, 0.42f, mid, 9f, vv)
-        part(0f, -0.032f, -0.25f + kick * 0.04f, 0.055f, 0.055f, 0.16f, rgb(95, 65, 40), 3f, vv)
-        part(0f, -0.01f, 0.08f, 0.045f, 0.07f, 0.14f, dark, 9f, vv)
-        part(0f, -0.04f, 0.2f, 0.04f, 0.08f, 0.16f, rgb(95, 65, 40), 3f, vv)
-        part(0f, 0.04f, -0.41f, 0.006f, 0.012f, 0.006f, rgb(210, 200, 170), 9f, vv) // arpacık
     }
 
     private fun smooth(t: Float) = t * t * (3f - 2f * t)
@@ -759,13 +1123,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         floatArrayOf(0.0014f, 0.0768f, 0.0706f, 0.0782f, -0.1025f, 0.46f),
         floatArrayOf(0f, 0.1335f, 0.05f, 0.1365f, -0.30f, 0.30f),
         floatArrayOf(-0.0109f, 0.1385f, -0.0125f, 0.1370f, -0.465f, 0.34f),
-        floatArrayOf(0f, 0.046f, 0f, 0.046f, -0.41f, 0.36f),
+        floatArrayOf(0f, 0.1035f, 0.110f, 0.1035f, -0.517f, 0.27f),
         floatArrayOf(-0.009f, 0.11f, 0.10f, 0.11f, -0.30f, 0.22f)
     )
     /** Belde avucun kameraya göre yeri (x, y, z). */
     private val HIP = arrayOf(
         floatArrayOf(0.10f, -0.135f, -0.44f), floatArrayOf(0.13f, -0.185f, -0.36f), floatArrayOf(0.13f, -0.19f, -0.33f),
-        floatArrayOf(0.13f, -0.17f, -0.36f), floatArrayOf(0.12f, -0.17f, -0.38f)
+        floatArrayOf(0.13f, -0.19f, -0.33f), floatArrayOf(0.12f, -0.17f, -0.38f)
     )
     /** Nişanda avucun yeri ve silahın eğimi (derece, out[3]). */
     private fun adsPos(id: Int, out: FloatArray) {
@@ -806,7 +1170,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         boltZ = 0f
         magHidden = false
         System.arraycopy(rest, 0, handPos, 0, 3)
-        if (f < 0f || id == 3) return
+        if (id == 3) { shotgunPose(f, rest); return }
+        if (f < 0f) return
         val mp = magPt(id)
         val bp = boltPt(id)
         val tr = boltTravel(id)
@@ -837,6 +1202,39 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (held) for (i in 0..2) magOff[i] = handPos[i] - mp[i]
     }
 
+    // ---- Pompalı: her atıştan sonra kundak çekilir; doldururken fişekler tek tek sürülür ----
+    private var pumpClock = 9f
+    private var lastFlash = 0f
+    private var shellInHand = false
+    private val PORT = floatArrayOf(0f, -0.035f, -0.165f)
+    private val POUCH = floatArrayOf(-0.10f, -0.42f, -0.02f)
+
+    private fun shotgunPose(f: Float, rest: FloatArray) {
+        shellInHand = false
+        if (f < 0f) {
+            // Atıştan sonra: geri çek, ileri it
+            val t = (pumpClock - 0.20f) / 0.42f
+            if (t in 0f..1f) boltZ = 0.085f * sin(t * Math.PI.toFloat())
+            handPos[2] += boltZ
+            return
+        }
+        when {
+            f < 0.06f -> mix3(rest, POUCH, f / 0.06f, handPos)
+            f < 0.74f -> {
+                val c = (f - 0.06f) / 0.17f
+                val u = c - c.toInt()
+                shellInHand = u < 0.62f
+                when {
+                    u < 0.45f -> mix3(POUCH, PORT, u / 0.45f, handPos)
+                    u < 0.62f -> { System.arraycopy(PORT, 0, handPos, 0, 3); handPos[2] -= 0.045f * (u - 0.45f) / 0.17f; handPos[1] += 0.012f }
+                    else -> mix3(PORT, POUCH, (u - 0.62f) / 0.38f, handPos)
+                }
+            }
+            f < 0.80f -> mix3(POUCH, rest, (f - 0.74f) / 0.06f, handPos)
+            f < 0.92f -> { boltZ = 0.085f * sin((f - 0.80f) / 0.12f * Math.PI.toFloat()); handPos[2] += boltZ }
+        }
+    }
+
     private fun drawViewModel(w: Weapon) {
         val p = game.player
         val relF = if (p.reloadT > 0f) 1f - p.reloadT / w.reload else -1f
@@ -850,6 +1248,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val bobX = sin(game.bob) * 0.012f * mv * bobK
         val bobY = abs(cos(game.bob)) * 0.012f * mv * bobK
         val kick = game.gunKick
+        if (p.flash > lastFlash) pumpClock = 0f else pumpClock += lastDt
+        lastFlash = p.flash
 
         Matrix.setIdentityM(model, 0)
         System.arraycopy(camWorld, 0, model, 0, 16)
@@ -866,7 +1266,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Doldururken silah yukarı ve ortaya gelir, sola yatar (şarjör görünür);
         // kurma kolu aşamasında sağa yatar (kol ve el yandan gelir)
         val w2 = if (relF >= 0f) smooth(((relF - 0.6f) / 0.08f).coerceIn(0f, 1f)) * smooth(((0.95f - relF) / 0.08f).coerceIn(0f, 1f)) else 0f
-        val roll = if (w.id == 0) -40f * (1f - w2) else -50f * (1f - w2) + 30f * w2
+        val roll = if (w.id == 3) -42f else if (w.id == 0) -40f * (1f - w2) else -50f * (1f - w2) + 30f * w2
         Matrix.translateM(model, 0, gx + bobX - tilt * 0.05f, gy - bobY - swapDip * 0.3f + tilt * 0.08f, gz + kick * (0.05f - adsK * 0.03f) + tilt * 0.05f)
         Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + tilt * 20f + adsTmp[3] * adsK + (1f - adsK) * 1.7f, 1f, 0f, 0f)
         Matrix.rotateM(model, 0, tilt * 10f + (1f - adsK) * (if (pistol) 5f else 3f), 0f, 1f, 0f)
@@ -904,7 +1304,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             armOff[0] = gunMat[0] * dx + gunMat[4] * dy + gunMat[8] * dz
             armOff[1] = gunMat[1] * dx + gunMat[5] * dy + gunMat[9] * dz
             armOff[2] = gunMat[2] * dx + gunMat[6] * dy + gunMat[10] * dz
-            arms.skin(clip, 0f, false, armOut, if (relF >= 0f) armOff else null)
+            arms.skin(clip, 0f, false, armOut, if (relF >= 0f || boltZ != 0f) armOff else null)
             armBuf.position(0)
             armBuf.put(armOut)
             armBuf.position(0)
@@ -924,24 +1324,25 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (gm != null) {
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
             drawGun(gm, vv, 1.1f, if (relF >= 0f) magOff else null, boltZ, magHidden)
+            if (w.id == 3 && shellInHand && relF >= 0f) {
+                // Eldeki fişek (silah uzayında: avuç + kabza noktası)
+                val sx = handPos[0]
+                val sy = handPos[1] + gripY(3) + 0.022f
+                val sz = handPos[2] + gripZ(3)
+                part(sx, sy, sz - 0.012f, 0.019f, 0.019f, 0.046f, rgb(170, 28, 24), 9f, vv)
+                part(sx, sy, sz + 0.018f, 0.020f, 0.020f, 0.014f, rgb(214, 170, 80), 9f, vv)
+            }
             // Tabancanın şarjörü kabzanın içinde: sadece doldururken dışarıda görünür
             if (pistol && relF in 0.12f..0.6f && !magHidden) {
                 part(magOff[0], -0.05f + magOff[1], 0.075f + magOff[2], 0.024f, 0.11f, 0.034f, rgb(40, 40, 44), 9f, vv)
                 part(magOff[0], 0.008f + magOff[1], 0.072f + magOff[2], 0.012f, 0.008f, 0.02f, rgb(200, 160, 70), 9f, vv)
             }
             if (p.flash > 0f) {
-                val mz = -gm.length / 2f - 0.04f
+                val mz = muzzleZ(w.id, gm) - 0.04f
                 val my = muzzleY(w.id)
                 val mx = muzzleX(w.id)
                 part(mx, my, mz, 0.09f, 0.09f, 0.1f, rgb(255, 220, 140), 10f, vv)
                 part(mx, my, mz - 0.05f, 0.05f, 0.05f, 0.14f, rgb(255, 250, 220), 10f, vv)
-            }
-        } else {
-            Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-            shotgunParts(vv, kick + (if (relF > 0.7f && relF < 0.9f) sin((relF - 0.7f) / 0.2f * Math.PI.toFloat()) * 2f else 0f))
-            if (p.flash > 0f) {
-                part(0f, 0.015f, -0.47f, 0.09f, 0.09f, 0.1f, rgb(255, 220, 140), 10f, vv)
-                part(0f, 0.015f, -0.51f, 0.05f, 0.05f, 0.12f, rgb(255, 250, 220), 10f, vv)
             }
         }
     }

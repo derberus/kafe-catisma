@@ -395,8 +395,8 @@ REST = {b.name: np.array(G @ (A_w @ b.matrix_local)) for b in arm.data.bones}
 RP = {n: m[:3, 3].copy() for n, m in REST.items()}
 HANDS = hp.Hands(RP)
 # Dipçiğin arka ucu (silah uzayında); tabancada kullanılmaz
-BUTT = {1: (0, .02, .355), 2: (-.011, .015, .512), 3: (0, -.03, .28), 4: (-.009, -.01, .528)}
-TWIST = {0: 6, 1: 24, 2: 34, 3: 26, 4: 36}  # gövdenin sağa dönmesi (sol omuz öne)
+BUTT = {1: (0, .02, .355), 2: (-.011, .015, .512), 3: (0, -.008, .476), 4: (-.009, -.01, .528)}
+TWIST = {0: 6, 1: 24, 2: 34, 3: 34, 4: 36}  # gövdenin sağa dönmesi (sol omuz öne)
 
 def apply(m, p): return m[:3, :3] @ np.asarray(p) + m[:3, 3]
 

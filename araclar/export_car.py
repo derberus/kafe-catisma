@@ -23,7 +23,10 @@ cur = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 if cur > tris:
     d = obj.modifiers.new('d', 'DECIMATE'); d.ratio = tris / cur
     bpy.ops.object.modifier_apply(modifier='d')
-obj.data.set_sharp_from_angle(angle=0.7)
+obj.data.set_sharp_from_angle(angle=0.6)
+# Büyük düz yüzeylerin normali baskın olsun: kasa ve kapılar lekeli görünmez
+w = obj.modifiers.new('w', 'WEIGHTED_NORMAL'); w.mode = 'FACE_AREA_WITH_ANGLE'; w.weight = 80; w.keep_sharp = True
+bpy.ops.object.modifier_apply(modifier='w')
 me = obj.data
 me.calc_loop_triangles()
 cn = me.corner_normals

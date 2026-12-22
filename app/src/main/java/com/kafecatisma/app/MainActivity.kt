@@ -34,16 +34,18 @@ class MainActivity : Activity() {
         glView.setEGLContextClientVersion(2)
         // Büyük haritada uzak yüzeyler titremesin diye 24 bit derinlik; yoksa 16 bit
         glView.setEGLConfigChooser { egl, display ->
-            fun pick(depth: Int): javax.microedition.khronos.egl.EGLConfig? {
+            fun pick(depth: Int, samples: Int): javax.microedition.khronos.egl.EGLConfig? {
                 val attrs = intArrayOf(
                     EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
-                    EGL10.EGL_DEPTH_SIZE, depth, EGL10.EGL_RENDERABLE_TYPE, 4, EGL10.EGL_NONE
+                    EGL10.EGL_DEPTH_SIZE, depth, EGL10.EGL_RENDERABLE_TYPE, 4,
+                    EGL10.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0, EGL10.EGL_SAMPLES, samples, EGL10.EGL_NONE
                 )
                 val out = arrayOfNulls<javax.microedition.khronos.egl.EGLConfig>(1)
                 val n = IntArray(1)
                 return if (egl.eglChooseConfig(display, attrs, out, 1, n) && n[0] > 0) out[0] else null
             }
-            pick(24) ?: pick(16) ?: throw RuntimeException("Uygun ekran ayarı bulunamadı")
+            // Kenarlar tırtıklı olmasın: 4 örnekli yumuşatma; telefon desteklemiyorsa sırayla azalt
+            pick(24, 4) ?: pick(24, 2) ?: pick(24, 0) ?: pick(16, 4) ?: pick(16, 0) ?: throw RuntimeException("Uygun ekran ayarı bulunamadı")
         }
         glView.setRenderer(Renderer(game, this))
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY

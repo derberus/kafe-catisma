@@ -105,6 +105,11 @@ class World {
         if (solid) solids.add(b)
     }
 
+    /** Yalnız çarpışma: görüntüsü araclar/build_city.py ile üretilen city.bin içinde. */
+    private fun ghost(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float) {
+        solids.add(Box(x0 + ox, y0, z0 + oz, x1 + ox, y1, z1 + oz, 0, Mat.PLAIN, true))
+    }
+
     // ---------------- Harita ----------------
 
     private val wallC = c(196, 188, 172)
@@ -223,9 +228,6 @@ class World {
         skinZ(0f, -1f, 0f, CD, 9.4f, 11.2f)
         skinZ(CW, 1f, 0f, CD)
         box(-0.15f, H + 0.1f, -0.15f, CW + 0.15f, H + 0.35f, CD + 0.15f, c(150, 150, 150), Mat.T_PCONC)
-        // Kafe tabelaları (neon)
-        box(-0.2f, 2.45f, 8.6f, -0.16f, 3.3f, 12f, c(40, 210, 255), Mat.SCREEN, false)
-        box(0.4f, 2.45f, -0.2f, 3.4f, 3.3f, -0.16f, c(255, 70, 190), Mat.SCREEN, false)
 
         // Lobi ile salon arası duvar (iki geçit)
         wallZ(6f, 0f, CD, wallBlue, 1.5f, 4f, 9f, 12f)
@@ -379,32 +381,7 @@ class World {
     private fun building(x0: Float, z0: Float, x1: Float, z1: Float, h: Float, mat: Float, col: Int, face: Int, sign: Int) {
         box(x0, 0f, z0, x1, h, z1, c(170, 170, 170), mat)
         box(x0 - 0.1f, h, z0 - 0.1f, x1 + 0.1f, h + 0.35f, z1 + 0.1f, c(120, 118, 115), Mat.T_PCONC, false)
-        val glass = c(38, 52, 66)
-        val frame = c(70, 70, 74)
-        // Cephe boyunca pencereler ve zemin katta vitrin/tabela
-        val a0 = if (face == 1) z0 else x0
-        val a1 = if (face == 1) z1 else x1
-        val f = when (face) { 0 -> z1; 1 -> x1; else -> z0 }
-        val dir = if (face == 2) -1f else 1f
-        // Zemin kat vitrini ve tabelası
-        val mid = (a0 + a1) / 2f
-        val half = min(3.5f, (a1 - a0) / 2f - 1f)
-        win(face, f, dir, mid, 0.5f, half, 1.9f, c(55, 75, 90), frame)
-        val sc = SIGN_COLS[sign % SIGN_COLS.size]
-        if (face == 1) box(f, 2.65f, mid - half, f + 0.08f, 3.15f, mid + half, sc, Mat.LAMP, false)
-        else box(mid - half, 2.65f, f, mid + half, 3.15f, f + dir * 0.08f, sc, Mat.LAMP, false)
-    }
-
-    private val SIGN_COLS = intArrayOf(c(168, 38, 34), c(28, 84, 140), c(206, 142, 28), c(30, 112, 62), c(112, 40, 96))
-
-    private fun win(face: Int, f: Float, dir: Float, a: Float, y: Float, hw: Float, h: Float, glass: Int, frame: Int) {
-        if (face == 1) {
-            box(f, y - 0.08f, a - hw - 0.08f, f + 0.05f, y + h + 0.08f, a + hw + 0.08f, frame, Mat.METAL, false)
-            box(f + 0.05f, y, a - hw, f + 0.07f, y + h, a + hw, glass, Mat.GLASS, false)
-        } else {
-            box(a - hw - 0.08f, y - 0.08f, f, a + hw + 0.08f, y + h + 0.08f, f + dir * 0.05f, frame, Mat.METAL, false)
-            box(a - hw, y, f + dir * 0.05f, a + hw, y + h, f + dir * 0.07f, glass, Mat.GLASS, false)
-        }
+        // Vitrin, tabela, tente, klima ve borular city.bin içinde
     }
 
     /** Gerçek araba modeli (CC0, mint.gg): kind 0 sedan, 1 SUV, 2 şehir arabası, 3 kamyonet.
@@ -436,13 +413,12 @@ class World {
     }
 
     private fun barrier(x0: Float, z0: Float, x1: Float, z1: Float) =
-        box(x0, 0f, z0, x1, 0.95f, z1, c(200, 200, 195), Mat.T_PCONC)
+        ghost(x0, 0f, z0, x1, 0.95f, z1)
 
     private fun dumpster(x: Float, z: Float, alongZ: Boolean) {
         val lx = if (alongZ) 0.7f else 1.0f
         val lz = if (alongZ) 1.0f else 0.7f
-        box(x - lx, 0.1f, z - lz, x + lx, 1.3f, z + lz, c(120, 160, 120), Mat.T_RUST)
-        box(x - lx - 0.05f, 1.3f, z - lz - 0.05f, x + lx + 0.05f, 1.38f, z + lz + 0.05f, c(40, 70, 45), Mat.METAL, false)
+        ghost(x - lx, 0.1f, z - lz, x + lx, 1.3f, z + lz)
     }
 
     private fun container(x0: Float, z0: Float, x1: Float, z1: Float, y0: Float, col: Int) {
@@ -451,12 +427,11 @@ class World {
     }
 
     private fun lampPost(x: Float, z: Float) {
-        box(x - 0.08f, 0f, z - 0.08f, x + 0.08f, 4.6f, z + 0.08f, c(50, 52, 56), Mat.METAL)
-        box(x - 0.25f, 4.45f, z - 0.25f, x + 0.25f, 4.6f, z + 0.25f, c(255, 245, 210), Mat.LAMP, false)
+        ghost(x - 0.08f, 0f, z - 0.08f, x + 0.08f, 4.6f, z + 0.08f)
     }
 
     private fun barrel(x: Float, z: Float) =
-        box(x - 0.3f, 0f, z - 0.3f, x + 0.3f, 0.9f, z + 0.3f, c(160, 120, 100), Mat.T_RUST)
+        ghost(x - 0.3f, 0f, z - 0.3f, x + 0.3f, 0.9f, z + 0.3f)
 
     private fun buildCity() {
         // ---- Zeminler ----
@@ -514,14 +489,13 @@ class World {
         lampPost(17.7f, 28f)
         // Otobüs durağı
         box(27f, 0.15f, 15.5f, 30.5f, 2.4f, 15.56f, c(140, 180, 200), Mat.GLASS, false)
-        box(26.9f, 2.4f, 14.2f, 30.6f, 2.5f, 15.7f, c(60, 62, 66), Mat.METAL)
-        box(27f, 0.15f, 15.5f, 27.1f, 2.4f, 15.6f, c(60, 62, 66), Mat.METAL)
-        box(30.4f, 0.15f, 15.5f, 30.5f, 2.4f, 15.6f, c(60, 62, 66), Mat.METAL)
-        box(27.5f, 0.15f, 15.1f, 30f, 0.6f, 15.45f, c(90, 70, 50), Mat.WOOD)
+        ghost(26.9f, 2.4f, 14.2f, 30.6f, 2.5f, 15.7f)
+        ghost(27f, 0.15f, 15.5f, 27.1f, 2.4f, 15.6f)
+        ghost(30.4f, 0.15f, 15.5f, 30.5f, 2.4f, 15.6f)
+        ghost(27.5f, 0.15f, 15.1f, 30f, 0.6f, 15.45f)
         // Saksılar
         for (x in floatArrayOf(33f, 36.5f)) {
             box(x, 0.15f, 13f, x + 1.2f, 0.75f, 13.9f, c(170, 170, 165), Mat.T_PCONC)
-            box(x + 0.1f, 0.75f, 13.1f, x + 1.1f, 1.5f, 13.8f, c(45, 110, 50), Mat.PLAIN, false)
         }
 
         // ---- Kafe ile depo arası geçit ----

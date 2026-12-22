@@ -22,6 +22,12 @@ class TexModel(val parts: List<Part>, val bitmap: Bitmap) {
     var maxY = 0f
 }
 
+/** Sokak parçası. flag: 0 düz, 1 yaprak (delikli), 2 ışıklı. */
+class CityPart(val tex: String, val flag: Int, val data: FloatBuffer, val count: Int) {
+    var vbo = 0
+    var texId = 0
+}
+
 /**
  * İskeletli asker modeli. Kemik matrisleri her animasyon karesi için hazır (export_soldier.py);
  * oyunda iki kare arası karıştırılıp köşeler işlemcide eğilir.
@@ -132,6 +138,26 @@ object ModelLoader {
     private fun read(ctx: Context, path: String): ByteBuffer {
         val bytes = ctx.assets.open(path).use { it.readBytes() }
         return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    }
+
+    /** Sokak ayrıntıları (araclar/build_city.py): doku başına bir parça, köşe başına 11 float. */
+    fun loadCity(ctx: Context): List<CityPart> {
+        val bytes = ctx.assets.open("models/city.bin").use { it.readBytes() }
+        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        bb.position(4)
+        val n = bb.int
+        return List(n) {
+            val name = ByteArray(bb.int)
+            bb.get(name)
+            val flag = bb.int
+            val count = bb.int
+            val len = count * 11 * 4
+            val db = ByteBuffer.allocateDirect(len).order(ByteOrder.LITTLE_ENDIAN)
+            db.put(bytes, bb.position(), len)
+            bb.position(bb.position() + len)
+            db.position(0)
+            CityPart(String(name), flag, db.asFloatBuffer(), count)
+        }
     }
 
     fun loadMdl(ctx: Context, name: String): TexModel {

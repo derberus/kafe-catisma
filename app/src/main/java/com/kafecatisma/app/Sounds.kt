@@ -70,8 +70,8 @@ class Sounds(context: Context) {
     )
     // Türkçe telsiz konuşmaları ve round anonsu (araclar/make_voices.ps1 + build_voices.py)
     private val voiceIds: Array<IntArray> = arrayOf(
-        intArrayOf(pool.load(context, R.raw.v_kill_1, 1), pool.load(context, R.raw.v_kill_2, 1), pool.load(context, R.raw.v_kill_3, 1)),
-        intArrayOf(pool.load(context, R.raw.v_hurt_1, 1), pool.load(context, R.raw.v_hurt_2, 1)),
+        intArrayOf(pool.load(context, R.raw.v_kill_1, 1), pool.load(context, R.raw.v_kill_2, 1), pool.load(context, R.raw.v_kill_3, 1), pool.load(context, R.raw.v_kill_4, 1)),
+        intArrayOf(pool.load(context, R.raw.v_hurt_1, 1), pool.load(context, R.raw.v_hurt_2, 1), pool.load(context, R.raw.v_hurt_3, 1)),
         intArrayOf(pool.load(context, R.raw.v_help_1, 1), pool.load(context, R.raw.v_help_2, 1)),
         intArrayOf(pool.load(context, R.raw.v_nade_1, 1), pool.load(context, R.raw.v_nade_2, 1))
     )

@@ -282,6 +282,7 @@ class Game(private val sounds: Sounds) {
     private var fleshT = 0f
     val tracers = ArrayList<Tracer>()
     private val rh = RayHit()
+    private val SHELL_AT = floatArrayOf(0.15f, 0.32f, 0.49f, 0.66f, 0.80f, 0.87f)
     private val look = FloatArray(2)
     private var triggerHeld = false
 
@@ -788,7 +789,13 @@ class Game(private val sounds: Sounds) {
     }
 
     private fun tickWeapon(f: Fighter, dt: Float) {
+        val cd0 = f.cooldown
         if (f.cooldown > 0f) f.cooldown -= dt
+        if (f.weapon.pellets > 1 && f.reloadT <= 0f && (f === player || hearVol(f) > 0.3f)) {
+            // Pompanın çekilip itilme sesi (çizimdeki hareketle aynı anda)
+            if (cd0 > 0.60f && f.cooldown <= 0.60f) sounds.rackBack(1.05f)
+            if (cd0 > 0.38f && f.cooldown <= 0.38f && cd0 != 0.45f) sounds.slideForward(1.05f)
+        }
         f.spreadHeat = max(0f, f.spreadHeat - dt * 4.5f)
         if (f.reloadT > 0f) {
             val w = f.weapon
@@ -796,15 +803,22 @@ class Game(private val sounds: Sounds) {
             val frac = 1f - f.reloadT / w.reload
             val vol = if (f === player) 1f else hearVol(f)
             // Sesler çizimdeki el hareketiyle aynı anda: şarjör takılır, kurma kolu çekilir, bırakılır
-            if (f.reloadStage == 0 && frac > 0.58f) {
+            if (w.pellets > 1) {
+                // Dört fişek tek tek, sonra pompa
+                val at = SHELL_AT[min(f.reloadStage, SHELL_AT.size - 1)]
+                if (f.reloadStage < SHELL_AT.size && frac > at) {
+                    f.reloadStage++
+                    if (vol > 0.05f) when (f.reloadStage) { 5 -> sounds.rackBack(1.05f); 6 -> sounds.slideForward(1.05f); else -> sounds.magIn(1.35f) }
+                }
+            } else if (f.reloadStage == 0 && frac > 0.58f) {
                 f.reloadStage = 1
                 if (vol > 0.05f) sounds.magIn(1f)
             }
-            if (f.reloadStage == 1 && frac > 0.7f && w.pellets == 1 && w.id != 0) {
+            if (w.pellets == 1 && f.reloadStage == 1 && frac > 0.7f && w.id != 0) {
                 f.reloadStage = 2
                 if (vol > 0.05f) sounds.rackBack(1.1f)
             }
-            if (f.reloadStage == 2 && frac > 0.81f) {
+            if (w.pellets == 1 && f.reloadStage == 2 && frac > 0.81f) {
                 f.reloadStage = 3
                 if (vol > 0.05f) sounds.slideForward(1.1f)
             }
@@ -814,7 +828,6 @@ class Game(private val sounds: Sounds) {
                 val take = min(need, f.reserve[f.slot])
                 f.mag[f.slot] += take
                 f.reserve[f.slot] -= take
-                if (w.pellets > 1 && vol > 0.05f) sounds.slideForward(1f)
             }
         }
     }
@@ -826,8 +839,8 @@ class Game(private val sounds: Sounds) {
         f.reloadStage = 0
         if (f === player) {
             aiming = false
-            sounds.magOut(1f)
-        } else if (hearVol(f) > 0.1f) sounds.magOut(1f)
+            if (w.pellets == 1) sounds.magOut(1f)
+        } else if (w.pellets == 1 && hearVol(f) > 0.1f) sounds.magOut(1f)
     }
 
     /** Daire biçimli gövdeyi kutulara çarparak yürütür; masalara zıplanabilir. */
