@@ -23,9 +23,13 @@ class TexModel(val parts: List<Part>, val bitmap: Bitmap) {
 }
 
 /** Sokak parçası. flag: 0 düz, 1 yaprak (delikli), 2 ışıklı. */
-class CityPart(val tex: String, val flag: Int, val data: FloatBuffer, val count: Int) {
+class CityPart(val tex: String, val flag: Int, var data: java.nio.Buffer?, val count: Int, var index: java.nio.Buffer? = null, val box: FloatArray? = null) {
     var vbo = 0
+    /** Sıralı üçgen listesi (büyük harita); yoksa 0. */
+    var ibo = 0
     var texId = 0
+    /** Kameraya uzaklık: yakındakiler önce çizilir. */
+    var key = 0f
 }
 
 /**
@@ -200,6 +204,37 @@ object ModelLoader {
             bb.position(bb.position() + len)
             db.position(0)
             CityPart(String(name), flag, db.asFloatBuffer(), count)
+        }
+    }
+
+    /**
+     * Büyük harita (araclar/build_map2.py): 32 m'lik bölgelere ayrılmış, köşesi 24 bayt parçalar.
+     * Her parça okunur okunmaz ekran kartına verilir; bellekte birikmez.
+     */
+    fun loadCity2(ctx: Context, up: (CityPart) -> Unit): List<CityPart> {
+        java.io.DataInputStream(java.io.BufferedInputStream(ctx.assets.open("models/city2.bin"), 1 shl 16)).use { s ->
+            fun i32() = Integer.reverseBytes(s.readInt())
+            fun f32() = java.lang.Float.intBitsToFloat(i32())
+            fun direct(n: Int): ByteBuffer {
+                val a = ByteArray(n)
+                s.readFully(a)
+                val b = ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder())
+                b.put(a)
+                b.position(0)
+                return b
+            }
+            i32()
+            return List(i32()) {
+                val name = ByteArray(i32())
+                s.readFully(name)
+                val flag = i32()
+                val bounds = FloatArray(6) { f32() }
+                val nv = i32()
+                val ni = i32()
+                val v = direct(nv * 24)
+                val x = direct((ni + ni % 2) * 2)
+                CityPart(String(name), flag, v, ni, x, bounds).also { up(it); it.data = null; it.index = null }
+            }
         }
     }
 

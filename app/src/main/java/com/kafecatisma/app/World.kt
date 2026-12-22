@@ -62,13 +62,13 @@ class RayHit {
  * çevresinde caddeler, park etmiş arabalar, arka sokak, inşaat alanı, konteyner sahası ve
  * büyük bir depo. Ölçüler metre; x doğu, z güney, y yukarı.
  */
-class World {
+class World(val big: Boolean = false) {
     val boxes = ArrayList<Box>()
     val solids = ArrayList<Box>()
     val lights = ArrayList<FloatArray>()
     val props = ArrayList<Prop>()
-    val W = 64f
-    val D = 48f
+    val W = if (big) Map2.W else 64f
+    val D = if (big) Map2.D else 48f
     val H = 3f
     // Kafenin haritadaki yeri ve iç ölçüleri
     val cafeX = 20f
@@ -94,6 +94,15 @@ class World {
         arrayOf(floatArrayOf(57.2f, 6.2f), floatArrayOf(50.8f, 6.2f), floatArrayOf(54f, 6.2f), floatArrayOf(54f, 12.6f)),
         arrayOf(floatArrayOf(60.4f, 41.4f), floatArrayOf(57.2f, 41.4f), floatArrayOf(60.4f, 38.2f), floatArrayOf(57.2f, 38.2f))
     )
+
+    /** Lambayla aydınlanan kapalı alan: x0 z0 x1 z1 yükseklik. */
+    val indoor: FloatArray = if (big) Map2.INDOOR else floatArrayOf(cafeX, cafeZ, cafeX + CW, cafeZ + CD, 3.2f)
+    // Bomba modu (büyük harita): kuran takım batıdan, imha eden doğudan başlar; bölgeler x0 z0 x1 z1
+    val attackSpawns: Array<FloatArray> = if (big) rows(Map2.ATTACK) else emptyArray()
+    val defendSpawns: Array<FloatArray> = if (big) rows(Map2.DEFEND) else emptyArray()
+    val sites: Array<FloatArray> = if (big) rows(Map2.SITES) else emptyArray()
+
+    private fun rows(s: String): Array<FloatArray> = s.split(';').map { r -> r.split(' ').map { it.toFloat() }.toFloatArray() }.toTypedArray()
 
     private val rnd = Random(42)
 
@@ -737,7 +746,18 @@ class World {
 
     // ---------------- Bot yolları ----------------
 
+    private fun loadBig() {
+        for (r in Map2.BOXES.split(';')) {
+            val v = r.split(' ')
+            box(v[0].toFloat(), v[1].toFloat(), v[2].toFloat(), v[3].toFloat(), v[4].toFloat(), v[5].toFloat(), v[6].toInt(), v[7].toFloat(), v[8] == "1")
+        }
+        for (r in rows(Map2.SOLIDS)) ghost(r[0], r[1], r[2], r[3], r[4], r[5])
+        for (r in rows(Map2.PROPS)) props.add(Prop(r[0].toInt(), r[1], r[2], r[3]))
+        for (r in rows(Map2.LIGHTS)) lights.add(r)
+    }
+
     private fun buildNodes() {
+        if (big) { buildBigNodes(); return }
         val pts = floatArrayOf(
             // lobi
             1.5f, 3f, 4.5f, 2.8f, 4.3f, 7f, 1.6f, 10.5f, 4.3f, 11f, 4.5f, 14.5f, 1.2f, 12.8f,
@@ -783,6 +803,26 @@ class World {
             }
             gz += 3.2f
         }
+        prune()
+    }
+
+    /** Büyük harita: 2,4 m aralıklı ızgara; kapalı ceplerde kalanlar atılır. */
+    private fun buildBigNodes() {
+        nodes.clear()
+        nodes.add(floatArrayOf(attackSpawns[0][0], attackSpawns[0][1]))
+        var gz = 7.4f
+        while (gz < D - 6.4f) {
+            var gx = 7.4f
+            while (gx < W - 6.4f) {
+                if (!blocked(gx, gz, 0.55f, 0f, 1.7f) && !blocked(gx, gz, 0.55f, 0.15f, 1.7f) && groundAt(gx, gz, 0.3f, 0.2f) < 0.3f) nodes.add(floatArrayOf(gx, gz))
+                gx += 2.4f
+            }
+            gz += 2.4f
+        }
+        prune()
+    }
+
+    private fun prune() {
         linkNodes()
         // Ana ağa bağlı olmayan (kapalı cepte kalan) noktaları at: botlar oraya gitmeye çalışmasın
         val seen = BooleanArray(nodes.size)
@@ -800,7 +840,9 @@ class World {
 
     private fun linkNodes() {
         val l = Array(nodes.size) { ArrayList<Int>() }
+        val far = if (big) 3.6f else 8f
         for (a in nodes.indices) for (b in a + 1 until nodes.size) {
+            if (abs(nodes[a][0] - nodes[b][0]) > far || abs(nodes[a][1] - nodes[b][1]) > far) continue
             if (walkable(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1])) { l[a].add(b); l[b].add(a) }
         }
         links = Array(nodes.size) { l[it].toIntArray() }
@@ -836,7 +878,7 @@ class World {
             val dx = nodes[k][0] - x
             val dz = nodes[k][1] - z
             val d = dx * dx + dz * dz
-            if (d < bd && (!needClear || walkable(x, z, nodes[k][0], nodes[k][1]))) {
+            if (d < bd && (!needClear || d <= 64f) && (!needClear || walkable(x, z, nodes[k][0], nodes[k][1]))) {
                 bd = d
                 best = k
             }
@@ -845,38 +887,94 @@ class World {
         return best
     }
 
-    /** Dijkstra ile en kısa düğüm yolu. */
-    fun path(from: Int, to: Int): IntArray {
-        val n = nodes.size
-        val dist = FloatArray(n) { Float.MAX_VALUE }
-        val prev = IntArray(n) { -1 }
-        val done = BooleanArray(n)
-        dist[from] = 0f
+    // Yol arama için yeniden kullanılan alanlar (oyun döngüsü tek iş parçacığıdır)
+    private var pDist = FloatArray(0)
+    private var pPrev = IntArray(0)
+    private var pDone = BooleanArray(0)
+    private var hKey = FloatArray(256)
+    private var hNode = IntArray(256)
+    private var hN = 0
+
+    private fun hPush(k: Float, v: Int) {
+        if (hN == hKey.size) { hKey = hKey.copyOf(hN * 2); hNode = hNode.copyOf(hN * 2) }
+        var i = hN++
+        while (i > 0) {
+            val p = (i - 1) / 2
+            if (hKey[p] <= k) break
+            hKey[i] = hKey[p]; hNode[i] = hNode[p]
+            i = p
+        }
+        hKey[i] = k; hNode[i] = v
+    }
+
+    private fun hPop(): Int {
+        val r = hNode[0]
+        hN--
+        val k = hKey[hN]
+        val v = hNode[hN]
+        var i = 0
         while (true) {
-            var u = -1
-            var best = Float.MAX_VALUE
-            for (k in 0 until n) if (!done[k] && dist[k] < best) { best = dist[k]; u = k }
-            if (u < 0 || u == to) break
-            done[u] = true
+            var c = i * 2 + 1
+            if (c >= hN) break
+            if (c + 1 < hN && hKey[c + 1] < hKey[c]) c++
+            if (hKey[c] >= k) break
+            hKey[i] = hKey[c]; hNode[i] = hNode[c]
+            i = c
+        }
+        hKey[i] = k; hNode[i] = v
+        return r
+    }
+
+    /** En kısa düğüm yolu (A*). wander > 0 ise bazı sokaklar "pahalı" sayılır: seed değiştikçe başka güzergâh seçilir. */
+    fun path(from: Int, to: Int, wander: Float = 0f, seed: Int = 0): IntArray {
+        val n = nodes.size
+        if (pDist.size != n) { pDist = FloatArray(n); pPrev = IntArray(n); pDone = BooleanArray(n) }
+        pDist.fill(Float.MAX_VALUE)
+        pPrev.fill(-1)
+        pDone.fill(false)
+        pDist[from] = 0f
+        hN = 0
+        hPush(0f, from)
+        val tx = nodes[to][0]
+        val tz = nodes[to][1]
+        while (hN > 0) {
+            val u = hPop()
+            if (pDone[u]) continue
+            pDone[u] = true
+            if (u == to) break
+            val ux = nodes[u][0]
+            val uz = nodes[u][1]
             for (v in links[u]) {
-                val dx = nodes[u][0] - nodes[v][0]
-                val dz = nodes[u][1] - nodes[v][1]
-                val nd = dist[u] + sqrt(dx * dx + dz * dz)
-                if (nd < dist[v]) { dist[v] = nd; prev[v] = u }
+                if (pDone[v]) continue
+                val vx = nodes[v][0]
+                val vz = nodes[v][1]
+                var c = sqrt((ux - vx) * (ux - vx) + (uz - vz) * (uz - vz))
+                if (wander > 0f) {
+                    // 16 m'lik karelere rastgele ek bedel
+                    val h = ((vx / 16f).toInt() * 73856093) xor ((vz / 16f).toInt() * 19349663) xor (seed * 83492791)
+                    c *= 1f + wander * (((h ushr 7) and 255) / 255f)
+                }
+                val nd = pDist[u] + c
+                if (nd < pDist[v]) {
+                    pDist[v] = nd
+                    pPrev[v] = u
+                    hPush(nd + sqrt((vx - tx) * (vx - tx) + (vz - tz) * (vz - tz)), v)
+                }
             }
         }
-        if (dist[to] == Float.MAX_VALUE) return intArrayOf()
-        val out = ArrayList<Int>()
+        if (pDist[to] == Float.MAX_VALUE) return intArrayOf()
+        var len = 0
         var k = to
-        while (k != -1) { out.add(k); k = prev[k] }
-        out.reverse()
-        return out.toIntArray()
+        while (k != -1) { len++; k = pPrev[k] }
+        val out = IntArray(len)
+        k = to
+        while (k != -1) { out[--len] = k; k = pPrev[k] }
+        return out
     }
 
     // Bütün alanlar tanımlandıktan sonra kurulur
     init {
-        buildCafe()
-        buildCity()
+        if (big) loadBig() else { buildCafe(); buildCity() }
         buildGrid()
         buildNodes()
     }

@@ -19,6 +19,8 @@ class Sounds {
     fun casing(volume: Float, rate: Float) {}
     fun hurt() {}
     fun say(what: Int, volume: Float, rate: Float) { said.merge(what, 1, Int::plus) }
+    fun mission(what: Int) { said.merge(20 + what, 1, Int::plus) }
+    fun beep(volume: Float, rate: Float) { said.merge(30, 1, Int::plus) }
     fun announce(winner: Int) { said.merge(10 + winner, 1, Int::plus) }
     val said = java.util.TreeMap<Int, Int>()
 }
@@ -26,7 +28,10 @@ class Sounds {
 /** Botları hızlandırılmış oynatır: temas süresi, takılma, yığılma ve kazanma oranı. Oyuncu yerinde durur. */
 private var dbg = 0
 fun main() {
-    izgara()
+    izgara(World()); izgara(World(true))
+    haritaDenetimi()
+    bombaKurallari()
+    bombaMaclari()
     bomba()
     kontrol()
     val dt = 1f / 30f
@@ -87,6 +92,114 @@ fun main() {
         println("%dv%d zor=%d round=%d ilkGorus min/orta %.1f/%.1f sure orta %.0f sureDoldu=%d kazan=%d kaybet=%d durgun=%d/%d yigilma=%d/%d enCok=%s".format(
             size, size, diff, length.size, q(contact, 0f), q(contact, .5f), q(length.sorted(), .5f), timeouts, wins, losses, stuck, samples, piles, deaths,
             still.entries.sortedByDescending { it.value }.take(4).joinToString { it.key + "x" + it.value }))
+    }
+}
+
+/** Büyük harita: doğuş yerleri açık mı, her yere yol var mı, bölgelerde bomba kurulacak yer var mı, hesap süreleri. */
+private fun haritaDenetimi() {
+    var t0 = System.nanoTime()
+    val w = World(true)
+    val ms = (System.nanoTime() - t0) / 1e6
+    val bad = ArrayList<String>()
+    for (s in w.attackSpawns.toList() + w.defendSpawns.toList()) if (w.blocked(s[0], s[1], 0.35f, 0f, 1.7f)) bad.add("dogus ${s[0]},${s[1]}")
+    for ((i, s) in w.sites.withIndex()) { val n = w.nodes.count { it[0] > s[0] + 0.5f && it[1] > s[1] + 0.5f && it[0] < s[2] - 0.5f && it[1] < s[3] - 0.5f }; if (n < 3) bad.add("bolge $i nokta $n") }
+    val r = java.util.Random(5); var none = 0; var len = 0; t0 = System.nanoTime()
+    repeat(400) { val p = w.path(r.nextInt(w.nodes.size), r.nextInt(w.nodes.size), 1.1f, it); if (p.isEmpty()) none++; len += p.size }
+    val us = (System.nanoTime() - t0) / 1e3 / 400
+    fun walk(a: FloatArray, s: FloatArray): Float { val p = w.path(w.nearestNode(a[0], a[1], true), w.nearestNode((s[0] + s[2]) / 2, (s[1] + s[3]) / 2, true)); var d = 0f; for (i in 1 until p.size) d += hypot(w.nodes[p[i]][0] - w.nodes[p[i - 1]][0], w.nodes[p[i]][1] - w.nodes[p[i - 1]][1]); return d }
+    println("DBG harita2 ${if (bad.isEmpty() && none == 0) "tamam" else "HATA $bad"} kurulum=%.0f ms nokta=${w.nodes.size} yolsuz=$none yol=%.0f us uzaklik kuran A %.0f B %.0f savunan A %.0f B %.0f m".format(ms, us, walk(w.attackSpawns[0], w.sites[0]), walk(w.attackSpawns[0], w.sites[1]), walk(w.defendSpawns[0], w.sites[0]), walk(w.defendSpawns[0], w.sites[1])))
+}
+
+private fun bombaMaci(size: Int, diff: Int): Game {
+    val g = Game(Sounds()); g.teamSize = size
+    g.input.commands.add(Input.MODE + 1); g.input.commands.add(Input.START_EASY + diff)
+    repeat(6) { g.update(1f / 60f) }
+    return g
+}
+
+/** Kurallar tek tek: kurma, imha, patlama, ölenler, süre, round sayısı. */
+private fun bombaKurallari() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG kural ${if (b) "tamam" else "HATA"}: $n")
+    fun fresh(round: Int): Game {
+        val g = bombaMaci(2, 0)
+        if (round > 1) { g.round = round - 1; val m = Game::class.java.getDeclaredMethod("startRound"); m.isAccessible = true; m.invoke(g) }
+        g.input.commands.add(Input.READY); g.update(dt)
+        return g
+    }
+    fun freeze(g: Game, sec: Float, keep: Boolean = true) {
+        // Botlar kendi köşelerinde donar: yalnız kurallar denenir
+        var t = 0f
+        while (t < sec && g.phase == Game.LIVE) {
+            for (f in g.fighters) if (f !== g.player && f.alive) { val a = if (f.team == g.atkTeam) g.world.attackSpawns else g.world.defendSpawns; f.x = a[2][0]; f.z = a[2][1]; f.vx = 0f; f.vz = 0f; if (keep) f.hp = 100f }
+            g.update(dt); t += dt
+        }
+    }
+    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.getDeclaredMethod("damage", Fighter::class.java, Float::class.java, Fighter::class.java, Boolean::class.java, Boolean::class.java); m.isAccessible = true; m.invoke(g, f, 999f, by, false, false) }
+    fun go(g: Game, s: Int) { val a = g.world.sites[s]; val n = g.world.nodes.first { it[0] > a[0] + 0.5f && it[1] > a[1] + 0.5f && it[0] < a[2] - 0.5f && it[1] < a[3] - 0.5f }; g.player.x = n[0]; g.player.z = n[1]; g.player.y = 0f }
+    fun plant(g: Game, s: Int) { go(g, s); freeze(g, 0.1f); g.input.use = true; freeze(g, 3.8f); g.input.use = false }
+    var g = fresh(1)
+    ok(g.world.big && g.attacking && g.bomb.carrier === g.player, "ilk yarida oyuncu kurar, bomba onda")
+    g.input.use = true; freeze(g, 5f); ok(g.bomb.state == Bomb.CARRIED && g.canUse == 0, "bolge disinda kurulmaz"); g.input.use = false
+    go(g, 0); freeze(g, 0.1f); ok(g.canUse == 1, "bolgede KUR dugmesi"); g.input.use = true; freeze(g, 2f); g.input.use = false; freeze(g, 0.2f)
+    ok(g.bomb.state == Bomb.CARRIED && g.useFrac == 0f, "yarida birakinca sifirlanir")
+    plant(g, 0); ok(g.bomb.state == Bomb.PLANTED && g.bomb.site == 0, "kuruldu")
+    g.player.x = 10f; g.player.z = 47f; g.player.y = 0f
+    val e = g.fighters.first { it.team == 1 }
+    for (f in g.fighters.filter { it.team == 0 }) kill(g, f, e)
+    ok(g.phase == Game.LIVE, "kuranlar olunce round surer"); freeze(g, 45f)
+    ok(g.phase == Game.ROUND_END && g.lastWinner == 1 && g.bomb.state == Bomb.EXPLODED && g.pScore == 1, "patlayinca kuranlar kazanir")
+    g = fresh(1); for (f in g.fighters.filter { it.team == 0 }) kill(g, f, g.fighters.first { it.team == 1 })
+    ok(g.phase == Game.ROUND_END && g.lastWinner == 2, "kurmadan olurlerse savunan kazanir")
+    g = fresh(1); for (f in g.fighters.filter { it.team == 1 }) kill(g, f, g.player); ok(g.lastWinner == 1 && g.phase == Game.ROUND_END, "rakip bitince round biter")
+    g = fresh(1); plant(g, 1); for (f in g.fighters.filter { it.team == 1 }) kill(g, f, g.player); ok(g.lastWinner == 1 && g.phase == Game.ROUND_END, "kuruluyken savunan biterse kuran kazanir")
+    g = fresh(1); freeze(g, 125f); ok(g.lastWinner == 2 && g.phase == Game.ROUND_END, "sure dolarsa savunan kazanir")
+    // İkinci yarı: rakip kurar
+    g = fresh(6); ok(!g.attacking && g.bomb.carrier?.team == 1 && g.player.x > 100f, "ikinci yarida rakip kurar")
+    val c = g.bomb.carrier!!; val pl = Game::class.java.getDeclaredMethod("plantBomb", Fighter::class.java); pl.isAccessible = true
+    val s = g.world.sites[1]; c.x = (s[0] + s[2]) / 2; c.z = (s[1] + s[3]) / 2; c.y = 0f; pl.invoke(g, c)
+    for (f in g.fighters.filter { it.team == 1 }) kill(g, f, g.player); ok(g.phase == Game.LIVE, "rakip kurup oldu, round surer")
+    g.player.x = g.bomb.x + 0.7f; g.player.z = g.bomb.z; g.player.y = 0f; freeze(g, 0.1f); ok(g.canUse == 2, "IMHA dugmesi"); g.input.use = true; freeze(g, 6.5f)
+    ok(g.phase == Game.ROUND_END && g.lastWinner == 1 && g.bomb.state == Bomb.DEFUSED, "oyuncu imha etti")
+    g = fresh(1); kill(g, g.player, g.fighters.first { it.team == 1 }); ok(g.bomb.state == Bomb.DROPPED && g.phase == Game.LIVE, "tasiyan olunce bomba duser")
+    val m = g.fighters.first { it.team == 0 && it.alive }; freeze(g, 0.05f); g.bomb.x = m.x; g.bomb.z = m.z; freeze(g, 0.1f); ok(g.bomb.carrier === m, "arkadas bombayi alir")
+}
+
+/** Botlar bomba modunu gerçekten oynuyor mu? Oyuncu da (kaba) bot gibi yönetilir ya da yerinde durur. */
+private fun bombaMaclari() {
+    val dt = 1f / 30f
+    (0 until 8).toList().parallelStream().forEach { job ->
+        val size = job / 2 + 1; val diff = 1 + job % 2
+        var planted = 0; var defused = 0; var boom = 0; var kills = 0; var time = 0; var rounds = 0; var stuck = 0; var samples = 0; val lens = ArrayList<Float>(); val pt = ArrayList<Float>()
+        val still = HashMap<String, Int>(); val a = IntArray(2); val aw = IntArray(2); var matches = 0; val sites = IntArray(2); var worst = 0L; var total = 0L; var ticks = 0L; val scores = ArrayList<String>()
+        repeat(3) {
+            val g = bombaMaci(size, diff); var last = g.phase; var t = 0f; var guard = 0; val pos = HashMap<Fighter, FloatArray>(); var wasPlanted = false
+            while (g.phase != Game.MATCH_END && guard++ < 120000) {
+                val n0 = System.nanoTime(); g.update(dt); val n = System.nanoTime() - n0; total += n; ticks++; if (guard > 3000 && n > worst) worst = n
+                // Oyuncu taşıyorsa bölgeye ışınlanıp kurmayı dener (6. saniyeden sonra)
+                val p = g.player
+                if (g.phase == Game.LIVE) {
+                    if (last != Game.LIVE) { t = 0f; pos.clear(); wasPlanted = false; a[g.atkTeam]++ }
+                    t += dt
+                    if (p.alive && g.bomb.carrier === p && t > 30f) { val s = g.world.sites[g.round % 2]; if (g.siteAt(p.x, p.z) < 0) { val q = g.world.nodes.first { it[0] > s[0] + 1f && it[1] > s[1] + 1f && it[0] < s[2] - 1f && it[1] < s[3] - 1f }; p.x = q[0]; p.z = q[1] }; g.input.use = true }
+                    if (g.bomb.state == Bomb.PLANTED && !wasPlanted) { wasPlanted = true; planted++; pt.add(t); sites[g.bomb.site]++; g.input.use = false }
+                    if ((t / dt).toInt() % 180 == 0) for (f in g.fighters) {
+                        val s = f.ai ?: continue; if (!f.alive) continue
+                        val o = pos[f]
+                        if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f && g.bomb.user !== f) { stuck++; val k = "${(f.x / 2).toInt() * 2},${(f.z / 2).toInt() * 2}"; still[k] = (still[k] ?: 0) + 1 } }
+                        pos[f] = floatArrayOf(f.x, f.z)
+                    }
+                } else if (last == Game.LIVE) {
+                    rounds++; lens.add(t); g.input.use = false
+                    val atkWon = (g.lastWinner == 1) == (g.atkTeam == 0); if (atkWon) aw[g.atkTeam]++
+                    when { g.bomb.state == Bomb.DEFUSED -> defused++; g.bomb.state == Bomb.EXPLODED -> boom++; g.fighters.filter { it.team == 0 }.none { it.alive } || g.fighters.filter { it.team == 1 }.none { it.alive } -> kills++; else -> time++ }
+                }
+                last = g.phase
+            }
+            matches++; scores.add("${g.pScore}-${g.bScore}/${g.round}")
+        }
+        lens.sort(); pt.sort()
+        println("DBG bmac %dv%d zor=%d round=$rounds kuruldu=$planted (A${sites[0]} B${sites[1]}) patladi=$boom imha=$defused olum=$kills sure=$time kuranKazandi biz ${aw[0]}/${a[0]} onlar ${aw[1]}/${a[1]} sureOrta=%.0f kurmaOrta=%.0f takili=$stuck/$samples skor=$scores adim=%.0f us enUzun=%.1f ms %s".format(size, size, diff, lens[lens.size / 2], if (pt.isEmpty()) -1f else pt[pt.size / 2], total / 1e3 / ticks, worst / 1e6, still.entries.sortedByDescending { it.value }.take(4).joinToString { it.key + "x" + it.value }))
     }
 }
 
@@ -211,8 +324,8 @@ private fun bomba() {
 }
 
 /** Hızlı ışın hesabı, bütün kutuları deneyen yavaş hesapla aynı sonucu veriyor mu? */
-private fun izgara() {
-    val w = World(); val r = java.util.Random(9); val a = RayHit(); val b = RayHit(); var bad = 0; var hits = 0
+private fun izgara(w: World) {
+    val r = java.util.Random(9); val a = RayHit(); val b = RayHit(); var bad = 0; var hits = 0
     repeat(200000) {
         val ox = r.nextFloat() * w.W; val oy = r.nextFloat() * 4f; val oz = r.nextFloat() * w.D
         val yaw = r.nextFloat() * 6.2832f; val p = if (it % 3 == 0) 0f else (r.nextFloat() - 0.5f) * 3f

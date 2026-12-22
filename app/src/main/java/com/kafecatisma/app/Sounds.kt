@@ -79,6 +79,20 @@ class Sounds(context: Context) {
         pool.load(context, R.raw.v_draw, 1), pool.load(context, R.raw.v_win_blue, 1), pool.load(context, R.raw.v_win_red, 1)
     )
 
+    private val missionIds = intArrayOf(
+        pool.load(context, R.raw.v_task_plant, 1), pool.load(context, R.raw.v_task_defuse, 1), pool.load(context, R.raw.v_bomb_planted, 1),
+        pool.load(context, R.raw.v_bomb_defused, 1), pool.load(context, R.raw.v_bomb_boom, 1)
+    )
+    private val beepId: Int
+
+    /** Bomba modu anonsları (Game.M_*). */
+    fun mission(what: Int) {
+        pool.voice(missionIds[what.coerceIn(0, missionIds.size - 1)], 1f, 1f, 6, 0, 1f)
+    }
+
+    /** Kurulu bombanın bip sesi. */
+    fun beep(volume: Float, rate: Float) { pool.play(beepId, volume, volume, 3, 0, rate) }
+
     /** Telsiz konuşması (0 vurdum, 1 vuruldum, 2 yardım, 3 bomba): aynı anda tek ses. */
     fun say(what: Int, volume: Float, rate: Float) {
         val ids = voiceIds.getOrNull(what) ?: return
@@ -120,6 +134,7 @@ class Sounds(context: Context) {
             pool.load(context, R.raw.s_step_4, 1), pool.load(context, R.raw.s_step_5, 1)
         )
         tickId = load(dir, "tick.wav", synthTick())
+        beepId = load(dir, "beep.wav", synthBeep())
         dingId = load(dir, "ding.wav", synthDing())
         hurtId = load(dir, "hurt.wav", synthHurt())
         gruntIds = IntArray(3) { load(dir, "grunt_$it.wav", synthGrunt(300 + it, false)) }
@@ -332,6 +347,15 @@ class Sounds(context: Context) {
     }
 
     /** İsabet işareti sesi: kısa, kuru tık. */
+    private fun synthBeep(): FloatArray {
+        val n = (sr * 0.085f).toInt()
+        return FloatArray(n) { i ->
+            val t = i / sr.toFloat()
+            val env = min(1f, min(i / 90f, (n - i) / 260f))
+            (kotlin.math.sin(2.0 * Math.PI * 2350.0 * t) + 0.3 * kotlin.math.sin(2.0 * Math.PI * 4700.0 * t)).toFloat() * env * 0.55f
+        }
+    }
+
     private fun synthTick(): FloatArray {
         val out = FloatArray((sr * 0.06f).toInt())
         val rnd = Random(5)

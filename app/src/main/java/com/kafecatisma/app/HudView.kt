@@ -68,6 +68,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val ROLE_JOY = 1
     private val ROLE_LOOK = 2
     private val ROLE_FIRE = 3
+    private val ROLE_USE = 4
     private val ROLE_SLIDER = 10
     private val downX = HashMap<Int, Float>()
     private val downY = HashMap<Int, Float>()
@@ -115,13 +116,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bReload = Btn("doldur", "Doldur", 52f)
     private val bNade = Btn("bomba", "Bomba", 54f)
     private val bCancel = Btn("iptal", "Bomba iptal", 58f)
+    private val bUse = Btn("kur", "Kur / imha", 68f)
     private val bJoy = Btn("joystick", "Yürüme", 110f)
     private val bScore = Btn("tablo", "Tablo", 36f)
     private val bSlot1 = Btn("silah1", "Ana silah", 157f, 39f)
     private val bSlot2 = Btn("silah2", "Tabanca", 157f, 39f)
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bCancel, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bCancel, bUse, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -143,6 +145,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val menuZone = RectF(0f, 0f, 250f, 92f)
     private val nadeRow = RectF()
     private val menuBtns = Array(3) { RectF() }
+    private val modeBtns = Array(2) { RectF() }
     private val teamBtns = Array(4) { RectF() }
     private val endBtns = Array(2) { RectF() }
     private val buyRows = Array(Weapons.all.size) { RectF() }
@@ -162,8 +165,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         bEdit.set(vw / 2f - 240f, 548f, vw / 2f + 240f, 618f)
         bEditOk.set(vw / 2f - 310f, 12f, vw / 2f - 10f, 88f)
         bEditReset.set(vw / 2f + 10f, 12f, vw / 2f + 310f, 88f)
-        for (i in 0..2) menuBtns[i].set(vw / 2f - 220f, 445f + i * 108f, vw / 2f + 220f, 535f + i * 108f)
-        for (i in 0..3) teamBtns[i].set(vw / 2f - 340f + i * 172f, 305f, vw / 2f - 180f + i * 172f, 375f)
+        for (i in 0..2) menuBtns[i].set(vw / 2f - 220f, 452f + i * 100f, vw / 2f + 220f, 538f + i * 100f)
+        for (i in 0..1) modeBtns[i].set(vw / 2f - 340f + i * 346f, 206f, vw / 2f - 6f + i * 346f, 300f)
+        for (i in 0..3) teamBtns[i].set(vw / 2f - 340f + i * 172f, 318f, vw / 2f - 180f + i * 172f, 384f)
         endBtns[0].set(vw / 2f - 330f, 770f, vw / 2f - 20f, 860f)
         endBtns[1].set(vw / 2f + 20f, 770f, vw / 2f + 330f, 860f)
         val pw = 900f
@@ -186,6 +190,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bNade, vw - 250f, 330f)
         put(bReload, vw - 375f, 590f)
         put(bCancel, 290f, 432f)
+        put(bUse, vw - 425f, 420f)
         put(bJump, vw - 92f, 815f)
         put(bCrouch, vw - 238f, 830f)
         put(bJoy, 220f, 650f)
@@ -293,6 +298,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         when (game.phase) {
             Game.MENU -> {
                 for (k in 0..2) if (menuBtns[k].contains(x, y)) input.commands.add(Input.START_EASY + k)
+                for (k in 0..1) if (modeBtns[k].contains(x, y)) input.commands.add(Input.MODE + k)
                 for (k in 0..3) if (teamBtns[k].contains(x, y)) input.commands.add(Input.TEAM + k)
                 if (bSettings.contains(x, y)) settingsOpen = true
                 return
@@ -315,6 +321,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 settingsOpen = true
                 game.paused = true
                 input.fire = false
+                input.use = false
                 input.moveX = 0f
                 input.moveY = 0f
                 return
@@ -327,6 +334,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 return
             }
             game.phase == Game.BUY && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
+            game.canUse > 0 && bUse.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
             game.nadeOut && bCancel.hit(x, y) -> { input.commands.add(Input.CANCEL_NADE); return }
             bFire.hit(x, y) || bFire2.hit(x, y) -> {
                 roles[id] = ROLE_FIRE
@@ -410,6 +418,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 input.moveX = 0f
                 input.moveY = 0f
             }
+            ROLE_USE -> input.use = false
             ROLE_FIRE -> if (!roles.containsValue(ROLE_FIRE)) input.fire = false
         }
         lastX.remove(id)
@@ -513,6 +522,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             else -> drawPlay(c)
         }
+        if (game.loading > 0 || !game.mapReady) {
+            c.drawColor(Color.argb(235, 12, 14, 18))
+            c.drawText("HARİTA YÜKLENİYOR…", vw / 2f, 440f, big)
+            c.drawText("Bomba bölgeleri hazırlanıyor, birkaç saniye sürer", vw / 2f, 510f, small)
+        }
         if (editOpen) drawEdit(c) else if (settingsOpen) drawSettings(c)
         c.restore()
         postInvalidateOnAnimation()
@@ -530,9 +544,21 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun drawMenu(c: Canvas) {
         c.drawColor(Color.argb(120, 0, 0, 0))
         big.textSize = 92f
-        c.drawText("KAFE ÇATIŞMA", vw / 2f, 210f, big)
+        c.drawText("KAFE ÇATIŞMA", vw / 2f, 125f, big)
         big.textSize = 64f
-        c.drawText("Mahallede takım çatışması  •  Takım boyunu ve zorluğu seç  •  5 roundu ilk alan kazanır", vw / 2f, 275f, small)
+        val bombMode = game.wantMode == Game.BOMB
+        small.textAlign = Paint.Align.CENTER
+        c.drawText(if (bombMode) "Büyük harita  •  10 round: 5'inde sizin takım bombayı kurar, 5'inde rakip" else "Mahalle haritası  •  Rakip takımı yok et  •  5 roundu ilk alan kazanır", vw / 2f, 180f, small)
+        for (i in 0..1) {
+            val on = game.wantMode == i
+            button(c, modeBtns[i], if (i == 0) "NORMAL MOD" else "BOMBA KURMA", if (on) Color.argb(240, 190, 95, 20) else Color.argb(170, 50, 55, 70), 36f)
+            if (on) {
+                stroke.color = Color.WHITE
+                stroke.strokeWidth = 5f
+                c.drawRoundRect(modeBtns[i], 18f, 18f, stroke)
+                stroke.strokeWidth = 3f
+            }
+        }
         for (i in 0..3) {
             val on = game.teamSize == i + 1
             button(c, teamBtns[i], "${i + 1}v${i + 1}", if (on) Color.argb(235, 40, 110, 200) else Color.argb(170, 50, 55, 70), 36f)
@@ -541,7 +567,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 c.drawRoundRect(teamBtns[i], 14f, 14f, stroke)
             }
         }
-        c.drawText("Zorluk seç:", vw / 2f, 425f, text)
+        c.drawText("Zorluk seç:", vw / 2f, 432f, text)
         val names = arrayOf("KOLAY", "ORTA", "ZOR")
         val cols = intArrayOf(Color.argb(220, 40, 120, 60), Color.argb(220, 170, 120, 30), Color.argb(220, 160, 40, 40))
         for (i in 0..2) button(c, menuBtns[i], names[i], cols[i], 40f)
@@ -575,12 +601,28 @@ class HudView(context: Context, private val game: Game) : View(context) {
             else -> ""
         }
         c.drawText("—", vw / 2f, 58f, text)
-        c.drawText(time, vw / 2f, 98f, small)
+        val planted = game.mode == Game.BOMB && game.bomb.state == Bomb.PLANTED && game.phase == Game.LIVE
+        if (planted) {
+            // Kurulu bombanın kalan süresi
+            small.color = if (game.bomb.blink > 0f || game.bomb.fuse < 10f) Color.rgb(255, 90, 70) else Color.rgb(255, 190, 90)
+            small.textSize = 34f
+            c.drawText("%.0f".format(kotlin.math.ceil(game.bomb.fuse)), vw / 2f, 100f, small)
+            small.textSize = 26f
+            small.color = Color.WHITE
+        } else c.drawText(time, vw / 2f, 98f, small)
+        if (game.mode == Game.BOMB && game.phase != Game.MATCH_END) {
+            fill.color = Color.argb(150, 0, 0, 0)
+            c.drawRoundRect(vw / 2f - w / 2f, 114f, vw / 2f + w / 2f, 148f, 10f, 10f, fill)
+            small.textSize = 23f
+            c.drawText("Round ${game.round}/${Game.ROUNDS}   •   " + if (planted) (if (game.attacking) "BOMBA KURULU: KORU" else "BOMBA KURULU: İMHA ET") else if (game.attacking) "Görev: bombayı kur" else "Görev: bombayı kurdurma", vw / 2f, 139f, small)
+            small.textSize = 26f
+        }
     }
 
     private fun drawPlay(c: Canvas) {
         val p = game.player
         drawTags(c)
+        if (game.mode == Game.BOMB) drawMarks(c)
         val w = p.weapon
         val scoped = game.aiming && w.scope && p.alive
 
@@ -638,6 +680,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (p.alive) {
             drawSlotsAndHealth(c)
             drawControls(c)
+            if (game.mode == Game.BOMB) drawBombUi(c)
             if (game.phase == Game.BUY) { if (game.buyOpen) drawBuy(c) else drawBuyButton(c) }
             val an = game.aimName
             if (an.isNotEmpty() && game.phase == Game.LIVE) {
@@ -661,7 +704,94 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText(game.message, vw / 2f, 200f, text)
             text.alpha = 255
         }
+        if (game.taskT > 0f && !(game.phase == Game.BUY && game.buyOpen) && game.phase != Game.ROUND_END) {
+            val a = (255 * min(1f, game.taskT)).toInt()
+            fill.color = Color.argb(a * 150 / 255, 0, 0, 0)
+            c.drawRoundRect(vw / 2f - 470f, 236f, vw / 2f + 470f, 372f, 20f, 20f, fill)
+            big.color = Color.argb(a, 255, 190, 80)
+            big.textSize = 54f
+            c.drawText(if (game.attacking) "BOMBAYI KUR VE PATLAT!" else "BOMBAYI İMHA ET!", vw / 2f, 300f, big)
+            big.textSize = 64f
+            big.color = Color.WHITE
+            small.alpha = a
+            c.drawText(if (game.attacking) "A ya da B bölgesine git, bombayı kur ve patlayana kadar koru" else "A ve B bölgelerini savun; bomba kurulursa süre bitmeden imha et", vw / 2f, 350f, small)
+            small.color = Color.argb(230, 255, 255, 255)
+        }
         if (scoreOpen) drawScores(c, 150f)
+    }
+
+    /** Bomba bölgelerinin ve bombanın ekrandaki işaretleri, metre olarak uzaklıklarıyla. */
+    private fun drawMarks(c: Canvas) {
+        for (m in game.marks) {
+            if (!m.on) continue
+            val bomb = m === game.marks[2]
+            val r = if (bomb) 30f else 26f
+            fill.color = if (bomb) Color.argb(210, 200, 40, 30) else Color.argb(150, 20, 24, 30)
+            c.drawCircle(m.sx, m.sy, r, fill)
+            ring(c, m.sx, m.sy, r, if (bomb) Color.WHITE else Color.argb(220, 255, 190, 80))
+            if (bomb) iconBomb(c, m.sx, m.sy, 17f)
+            else {
+                text.textSize = 32f
+                c.drawText(m.label, m.sx, m.sy + 11f, text)
+                text.textSize = 34f
+            }
+            small.textSize = 21f
+            small.textAlign = Paint.Align.CENTER
+            c.drawText("${m.dist.toInt()} m", m.sx, m.sy + r + 23f, small)
+            small.textSize = 26f
+        }
+    }
+
+    /** Fitilli küçük bomba simgesi. */
+    private fun iconBomb(c: Canvas, x: Float, y: Float, s: Float) {
+        fill.color = Color.WHITE
+        c.drawRect(x - s, y - s * 0.45f, x + s, y + s * 0.8f, fill)
+        fill.color = Color.rgb(200, 40, 30)
+        c.drawRect(x - s * 0.36f, y - s * 0.45f, x - s * 0.24f, y + s * 0.8f, fill)
+        c.drawRect(x + s * 0.24f, y - s * 0.45f, x + s * 0.36f, y + s * 0.8f, fill)
+        icon.color = Color.WHITE
+        icon.strokeWidth = 3f
+        c.drawLine(x, y - s * 0.45f, x + s * 0.35f, y - s * 0.95f, icon)
+        c.drawLine(x + s * 0.35f, y - s * 0.95f, x + s * 0.8f, y - s * 0.8f, icon)
+    }
+
+    /** Bomba kimde yazısı ve basılı tutulan KUR / İMHA ET düğmesi. */
+    private fun drawBombUi(c: Canvas) {
+        val b = game.bomb
+        val who = b.carrier
+        if (game.attacking && b.state == Bomb.CARRIED && who != null) {
+            val mine = who === game.player
+            fill.color = if (mine) Color.argb(220, 190, 95, 20) else Color.argb(150, 20, 24, 30)
+            c.drawRoundRect(20f, 322f, 310f, 362f, 12f, 12f, fill)
+            iconBomb(c, 48f, 343f, 13f)
+            small.textAlign = Paint.Align.LEFT
+            small.textSize = 24f
+            c.drawText(if (mine) "BOMBA SENDE" else "Bomba: ${who.name}", 78f, 351f, small)
+            small.textSize = 26f
+            small.textAlign = Paint.Align.CENTER
+        }
+        val u = game.canUse
+        if (u == 0 || game.phase != Game.LIVE) return
+        val f = game.useFrac
+        fill.color = if (u == 1) Color.argb(225, 190, 80, 20) else Color.argb(225, 25, 110, 170)
+        c.drawCircle(bUse.x, bUse.y, bUse.r, fill)
+        ring(c, bUse.x, bUse.y, bUse.r, Color.WHITE)
+        iconBomb(c, bUse.x, bUse.y - 16f, 22f)
+        small.textAlign = Paint.Align.CENTER
+        c.drawText(if (u == 1) "KUR" else "İMHA ET", bUse.x, bUse.y + 40f, small)
+        if (f > 0f) {
+            icon.color = Color.rgb(120, 240, 130)
+            icon.strokeWidth = 10f
+            arcRect.set(bUse.x - bUse.r - 9f, bUse.y - bUse.r - 9f, bUse.x + bUse.r + 9f, bUse.y + bUse.r + 9f)
+            c.drawArc(arcRect, -90f, 360f * f, false, icon)
+            icon.color = Color.WHITE
+            // Ortadaki ilerleme çubuğu
+            fill.color = Color.argb(170, 0, 0, 0)
+            c.drawRoundRect(vw / 2f - 220f, 560f, vw / 2f + 220f, 588f, 10f, 10f, fill)
+            fill.color = Color.rgb(120, 240, 130)
+            c.drawRoundRect(vw / 2f - 215f, 565f, vw / 2f - 215f + 430f * f, 583f, 8f, 8f, fill)
+            c.drawText(if (u == 1) "Bomba kuruluyor…" else "Bomba imha ediliyor…", vw / 2f, 545f, small)
+        } else c.drawText(if (u == 1) "Kurmak için düğmeye basılı tut" else "İmha için düğmeye basılı tut", vw / 2f, 600f, small)
     }
 
     private fun drawBuyButton(c: Canvas) {
@@ -760,7 +890,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
         } else if (k == null) {
             c.drawRoundRect(vw / 2f - 330f, 690f, vw / 2f + 330f, 760f, 18f, 18f, fill)
-            c.drawText("Kendi bombanla öldün", vw / 2f, 737f, text)
+            c.drawText(if (game.mode == Game.BOMB && game.bomb.state == Bomb.EXPLODED) "Bomba patlamasında öldün" else "Kendi bombanla öldün", vw / 2f, 737f, text)
         }
     }
 
@@ -1255,7 +1385,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val p = game.player
         fill.color = Color.argb(225, 18, 20, 26)
         c.drawRoundRect(vw / 2f - 450f, 116f, vw / 2f + 450f, 790f, 24f, 24f, fill)
-        c.drawText("SATIN AL  •  Paran: $${p.money}", vw / 2f, 164f, text)
+        c.drawText((if (game.mode != Game.BOMB) "SATIN AL" else if (game.attacking) "GÖREV: BOMBAYI KUR VE PATLAT" else "GÖREV: BOMBAYI İMHA ET") + "  •  Paran: $${p.money}", vw / 2f, 164f, text)
         for (i in buyRows.indices) {
             val w = Weapons.all[i]
             val r = buyRows[i]
@@ -1308,8 +1438,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fill.color = Color.argb(170, 0, 0, 0)
         c.drawRect(0f, 0f, vw, 900f, fill)
         val win = game.pScore > game.bScore
-        big.color = if (win) Color.rgb(120, 230, 140) else Color.rgb(255, 100, 90)
-        c.drawText(if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN", vw / 2f, 215f, big)
+        val even = game.pScore == game.bScore
+        big.color = if (even) Color.WHITE else if (win) Color.rgb(120, 230, 140) else Color.rgb(255, 100, 90)
+        c.drawText(if (even) "MAÇ BERABERE" else if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN", vw / 2f, 215f, big)
         big.color = Color.WHITE
         drawScores(c, 290f)
         button(c, endBtns[0], "TEKRAR OYNA", Color.argb(220, 40, 120, 60), 34f)
@@ -1318,6 +1449,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
     /** Sol üstte haritanın kuşbakışı: duvarlar, sen (mavi ok) ve duyduğun / gördüğün rakip (kırmızı). */
     private var mapBmp: Bitmap? = null
+    private var mapOf: World? = null
     private val sprites = HashMap<String, Bitmap>()
     private val spriteRect = RectF()
     private val spritePaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -1343,6 +1475,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val ox = 20f
         val oy = 95f
         val world = game.world
+        if (mapOf !== world) { mapBmp = null; mapOf = world }
         // Duvarlar hiç değişmez: bir kez resme çizilir (her karede ~200 kutu çizmek arayüzü yoruyordu)
         val bmp = mapBmp ?: Bitmap.createBitmap(max(1, (world.W * k * scale).toInt()), max(1, (world.D * k * scale).toInt()), Bitmap.Config.ARGB_8888).also {
             val m = Canvas(it)
@@ -1359,6 +1492,20 @@ class HudView(context: Context, private val game: Game) : View(context) {
         spriteRect.set(ox, oy, ox + world.W * k, oy + world.D * k)
         c.drawBitmap(bmp, null, spriteRect, spritePaint)
         val p = game.player
+        if (game.mode == Game.BOMB) {
+            for ((i, s) in world.sites.withIndex()) {
+                fill.color = Color.argb(150, 230, 130, 30)
+                c.drawRect(ox + s[0] * k, oy + s[1] * k, ox + s[2] * k, oy + s[3] * k, fill)
+                small.textSize = 22f
+                small.textAlign = Paint.Align.CENTER
+                c.drawText(if (i == 0) "A" else "B", ox + (s[0] + s[2]) / 2f * k, oy + (s[1] + s[3]) / 2f * k + 8f, small)
+                small.textSize = 26f
+            }
+            if (game.marks[2].show) {
+                fill.color = if (game.bomb.blink > 0f) Color.WHITE else Color.rgb(255, 60, 40)
+                c.drawCircle(ox + game.bomb.x * k, oy + game.bomb.z * k, 7f, fill)
+            }
+        }
         c.save()
         c.translate(ox + p.x * k, oy + p.z * k)
         c.rotate(Math.toDegrees(p.yaw.toDouble()).toFloat())

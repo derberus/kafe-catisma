@@ -29,6 +29,11 @@ $lines = [ordered]@{
     v_win_red = 'Kırmızı takım kazandı!'
     v_win_blue = 'Mavi takım kazandı!'
     v_draw = 'Berabere!'
+    v_task_plant = 'Görev: Bombayı kur ve patlat!'
+    v_task_defuse = 'Görev: Bombayı imha et!'
+    v_bomb_planted = 'Bomba kuruldu!'
+    v_bomb_defused = 'Bomba imha edildi!'
+    v_bomb_boom = 'Bomba patladı!'
 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 foreach ($k in $lines.Keys) {

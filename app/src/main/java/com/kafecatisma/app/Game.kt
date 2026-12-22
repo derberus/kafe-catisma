@@ -134,6 +134,10 @@ class Brain {
     var target: Fighter? = null
     var aimYaw = 0f
     var aimPitch = 0f
+    /** Bomba kurma/imha için geçen süre, güzergâh çeşidi, savunduğu bölge. */
+    var useT = 0f
+    var route = 0
+    var site = 0
 }
 
 /** Ekrandan gelen dokunuşlar (arayüz iş parçacığı yazar, oyun döngüsü okur). */
@@ -143,6 +147,8 @@ class Input {
     @Volatile var fire = false
     @Volatile var aim = false
     @Volatile var crouch = false
+    /** Bomba kurma / imha düğmesi basılı mı? */
+    @Volatile var use = false
     private val lock = Any()
     private var dx = 0f
     private var dy = 0f
@@ -169,8 +175,48 @@ class Input {
         const val START_MED = 11
         const val START_HARD = 12
         const val TEAM = 20 // + takım boyu - 1 (1v1 .. 4v4)
+        const val MODE = 24 // normal, 25: bomba
         const val BUY = 100 // + silah numarası
     }
+}
+
+/** Kurulan bomba: kimde, nerede, patlamasına ne kaldı. */
+class Bomb {
+    @Volatile var state = NONE
+    var carrier: Fighter? = null
+    /** Şu anda kuran ya da imha eden. */
+    var user: Fighter? = null
+    var planter: Fighter? = null
+    @Volatile var x = 0f
+    @Volatile var y = 0f
+    @Volatile var z = 0f
+    var yaw = 0f
+    @Volatile var fuse = 0f
+    var beepT = 0f
+    /** Işığın yanıp sönmesi. */
+    var blink = 0f
+    var site = 0
+
+    companion object {
+        const val NONE = 0
+        const val CARRIED = 1
+        const val DROPPED = 2
+        const val PLANTED = 3
+        const val DEFUSED = 4
+        const val EXPLODED = 5
+    }
+}
+
+/** Ekranda yeri gösterilen nokta (bomba bölgesi, bomba); ekran konumunu çizici hesaplar. */
+class Mark(val label: String) {
+    var x = 0f
+    var y = 0f
+    var z = 0f
+    @Volatile var show = false
+    @Volatile var on = false
+    @Volatile var sx = 0f
+    @Volatile var sy = 0f
+    @Volatile var dist = 0f
 }
 
 class Impact(val x: Float, val y: Float, val z: Float, val nx: Float, val ny: Float, val nz: Float) { var life = 8f }
@@ -224,6 +270,24 @@ class Game(private val sounds: Sounds) {
         const val ROUND_TIME = 105f
         const val R = 0.3f
 
+        // Bomba modu
+        const val NORMAL = 0
+        const val BOMB = 1
+        const val ROUNDS = 10
+        const val HALF = 5
+        const val BOMB_ROUND = 120f
+        const val BOMB_FUSE = 40f
+        const val PLANT_TIME = 3.5f
+        const val DEFUSE_TIME = 6f
+        const val BLAST_R = 20f
+
+        // Anonslar (Sounds.mission)
+        const val M_PLANT = 0
+        const val M_DEFUSE = 1
+        const val M_PLANTED = 2
+        const val M_DEFUSED = 3
+        const val M_BOOM = 4
+
         /** Seni öldüreni gösteren kameranın süresi. */
         const val KILLCAM = 5f
 
@@ -246,7 +310,31 @@ class Game(private val sounds: Sounds) {
         const val B_FIGHT = 2
     }
 
-    val world = World()
+    @Volatile var world = World()
+        private set
+    /** Seçili oyun türü (menüde) ve oynanan maçınki. */
+    @Volatile var wantMode = NORMAL
+    @Volatile var mode = NORMAL
+    /** Harita yükleniyor yazısı; birkaç kare sonra maç başlar. */
+    @Volatile var loading = 0
+    private var loadDiff = 1
+    val bomb = Bomb()
+    /** Bombayı kuran takım (ilk 5 round oyuncununki). */
+    @Volatile var atkTeam = 0
+    private var planSite = 0
+    /** Oyuncunun şu an yapabileceği: 0 yok, 1 kur, 2 imha et; ve ilerlemesi (0..1). */
+    @Volatile var canUse = 0
+    @Volatile var useFrac = 0f
+    private var useT = 0f
+    /** Round başındaki görev yazısının kalan süresi. */
+    @Volatile var taskT = 0f
+    private var missionT = 0f
+    private var missionId = 0
+    /** Çizici yeni haritayı ekran kartına yükleyene kadar false. */
+    @Volatile var mapReady = true
+    val marks = arrayOf(Mark("A"), Mark("B"), Mark("BOMBA"))
+    val attacking get() = player.team == atkTeam
+    val roundTime get() = if (mode == BOMB) BOMB_ROUND else ROUND_TIME
     val input = Input()
     val player = Fighter()
     /** Oyuncu dahil sahadaki herkes. */
@@ -344,7 +432,10 @@ class Game(private val sounds: Sounds) {
 
     // ================= Maç akışı =================
 
+    /** Maçı başlatır; gerekiyorsa önce haritayı değiştirir. */
     fun startMatch(diff: Int) {
+        mode = wantMode
+        if (world.big != (mode == BOMB)) { mapReady = false; world = World(mode == BOMB) }
         difficulty = diff
         pScore = 0
         bScore = 0
@@ -389,12 +480,14 @@ class Game(private val sounds: Sounds) {
         // Her round en az bir el bombası
         for (f in fighters) f.grenades = max(f.grenades, 1)
         // Doğma: oyuncunun takımı batı caddesinde, rakipler depoda ya da arka sokakta
-        val enemySet = world.enemySpawns[Random.nextInt(world.enemySpawns.size)].toList().shuffled()
+        atkTeam = if (round <= HALF) 0 else 1
+        val enemySet = if (mode == BOMB) emptyList() else world.enemySpawns[Random.nextInt(world.enemySpawns.size)].toList().shuffled()
         var ai = 0
         var ei = 0
         for (f in fighters) {
-            val sp = if (f.team == 0) world.allySpawns[ai++ % world.allySpawns.size] else enemySet[ei++ % enemySet.size]
-            place(f, sp[0], sp[1], if (f.team == 0) world.playerSpawnYaw else -1.57f)
+            val left = if (mode == BOMB) f.team == atkTeam else f.team == 0
+            val sp = if (mode == BOMB) (if (left) world.attackSpawns else world.defendSpawns)[(if (f.team == 0) ai++ else ei++) % world.attackSpawns.size] else if (f.team == 0) world.allySpawns[ai++ % world.allySpawns.size] else enemySet[ei++ % enemySet.size]
+            place(f, sp[0], sp[1], if (left) world.playerSpawnYaw else -1.57f)
             f.refill()
             f.seenT = 0f
             f.clip = ""
@@ -409,12 +502,15 @@ class Game(private val sounds: Sounds) {
             b.stuckN = 0
             b.slideT = 0f
             b.nadeT = 4f + Random.nextFloat() * 6f
+            b.useT = 0f
+            b.route = Random.nextInt(100000)
         }
         resetPlayerState()
+        startBomb()
         phase = BUY
         phaseT = BUY_TIME
         buyOpen = round == 1 || player.money >= 1250 && player.primary == null
-        showMsg("ROUND $round  •  Silah satın al")
+        showMsg("ROUND $round" + (if (mode == BOMB) " / $ROUNDS" else "") + "  •  Silah satın al")
     }
 
     /** Yeni round tertemiz başlar: dürbün, çömelme, tepme, ateş biçimi ve ölüm kamerası önceki rounddan kalmaz. */
@@ -424,6 +520,10 @@ class Game(private val sounds: Sounds) {
         input.aim = false
         input.crouch = false
         input.fire = false
+        input.use = false
+        useT = 0f
+        useFrac = 0f
+        canUse = 0
         triggerHeld = true
         player.singleMode = false
         hurtT = 0f
@@ -525,11 +625,16 @@ class Game(private val sounds: Sounds) {
             f.vz = 0f
         }
         showMsg(why)
-        matchOver = pScore >= WIN_ROUNDS || bScore >= WIN_ROUNDS
+        matchOver = if (mode == BOMB) round >= ROUNDS else pScore >= WIN_ROUNDS || bScore >= WIN_ROUNDS
+        canUse = 0
+        useFrac = 0f
+        taskT = 0f
+        bomb.user = null
         phase = ROUND_END
         // Öldüreni gösteren kamera yarıda kesilmesin
         phaseT = max(4f, killT + 0.5f)
         announceT = 1.1f
+        if (mode == BOMB && bomb.state >= Bomb.DEFUSED) { announceT = 2.8f; phaseT = max(phaseT, 5.5f) }
     }
 
     private fun showMsg(m: String) {
@@ -545,6 +650,7 @@ class Game(private val sounds: Sounds) {
             val c = input.commands.poll() ?: break
             command(c)
         }
+        if (loading > 0 && --loading == 0) startMatch(loadDiff)
         input.takeLook(look)
         if (paused && phase != MENU) {
             pendX = 0f
@@ -569,6 +675,10 @@ class Game(private val sounds: Sounds) {
         for (f in feed) f.life -= dt
         feed.removeAll { it.life <= 0f }
         if (voiceT > 0f) voiceT -= dt
+        if (missionT > 0f) {
+            missionT -= dt
+            if (missionT <= 0f) { sounds.mission(missionId); voiceT = 2f }
+        }
         for (f in fighters) if (f.hurtSayT > 0f) f.hurtSayT -= dt
         if (announceT > 0f) {
             announceT -= dt
@@ -587,6 +697,14 @@ class Game(private val sounds: Sounds) {
         when (phase) {
             MENU -> {
                 menuSpin += dt * 0.12f
+                if (world.big) {
+                    player.x = 33.5f + cos(menuSpin) * 7f
+                    player.z = 47f + sin(menuSpin) * 5.4f
+                    player.y = 0.6f
+                    player.yaw = atan2(player.x - 33.5f, -(player.z - 47f)) + 0.5f
+                    player.pitch = 0.04f
+                    return
+                }
                 player.x = 12f + cos(menuSpin) * 5f
                 player.z = 8f + sin(menuSpin) * 4f
                 player.y = 0f
@@ -596,15 +714,19 @@ class Game(private val sounds: Sounds) {
             }
             BUY -> {
                 phaseT -= dt
+                if (taskT > 0f) taskT -= dt
                 lookOnly()
                 if (phaseT <= 0f) goLive()
             }
             LIVE -> {
                 phaseT -= dt
+                if (taskT > 0f) taskT -= dt
+                if (mode == BOMB) updateBomb(dt)
                 updatePlayer(dt)
                 for (f in fighters) if (f.ai != null) updateBot(f, dt)
                 separate()
-                if (phaseT <= 0f) {
+                if (phaseT <= 0f && phase == LIVE && mode == BOMB) timeUp()
+                else if (phaseT <= 0f && phase == LIVE) {
                     val a = teamHp(0)
                     val b = teamHp(1)
                     val w = when {
@@ -711,17 +833,19 @@ class Game(private val sounds: Sounds) {
 
     private fun goLive() {
         phase = LIVE
-        phaseT = ROUND_TIME
+        phaseT = roundTime
         buyOpen = false
         // Satın alma sırasında basılan nişan düğmesi rounda dürbün açık başlatmasın
         aiming = false
         input.aim = false
         showMsg("BAŞLA!")
+        if (mode == BOMB) taskT = 4f
         // Rakipler hep birden koşmaz: her biri kısa, farklı bir süre bekleyip ayrı yöne çıkar
         for (f in fighters) {
             val s = f.ai ?: continue
             botPickPatrol(f)
-            s.holdT = if (f.team == player.team) Random.nextFloat() * 0.8f else 1f + Random.nextFloat() * 4f
+            s.holdT = if (mode == BOMB) (if (f === bomb.carrier) 2.5f + Random.nextFloat() * 2f else if (f.team == atkTeam) Random.nextFloat() * 1.6f else Random.nextFloat() * 0.5f)
+                else if (f.team == player.team) Random.nextFloat() * 0.8f else 1f + Random.nextFloat() * 4f
             s.holdYaw = f.yaw
         }
     }
@@ -751,11 +875,15 @@ class Game(private val sounds: Sounds) {
 
     private fun command(c: Int) {
         when {
-            c == Input.START_EASY -> startMatch(0)
-            c == Input.START_MED -> startMatch(1)
-            c == Input.START_HARD -> startMatch(2)
+            c in Input.START_EASY..Input.START_HARD -> {
+                val d = c - Input.START_EASY
+                // Harita değişecekse önce yazı görünsün
+                if (world.big != (wantMode == BOMB)) { loading = 4; loadDiff = d } else if (loading == 0) startMatch(d)
+            }
+            c == Input.MODE -> wantMode = NORMAL
+            c == Input.MODE + 1 -> wantMode = BOMB
             c in Input.TEAM..Input.TEAM + 3 -> teamSize = c - Input.TEAM + 1
-            c == Input.TO_MENU -> { phase = MENU; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
+            c == Input.TO_MENU -> { phase = MENU; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
             c == Input.SPEC_NEXT -> specStep(1)
             c == Input.SPEC_PREV -> specStep(-1)
             c == Input.READY -> if (phase == BUY) { buyOpen = false; goLive() }
@@ -804,6 +932,336 @@ class Game(private val sounds: Sounds) {
         if (!f.alive) f.deadT = min(1f, f.deadT + dt * 2f)
     }
 
+    // ================= Bomba modu =================
+
+    private fun startBomb() {
+        bomb.state = Bomb.NONE
+        bomb.carrier = null
+        bomb.user = null
+        bomb.planter = null
+        for (m in marks) m.show = false
+        if (mode != BOMB) return
+        planSite = Random.nextInt(world.sites.size)
+        // Bomba oyuncunun takımı kuracaksa oyuncudadır, yoksa rakiplerden birinde
+        val c = if (attacking) player else fighters.filter { it.team == atkTeam }.random()
+        bomb.carrier = c
+        bomb.state = Bomb.CARRIED
+        var k = Random.nextInt(2)
+        for (f in fighters) if (f.team != atkTeam) f.ai?.site = k++ % 2
+        for (i in 0..1) {
+            val s = world.sites[i]
+            marks[i].x = (s[0] + s[2]) / 2f
+            marks[i].y = 1.6f
+            marks[i].z = (s[1] + s[3]) / 2f
+            marks[i].show = true
+        }
+        taskT = 6f
+        voice(if (attacking) M_PLANT else M_DEFUSE, 0.7f)
+    }
+
+    /** Bomba anonsu, istenirse gecikmeli (patlama sesinin altında kaybolmasın). */
+    private fun voice(id: Int, delay: Float) {
+        missionId = id
+        missionT = delay
+    }
+
+    fun siteAt(x: Float, z: Float): Int {
+        for (i in world.sites.indices) {
+            val s = world.sites[i]
+            if (x > s[0] && z > s[1] && x < s[2] && z < s[3]) return i
+        }
+        return -1
+    }
+
+    /** Oyuncu kur/imha düğmesine basıyorsa ilerletir; o sırada yürüyemez ve ateş edemez. */
+    private fun usePlayer(dt: Float): Boolean {
+        val p = player
+        val plant = bomb.state == Bomb.CARRIED && bomb.carrier === p && p.onGround && siteAt(p.x, p.z) >= 0
+        val defuse = bomb.state == Bomb.PLANTED && p.team != atkTeam && dist(p.x, p.z, bomb.x, bomb.z) < 1.6f && abs(p.y - bomb.y) < 1f
+        canUse = if (plant) 1 else if (defuse) 2 else 0
+        if (canUse == 0 || !input.use) {
+            useT = 0f
+            useFrac = 0f
+            if (bomb.user === p) bomb.user = null
+            return false
+        }
+        if (useT == 0f) { cancelNade(); sounds.click(0.9f) }
+        bomb.user = p
+        aiming = false
+        input.aim = false
+        triggerHeld = true
+        val need = if (plant) PLANT_TIME else DEFUSE_TIME
+        val before = useT
+        useT += dt
+        if ((before * 2.5f).toInt() != (useT * 2.5f).toInt()) sounds.click(0.5f)
+        useFrac = min(1f, useT / need)
+        p.crouchWanted = true
+        move(p, 0f, 0f, dt, 0f)
+        tickWeapon(p, dt)
+        if (useT >= need) {
+            useT = 0f
+            useFrac = 0f
+            canUse = 0
+            input.use = false
+            if (plant) plantBomb(p) else defuseBomb(p)
+        }
+        return true
+    }
+
+    private fun plantBomb(f: Fighter) {
+        bomb.state = Bomb.PLANTED
+        bomb.carrier = null
+        bomb.user = null
+        bomb.planter = f
+        // Boşsa ayağın altına değil, bir adım önüne konur
+        val nx = f.x + sin(f.yaw) * 0.6f
+        val nz = f.z - cos(f.yaw) * 0.6f
+        val free = !world.blocked(nx, nz, 0.36f, f.y, f.y + 1.6f) && abs(world.groundAt(nx, nz, 0.2f, f.y) - f.y) < 0.05f
+        bomb.x = if (free) nx else f.x
+        bomb.z = if (free) nz else f.z
+        bomb.y = world.groundAt(bomb.x, bomb.z, 0.2f, f.y)
+        bomb.yaw = f.yaw
+        bomb.site = max(0, siteAt(f.x, f.z))
+        bomb.fuse = BOMB_FUSE
+        bomb.beepT = 0f
+        phaseT = BOMB_FUSE
+        f.money = min(f.money + 300, 16000)
+        voice(M_PLANTED, 0.15f)
+        showMsg("Bomba ${"AB"[bomb.site]} bölgesine kuruldu! " + if (attacking) "Patlayana kadar koru" else "İmha et!")
+        retask()
+    }
+
+    private fun defuseBomb(f: Fighter) {
+        bomb.state = Bomb.DEFUSED
+        bomb.user = null
+        f.money = min(f.money + 300, 16000)
+        voice(M_DEFUSED, 0.15f)
+        endRound(if (f.team == 0) 1 else 2, (if (f === player) "Bombayı imha ettin! " else "${f.name} bombayı imha etti! ") + if (f.team == 0) "Round sizin." else "Round rakibin.")
+    }
+
+    private fun dropBomb(f: Fighter) {
+        bomb.state = Bomb.DROPPED
+        bomb.carrier = null
+        bomb.user = null
+        bomb.x = f.x
+        bomb.y = world.groundAt(f.x, f.z, 0.2f, f.y)
+        bomb.z = f.z
+        bomb.yaw = f.yaw
+        if (f.team == player.team && teamAlive(f.team) > 0) showMsg("Bomba yere düştü! Üstünden geçen alır")
+        retask()
+    }
+
+    /** Durum değişti: çatışmada olmayan botlar görevlerini yeniden seçer. */
+    private fun retask() {
+        if (phase != LIVE) return
+        for (f in fighters) {
+            val s = f.ai ?: continue
+            s.useT = 0f
+            if (!f.alive || s.state == B_FIGHT) continue
+            s.holdT = Random.nextFloat() * 0.4f
+            botTask(f)
+        }
+    }
+
+    private fun updateBomb(dt: Float) {
+        val b = bomb
+        val m = marks[2]
+        when (b.state) {
+            Bomb.CARRIED -> {
+                val c = b.carrier
+                if (c == null || !c.alive) { if (c != null) dropBomb(c) } else { b.x = c.x; b.y = c.y; b.z = c.z }
+            }
+            Bomb.DROPPED -> for (f in fighters) {
+                if (f.team != atkTeam || !f.alive || dist(f.x, f.z, b.x, b.z) > 1.1f || abs(f.y - b.y) > 1.2f) continue
+                b.state = Bomb.CARRIED
+                b.carrier = f
+                if (f === player) { sounds.magIn(1.2f); showMsg("Bomba sende! A ya da B bölgesine kur") } else if (f.team == player.team) showMsg("${f.name} bombayı aldı")
+                retask()
+                break
+            }
+            Bomb.PLANTED -> {
+                b.fuse -= dt
+                b.blink -= dt
+                b.beepT -= dt
+                if (b.beepT <= 0f) {
+                    // Süre azaldıkça bip sesi sıklaşır
+                    b.beepT = (b.fuse / BOMB_FUSE * 0.95f + 0.09f).coerceAtLeast(0.11f)
+                    b.blink = 0.09f
+                    val v = 1f - earDist(b.x, b.z) / 45f
+                    if (v > 0.03f) sounds.beep(v.coerceAtMost(1f), if (b.fuse < 10f) 1.12f else 1f)
+                }
+                if (b.fuse <= 0f) boom()
+            }
+        }
+        m.show = b.state == Bomb.PLANTED || b.state == Bomb.DROPPED && attacking
+        m.x = b.x
+        m.y = b.y + 0.5f
+        m.z = b.z
+        // Oyuncu bombayı hangi bölgeye götürüyorsa takım da oraya gider
+        val c = b.carrier
+        if (c === player && c.alive) {
+            val near = world.sites.indices.minByOrNull { siteDist(it, c.x, c.z) } ?: 0
+            if (near != planSite && siteDist(near, c.x, c.z) < 40f && siteDist(1 - near, c.x, c.z) - siteDist(near, c.x, c.z) > 8f) {
+                planSite = near
+                retask()
+            }
+        }
+    }
+
+    private fun siteDist(i: Int, x: Float, z: Float) = dist(x, z, (world.sites[i][0] + world.sites[i][2]) / 2f, (world.sites[i][1] + world.sites[i][3]) / 2f)
+
+    private fun timeUp() {
+        if (bomb.state == Bomb.PLANTED) { boom(); return }
+        endRound(if (atkTeam == 0) 2 else 1, "Süre doldu, bomba kurulamadı! " + if (attacking) "Round rakibin." else "Round sizin.")
+    }
+
+    private fun boom() {
+        val b = bomb
+        if (b.state != Bomb.PLANTED) return
+        b.state = Bomb.EXPLODED
+        val gy = b.y
+        sounds.explosion(1f)
+        sounds.explosion(1f)
+        shake = 1f
+        blasts.add(Blast(b.x, gy + 0.6f, b.z))
+        fx.explosion(b.x, gy + 0.5f, b.z, gy)
+        for (i in 0 until 5) {
+            val a = i * 1.257f + Random.nextFloat()
+            fx.explosion(b.x + cos(a) * 2.3f, gy + 0.8f + (i % 3) * 0.9f, b.z + sin(a) * 2.3f, gy)
+        }
+        for (i in 0 until 6) { val a = i * 1.047f; scorches.add(Scorch(b.x + cos(a) * 1.3f, gy, b.z + sin(a) * 1.3f)) }
+        val near = fighters.filter { it.alive && dist(it.x, it.z, b.x, b.z) < BLAST_R }
+        for (f in near) {
+            val fy = f.y + f.height * 0.6f
+            // Duvar arkası korur, ama bombanın dibinde kurtuluş yok
+            val open = world.clear(b.x, gy + 1.2f, b.z, f.x, fy, f.z)
+            val r = dist(f.x, f.z, b.x, b.z)
+            val dmg = 260f * (1f - r / BLAST_R) * (if (open) 1f else 0.35f)
+            f.hp = max(0f, f.hp - dmg)
+            if (f.alive) { if (f === player) { hurtT = 0.6f; sounds.hurt() }; continue }
+            f.deaths++
+            feed.add(Feed("", atkTeam, "Bomba", f.name, f.team, 5, false))
+            if (feed.size > 5) feed.removeAt(0)
+            if (f === player) { killer = null; killT = 0f; putAwayNade(); aiming = false; input.fire = false; aimName = "" }
+            layDown(f)
+        }
+        voice(M_BOOM, 1f)
+        endRound(if (atkTeam == 0) 1 else 2, "Bomba patladı! " + if (attacking) "Round sizin." else "Round rakibin.")
+    }
+
+    /** Biri öldü: bomba kurulmadan kuran takım biterse savunan kazanır; kurulduysa round bombaya bağlıdır. */
+    private fun bombDeath(f: Fighter, from: Fighter, head: Boolean) {
+        if (phase != LIVE) return
+        if (bomb.user === f) bomb.user = null
+        f.ai?.useT = 0f
+        val def = 1 - atkTeam
+        val us = "Round sizin."
+        val them = "Round rakibin."
+        if (teamAlive(def) == 0) {
+            endRound(if (atkTeam == 0) 1 else 2, (if (def == 1) "Rakip takım yok edildi! $us" else "Takımın yok edildi! $them"))
+            return
+        }
+        if (teamAlive(atkTeam) == 0) {
+            if (bomb.state == Bomb.PLANTED) {
+                showMsg(if (attacking) "Takımın düştü ama bomba kurulu! Rakip imha edemezse round sizin" else "Rakipler bitti! Bomba patlamadan imha et")
+                retask()
+            } else endRound(if (def == 0) 1 else 2, (if (def == 0) "Rakip takım yok edildi! $us" else "Takımın yok edildi! $them"))
+            return
+        }
+        if (bomb.carrier === f) { dropBomb(f); if (f.team == player.team) return }
+        if (f === player) return
+        if (f.team == 1) showMsg((if (from === player) (if (head) "${f.name} kafadan vuruldu! " else "${f.name} vuruldu! ") else "${f.name} düştü! ") + "Kalan rakip: ${teamAlive(1)}")
+        else showMsg("${f.name} (takım arkadaşın) düştü! Kalan: ${teamAlive(0)}")
+    }
+
+    /** Bu botun bırakamayacağı bir işi var mı (sese ya da kaybettiği rakibin peşine gitmez)? */
+    private fun busy(b: Fighter): Boolean {
+        if (mode != BOMB) return false
+        return bomb.carrier === b || bomb.state == Bomb.PLANTED && b.team != atkTeam || bomb.state == Bomb.DROPPED && b.team == atkTeam && nearestTo(b.team, bomb.x, bomb.z) === b
+    }
+
+    private fun nearestTo(team: Int, x: Float, z: Float): Fighter? {
+        var best: Fighter? = null
+        var bd = 1e9f
+        for (f in fighters) {
+            if (f.ai == null || f.team != team || !f.alive) continue
+            val d = dist(f.x, f.z, x, z)
+            if (d < bd) { bd = d; best = f }
+        }
+        return best
+    }
+
+    /** Merkeze [lo, hi] uzaklıkta, arkadaşlarının hedefinden ayrı bir yürüme noktası. */
+    private fun spotNear(b: Fighter, x: Float, z: Float, lo: Float, hi: Float, see: Boolean): FloatArray? {
+        var best: FloatArray? = null
+        var bestS = -1e9f
+        for (n in world.nodes) {
+            val d = dist(n[0], n[1], x, z)
+            if (d < lo || d > hi) continue
+            var sc = Random.nextFloat() * 8f
+            for (o in fighters) {
+                val q = o.ai ?: continue
+                if (o !== b && o.team == b.team && o.alive && dist(n[0], n[1], q.goalX, q.goalZ) < 4.5f) sc -= 9f
+            }
+            if (sc <= bestS) continue
+            if (see && !world.clear(n[0], 1.5f, n[1], x, 1.2f, z)) sc -= 6f
+            if (sc > bestS) { bestS = sc; best = n }
+        }
+        return best
+    }
+
+    /** Botun bomba modundaki görevi. */
+    private fun botTask(b: Fighter) {
+        val s = b.ai ?: return
+        s.state = B_PATROL
+        val atk = b.team == atkTeam
+        val st = if (atk) planSite else s.site
+        val site = world.sites[if (bomb.state == Bomb.PLANTED) bomb.site else st]
+        val cx = (site[0] + site[2]) / 2f
+        val cz = (site[1] + site[3]) / 2f
+        val g: FloatArray? = when {
+            atk && bomb.state == Bomb.DROPPED && nearestTo(atkTeam, bomb.x, bomb.z) === b -> floatArrayOf(bomb.x, bomb.z)
+            atk && bomb.carrier === b -> {
+                // Bölgenin içinde boş bir nokta
+                val inside = world.nodes.filter { it[0] > site[0] + 0.5f && it[1] > site[1] + 0.5f && it[0] < site[2] - 0.5f && it[1] < site[3] - 0.5f }
+                if (inside.isEmpty()) floatArrayOf(cx, cz) else inside[Random.nextInt(inside.size)]
+            }
+            bomb.state == Bomb.PLANTED && !atk -> if (nearestTo(b.team, bomb.x, bomb.z) === b || dist(b.x, b.z, bomb.x, bomb.z) > 14f) floatArrayOf(bomb.x, bomb.z) else spotNear(b, bomb.x, bomb.z, 2.5f, 8f, true)
+            bomb.state == Bomb.PLANTED -> spotNear(b, bomb.x, bomb.z, 4f, 13f, true)
+            atk -> spotNear(b, cx, cz, 5f, 13f, false)
+            // Savunan: çoğunlukla kendi bölgesi, arada bir ileriye bakar
+            Random.nextFloat() < 0.22f -> spotNear(b, cx - 14f, cz + (48f - cz) * 0.4f, 0f, 12f, false)
+            else -> spotNear(b, cx, cz, 2f, 13f, false)
+        }
+        if (g != null) botGoTo(b, g[0], g[1]) else botGoTo(b, cx, cz)
+    }
+
+    /** Bot bombayı kuruyor ya da imha ediyorsa true: o sırada yerinden kıpırdamaz. */
+    private fun botUse(b: Fighter, dt: Float, sees: Boolean): Boolean {
+        val s = b.ai ?: return false
+        val plant = bomb.state == Bomb.CARRIED && bomb.carrier === b && b.onGround && siteAt(b.x, b.z) >= 0
+        val defuse = bomb.state == Bomb.PLANTED && b.team != atkTeam && (bomb.user == null || bomb.user === b) && dist(b.x, b.z, bomb.x, bomb.z) < 1.2f
+        val need = if (plant) PLANT_TIME else DEFUSE_TIME
+        // Rakip görünürse bırakıp çatışır; bitmesine az kaldıysa ya da süre yetmeyecekse sürdürür
+        val rush = need - s.useT < 1.4f || defuse && bomb.fuse < DEFUSE_TIME + 2.5f
+        if (!plant && !defuse || (sees || s.state == B_FIGHT) && !rush) {
+            if (bomb.user === b) bomb.user = null
+            s.useT = 0f
+            return false
+        }
+        // Bölgeye yeni girdiyse hemen kenarda değil, biraz içeride kurar
+        if (plant && s.useT == 0f && s.path.size - s.pathI > 1 && Random.nextFloat() < 0.97f) return false
+        bomb.user = b
+        s.useT += dt
+        s.stuckT = 0f
+        b.crouchWanted = true
+        if (s.useT >= need) {
+            s.useT = 0f
+            if (plant) plantBomb(b) else defuseBomb(b)
+        }
+        return true
+    }
+
     // ================= Oyuncu =================
 
     private fun updatePlayer(dt: Float) {
@@ -814,6 +1272,7 @@ class Game(private val sounds: Sounds) {
         }
         applyLook()
         updateAimName()
+        if (mode == BOMB && usePlayer(dt)) return
         // Nişandan sonra yavaşça geri gelen tepme
         val back = min(recoilView, dt * 3f)
         p.pitch -= back
@@ -1133,7 +1592,7 @@ class Game(private val sounds: Sounds) {
             if (b != null && from !== f && from.team != f.team) {
                 b.lastX = from.x
                 b.lastZ = from.z
-                if (b.state != B_FIGHT) {
+                if (b.state != B_FIGHT && !busy(f)) {
                     botApproach(f, from.x, from.z)
                 }
                 f.yaw = atan2(from.x - f.x, -(from.z - f.z))
@@ -1174,6 +1633,7 @@ class Game(private val sounds: Sounds) {
                 putAwayNade()
             }
             layDown(f)
+            if (mode == BOMB) { bombDeath(f, from, head); return }
             val solo = teamSize == 1
             when {
                 teamAlive(1) == 0 -> endRound(1, if (solo) (if (from === f) "Rakip kendi bombasıyla öldü! Round senin." else if (head) "Kafadan vurdun! Roundu kazandın." else "Rakibi vurdun! Roundu kazandın.")
@@ -1549,6 +2009,7 @@ class Game(private val sounds: Sounds) {
      */
     private fun botPickPatrol(b: Fighter) {
         val s = b.ai ?: return
+        if (mode == BOMB) { botTask(b); return }
         val t = ROUND_TIME - phaseT
         val foes = enemiesOf(b)
         val chase = foes.isNotEmpty() && phase == LIVE && t > 45f && Random.nextFloat() < 0.6f
@@ -1579,7 +2040,7 @@ class Game(private val sounds: Sounds) {
 
     /** Beklerken bakılacak yön: en uzağı gören, tercihen karşı tarafa dönük açı (duvara ya da sırtı dönük durmaz). */
     private fun openYaw(b: Fighter): Float {
-        val toFoe = if (b.team == 0) 1f else -1f
+        val toFoe = if (b.team == (if (mode == BOMB) atkTeam else 0)) 1f else -1f
         var best = b.yaw
         var bestS = -1f
         val off = Random.nextFloat() * 0.5f
@@ -1605,7 +2066,7 @@ class Game(private val sounds: Sounds) {
         }
         val a = world.nearestNode(b.x, b.z, true)
         val c = world.nearestNode(x, z, true)
-        s.path = world.path(a, c)
+        s.path = if (mode == BOMB && dist(b.x, b.z, x, z) > 30f) world.path(a, c, 1.1f, s.route) else world.path(a, c)
         s.pathI = 0
         s.stuckT = 0f
     }
@@ -1617,7 +2078,7 @@ class Game(private val sounds: Sounds) {
     private fun botHear(x: Float, z: Float, team: Int) {
         val near = fighters.filter { b ->
             val s = b.ai
-            s != null && b.alive && b.team != team && s.state != B_FIGHT && s.hearT <= 0f && dist(x, z, b.x, b.z) < 26f
+            s != null && b.alive && b.team != team && !busy(b) && s.state != B_FIGHT && s.hearT <= 0f && dist(x, z, b.x, b.z) < 26f
         }.sortedBy { dist(x, z, it.x, it.z) }.take(2)
         for (b in near) {
             val s = b.ai!!
@@ -1726,7 +2187,8 @@ class Game(private val sounds: Sounds) {
         var mx = 0f
         var mz = 0f
         var spd = 3.6f
-        when (s.state) {
+        val bombing = mode == BOMB && botUse(b, dt, sees)
+        if (!bombing) when (s.state) {
             B_FIGHT -> {
                 s.engageT += dt
                 if (!sees) {
@@ -1740,7 +2202,8 @@ class Game(private val sounds: Sounds) {
                             botPickPatrol(b)
                             s.holdT = 0.6f + Random.nextFloat() * 1.4f
                             s.holdYaw = b.yaw
-                        } else botApproach(b, s.lastX, s.lastZ)
+                        } else if (busy(b)) botPickPatrol(b)
+                        else botApproach(b, s.lastX, s.lastZ)
                     }
                 }
                 // Hedefe dön
@@ -1818,7 +2281,11 @@ class Game(private val sounds: Sounds) {
                         // Vardı: yeni hedef seçer, bazen önce köşeyi kollar
                         botPickPatrol(b)
                         s.stuckN = 0
-                        if (Random.nextFloat() < 0.6f) {
+                        if (mode == BOMB && !busy(b)) {
+                            s.holdT = 2.5f + Random.nextFloat() * 4f
+                            s.holdYaw = if (bomb.state == Bomb.PLANTED && Random.nextFloat() < 0.5f) atan2(bomb.x - b.x, -(bomb.z - b.z)) else openYaw(b)
+                            s.lookT = 0f
+                        } else if (mode == NORMAL && Random.nextFloat() < 0.6f) {
                             s.holdT = 0.8f + Random.nextFloat() * 2.2f
                             s.holdYaw = openYaw(b)
                             s.lookT = 0f
