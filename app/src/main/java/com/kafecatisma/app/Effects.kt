@@ -267,7 +267,12 @@ class Fx {
             run += l
         }
         val e = cnt * 3 - 3
-        flat(p[e], p[e + 1] - 0.03f, p[e + 2], 0.62f, RING, r, g, b, 0.95f, 0.3f)
-        board(p[e], p[e + 1], p[e + 2], 0.16f, 0f, GLOW, r, g, b, 0.9f, 0.5f)
+        // İniş yeri: uzakta da seçilsin diye mesafeyle büyür
+        val ex = p[e] - cam[6]
+        val ey = p[e + 1] - cam[7]
+        val ez = p[e + 2] - cam[8]
+        val d = sqrt(ex * ex + ey * ey + ez * ez)
+        flat(p[e], p[e + 1] - 0.02f, p[e + 2], 0.5f + 0.035f * d, RING, r, g, b, 1f, 0.2f)
+        board(p[e], p[e + 1] + 0.05f, p[e + 2], 0.12f + 0.012f * d, 0f, GLOW, r, g, b, 1f, 0.4f)
     }
 }

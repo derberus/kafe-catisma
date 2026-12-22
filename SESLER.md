@@ -51,3 +51,4 @@ Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder;
 - Kullanım: `blender -b --factory-startup --python araclar/build_shops.py -- <geçici> 0 8`, sonra
   `python -P araclar/build_city.py <geçici> app/src/main/assets` (geçici klasörde monitörler için oyun.jpg de gerekir).
 - Silah simgeleri: araclar/build_icons.py (oyundaki modellerden). Yürüyüş: export_soldier.py içindeki GAIT (kendi hesabımız).
+- Efektler: Effects.kt (patlama, namlu ateşi, duman, yol çizgisi); doku araclar/build_fx.py, bomba modeli araclar/build_grenade.py. Hepsi kendi yapımımız.
