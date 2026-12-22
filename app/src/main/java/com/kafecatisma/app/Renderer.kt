@@ -800,8 +800,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun makeShadow(world: World): Int {
         val lim = IntArray(1)
         GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, lim, 0)
+        val texLim = lim[0]
         GLES20.glGetIntegerv(GLES20.GL_MAX_RENDERBUFFER_SIZE, lim, 0)
-        val n = if (world.big && lim[0] >= 3072) 3072 else 2048
+        val n = if (world.big && min(texLim, lim[0]) >= 3072) 3072 else 2048
         val mx = world.W / 2f
         val mz = world.D / 2f
         val far = if (world.big) 110f else 60f
@@ -911,6 +912,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     /** Büyük harita: yalnız ekrana giren bölgeler, yakından uzağa (arkada kalan pikseller boşuna boyanmaz). */
     private fun drawCity2() {
+        bindVbo(worldVbo)
         setModel(small200, vp)
         GLES20.glUniform4f(uTint, 1.3f, 1.3f, 1.3f, 1f)
         GLES20.glDisableVertexAttribArray(aMat)
