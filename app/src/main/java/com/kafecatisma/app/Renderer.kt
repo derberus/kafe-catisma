@@ -141,6 +141,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         attribute vec3 aCol;
         attribute vec4 aBone;
         attribute vec4 aW;
+        attribute vec2 aUV;
         varying vec3 vW;
         varying vec3 vN;
         varying vec3 vC;
@@ -154,7 +155,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             vec4 p = vec4(aPos, 1.0);
             vec4 q = vec4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
             vec3 n = vec3(dot(r0.xyz, aNrm), dot(r1.xyz, aNrm), dot(r2.xyz, aNrm));
-            vUV = vec2(0.0);
+            vUV = aUV;
             vW = (uModel * q).xyz;
             vN = normalize((uModel * vec4(n, 0.0)).xyz);
             vC = aCol;
@@ -425,6 +426,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var sMVP = 0
     private var sModel = 0
     private var sTint = 0
+    private var sMat = 0
+    private var soldierTex = 0
     private var sB = 0
     private val frameLoc = Array(2) { IntArray(5) }
     private var skyProg = 0
@@ -499,6 +502,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         sMVP = GLES20.glGetUniformLocation(skinProg, "uMVP")
         sModel = GLES20.glGetUniformLocation(skinProg, "uModel")
         sTint = GLES20.glGetUniformLocation(skinProg, "uTint")
+        sMat = GLES20.glGetUniformLocation(skinProg, "uMat")
         sB = GLES20.glGetUniformLocation(skinProg, "uB")
         armKey = null
         val fn = arrayOf("uL", "uIn", "uCam", "uFl", "uFlC")
@@ -530,7 +534,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, m.bitmap, 0)
             GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
         }
-        // Asker: köşeler her karede yeniden yazılır, üçgen listesi sabit
+        // Askerin kumaş ve teçhizat dokusu (araclar/asker_giysi.py)
+        val st = IntArray(1)
+        GLES20.glGenTextures(1, st, 0)
+        soldierTex = st[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, soldierTex)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        val sp = picture("models/asker.jpg")
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, sp, 0)
+        sp.recycle()
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+        // Asker: köşeler ve üçgen listesi sabit, kemikler ekran kartında uygulanır
         val ids = IntArray(4)
         GLES20.glGenBuffers(4, ids, 0)
         armVbo = ids[3]
@@ -543,10 +558,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, armIbo)
         GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, arms.indices.size * 2, ab, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skinVbo)
-        val sv = ByteBuffer.allocateDirect(soldier.nv * 17 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        sv.put(soldier.base, 0, soldier.nv * 17)
+        val sv = ByteBuffer.allocateDirect(soldier.nv * 19 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        sv.put(soldier.base, 0, soldier.nv * 19)
         sv.position(0)
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, soldier.nv * 17 * 4, sv, GLES20.GL_STATIC_DRAW)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, soldier.nv * 19 * 4, sv, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, armVbo)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, arms.nv * 10 * 4, null, GLES20.GL_DYNAMIC_DRAW)
         val sb = ByteBuffer.allocateDirect(soldier.indices.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
@@ -1412,26 +1427,35 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val ally = f.team == game.player.team
         GLES20.glUseProgram(skinProg)
         GLES20.glDisableVertexAttribArray(aMat)
-        GLES20.glDisableVertexAttribArray(aUV)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skinVbo)
-        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 68, 0)
-        GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 68, 12)
-        GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, 68, 24)
+        GLES20.glEnableVertexAttribArray(aUV)
+        GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 76, 68)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, soldierTex)
+        GLES20.glUniform1f(sMat, 14f)
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 76, 0)
+        GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 76, 12)
+        GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, 76, 24)
         GLES20.glEnableVertexAttribArray(A_BONE)
-        GLES20.glVertexAttribPointer(A_BONE, 4, GLES20.GL_FLOAT, false, 68, 36)
+        GLES20.glVertexAttribPointer(A_BONE, 4, GLES20.GL_FLOAT, false, 76, 36)
         GLES20.glEnableVertexAttribArray(A_WEIGHT)
-        GLES20.glVertexAttribPointer(A_WEIGHT, 4, GLES20.GL_FLOAT, false, 68, 52)
+        GLES20.glVertexAttribPointer(A_WEIGHT, 4, GLES20.GL_FLOAT, false, 76, 52)
         GLES20.glUniform4fv(sB, soldier.nb * 3, bones, 0)
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
         GLES20.glUniformMatrix4fv(sMVP, 1, false, mvp, 0)
         GLES20.glUniformMatrix4fv(sModel, 1, false, model, 0)
         // Takım arkadaşı biraz mavimsi, rakip biraz kırmızımsı görünür
-        if (ally) GLES20.glUniform4f(sTint, 1.0f, 1.12f, 1.3f, 1f) else GLES20.glUniform4f(sTint, 1.22f, 1.1f, 0.98f, 1f)
+        if (ally) GLES20.glUniform4f(sTint, 0.80f, 0.92f, 1.06f, 1f) else GLES20.glUniform4f(sTint, 0.98f, 0.90f, 0.80f, 1f)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo)
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, soldier.indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
+        // Uzakta (dürbün büyütmesi hesaba katılır) toka, kayış gibi küçük parçalar çizilmez
+        val ddx = f.x - eye[0]
+        val ddz = f.z - eye[2]
+        val far = (ddx * ddx + ddz * ddz) * tanX * tanX > 22f * 22f
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, if (far) soldier.farCount else soldier.indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         GLES20.glDisableVertexAttribArray(A_BONE)
         GLES20.glDisableVertexAttribArray(A_WEIGHT)
+        GLES20.glDisableVertexAttribArray(aUV)
         GLES20.glUseProgram(prog)
         bindVbo(cubeVbo)
         // Takım arkadaşının başında küçük mavi işaret (yanlışlıkla nişan alma)

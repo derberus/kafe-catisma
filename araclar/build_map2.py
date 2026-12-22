@@ -264,7 +264,8 @@ def crates(x, z, nx=1, ny=1, nz=1, s=1.6, alongZ=False, y=0.):
     for i in range(nx):
         for j in range(ny):
             for k in range(nz):
-                a, b = x + (i + .5) * (cl if not alongZ else cw), z + (k + .5) * (cw if not alongZ else cl); put('sandik', a + r(rng.uniform(-.02, .02)), y + j * ch, b + r(rng.uniform(-.02, .02)), (0 if alongZ else 90) + r(rng.uniform(-1.5, 1.5)), s, col=[float(rng.uniform(.85, 1.1))] * 3)
+                a, b = x + (i + .5) * (cl if not alongZ else cw), z + (k + .5) * (cw if not alongZ else cl); dx, dz = (cl, cw) if not alongZ else (cw, cl); oa, ob, _, c_ = [r(rng.uniform(*q)) for q in ((-.02, .02), (-.02, .02), (-1.5, 1.5), (.85, 1.1))]; h2 = (.5, 1.) if not alongZ else (1., .5)   # yan yana iki çıtalı sandık
+                for q in (0, 1): sandik3(a + oa - dx / 2 + q * dx * (1 - h2[0]) + .005, y + j * ch, b + ob - dz / 2 + q * dz * (1 - h2[1]) + .005, dx * h2[0] - .01, ch - .004, dz * h2[1] - .01, c_ * (1 - .08 * q))
     solid(x, y, z, x + nx * (cw if alongZ else cl), y + ny * ch, z + nz * (cl if alongZ else cw))
 def ammo(x, z, n=1, alongZ=False, s=1.35):
     for j in range(n): put('asker', x, j * .35 * s / 1.35, z, (0 if not alongZ else 90) + float(rng.uniform(-4, 4)), s)

@@ -179,6 +179,14 @@ def sandik(x, y, z, s, yazi=True):
     for q, d in ((z + s - .004, 1), (z + .004, -1)): a, b = (x + w, x + s - w) if d > 0 else (x + s - w, x + w); quad('esya2', (a, y + w, q), (a + d * t, y + w, q), (b, y + s - w, q), (b - d * t, y + s - w, q), uv=uv)
     if yazi:
         for q, d in ((x + s - .006, 1), (x + .006, -1)): c, k = z + s / 2, s * .3; quad('esya2', (q, y + s * .28, c + d * k), (q, y + s * .28, c - d * k), (q, y + s * .73, c - d * k), (q, y + s * .73, c + d * k), uv=uvq(A3['sablon']))
+def sandik3(x, y, z, dx, dy, dz, k=1.):
+    """Farklı en, boy ve derinlikte çıtalı sandık."""
+    global add
+    eski, m = add, f3((dx, dy, dz))
+    def olc(tx, fl, P, N, U, C, I, **kw): return eski(tx, fl, f3(P) * m + (x, y, z), N, U, f3(C) * k, I, **kw)
+    add = olc
+    try: sandik(0, 0, 0, 1.)
+    finally: add = eski
 def palet(x0, z0, x1, z1, y=0.):
     n = 6; w = (z1 - z0) / n
     for i in range(n): cita(x0, y + .10, z0 + i * w + .012, x1, y + .125, z0 + (i + 1) * w - .012)

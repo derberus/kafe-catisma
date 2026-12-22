@@ -41,7 +41,9 @@ class SkinModel(
     val nb: Int,
     val base: FloatArray,
     val indices: ShortArray,
-    val clips: Map<String, Clip>
+    val clips: Map<String, Clip>,
+    /** Uzaktan bakınca çizilen indeks sayısı: gerisi kayış, toka gibi küçük ayrıntılar. */
+    val farCount: Int = indices.size
 ) {
     class Clip(val frames: Int, val fps: Float, val mats: FloatArray, val gun: FloatArray) {
         val duration get() = frames / fps
@@ -259,7 +261,10 @@ object ModelLoader {
         val nb = bb.int
         val ni = bb.int
         val nc = bb.int
-        val base = FloatArray(nv * 17)
+        // SKN2 (dokulu asker): köşede ek u v, başlıkta uzaktan çizilecek indeks sayısı
+        val tex = magic[3] == '2'.code.toByte()
+        val far = if (tex) bb.int else ni
+        val base = FloatArray(nv * if (tex) 19 else 17)
         for (i in base.indices) base[i] = bb.float
         val idx = ShortArray(ni)
         for (i in 0 until ni) idx[i] = bb.short
@@ -276,6 +281,6 @@ object ModelLoader {
             for (i in gun.indices) gun[i] = bb.float
             clips[String(nameBytes)] = SkinModel.Clip(frames, fps, mats, gun)
         }
-        return SkinModel(nv, nb, base, idx, clips)
+        return SkinModel(nv, nb, base, idx, clips, far)
     }
 }

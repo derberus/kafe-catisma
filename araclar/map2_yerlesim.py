@@ -114,7 +114,7 @@ def rack(x, z0, z1):   # depo rafı
         for i in range(n):
             z = z0 + (i + .5) * (z1 - z0) / n; q = rng.random()
             if q < .55: yigin('koli' if q < .3 else 'kap', x + .1, y + .02, z - 1.05, x + .98, y + .9, z + .02, .2); yigin(('kasa2', 'koli', 'kasa1')[int(q * 97) % 3], x + .1, y + .02, z + .12, x + .98, y + (.9 if q < .4 else .6), z + 1.05, .2)
-            elif q < .8: [put('asker', x + .55, y + .02 + j * .3, z - .45 + (j % 2) * .9, 90 + float(rng.uniform(-5, 5)), 1.1) for j in range(3 if y < 2 else 2)]
+            elif q < .8: [put('asker', x + .55, y + .02 + (j // 2) * .36, z - .45 + (j % 2) * .9, 90 + float(rng.uniform(-5, 5)), 1.1) for j in range(3 if y < 2 else 2)]
             else: put('varil', x + .5, y + .02, z - .5, 30); put('varil', x + .5, y + .02, z + .3, 80)
     solid(x, 0, z0 - .05, x + 1.09, 3.7, z1 + .05)
 rack(85.4, 60.2, 65.2); rack(105.6, 73.2, 80.7); rack(97.8, 59.6, 64.6)
