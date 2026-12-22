@@ -1669,8 +1669,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val w = max(0.05f, abs(projOut[3]))
             var nx = projOut[0] / w
             var ny = projOut[1] / w
-            if (projOut[3] < 0.05f) { val k = max(abs(nx), 0.01f); nx = nx / k * 2f; ny = -0.2f }
-            m.sx = (nx.coerceIn(-0.93f, 0.93f) * 0.5f + 0.5f) * 900f * aspect
+            // Ekran dışındaysa düğmelerin altında kalmayacak bir kenarda bekler
+            val off = projOut[3] < 0.05f || abs(nx) > 0.95f
+            if (off) { nx = if (nx < 0f) -0.6f else 0.55f; ny = 0.1f }
+            m.sx = (nx * 0.5f + 0.5f) * 900f * aspect
             m.sy = (0.5f - ny.coerceIn(-0.55f, 0.52f) * 0.5f) * 900f
             val dx = m.x - eye[0]
             val dz = m.z - eye[2]

@@ -159,6 +159,28 @@ class HudView(context: Context, private val game: Game) : View(context) {
             val py = prefs.getFloat("yer_${b.key}_y", -1f)
             if (px >= 0f && py >= 0f) { b.x = px * vw; b.y = py; keepInside(b) }
         }
+        // Oyuncu düğmelerini taşıdıysa yeni KUR düğmesi onların üstüne binmesin: en yakın boş yere geçer
+        if (prefs.getFloat("yer_${bUse.key}_x", -1f) < 0f && ctl.any { it !== bUse && it.touches(bUse) }) {
+            val x0 = bUse.x
+            val y0 = bUse.y
+            var bestD = Float.MAX_VALUE
+            var bx = x0
+            var by = y0
+            var y = 230f
+            while (y < 720f) {
+                var x = vw * 0.56f
+                while (x < vw - 80f) {
+                    bUse.x = x
+                    bUse.y = y
+                    val d = hypot(x - x0, y - y0)
+                    if (d < bestD && ctl.none { it !== bUse && it.touches(bUse) }) { bestD = d; bx = x; by = y }
+                    x += 20f
+                }
+                y += 20f
+            }
+            bUse.x = bx
+            bUse.y = by
+        }
         syncRects()
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
         bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
@@ -699,7 +721,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText(when (win) { 1 -> "MAVİ TAKIM KAZANDI"; 2 -> "KIRMIZI TAKIM KAZANDI"; else -> "BERABERE" }, vw / 2f, 270f, big)
             big.color = Color.WHITE
         }
-        if (game.messageT > 0f) {
+        if (game.messageT > 0f && !(game.phase == Game.BUY && game.buyOpen)) {
             text.alpha = (255 * min(1f, game.messageT)).toInt()
             c.drawText(game.message, vw / 2f, 200f, text)
             text.alpha = 255
@@ -1385,7 +1407,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val p = game.player
         fill.color = Color.argb(225, 18, 20, 26)
         c.drawRoundRect(vw / 2f - 450f, 116f, vw / 2f + 450f, 790f, 24f, 24f, fill)
-        c.drawText((if (game.mode != Game.BOMB) "SATIN AL" else if (game.attacking) "GÖREV: BOMBAYI KUR VE PATLAT" else "GÖREV: BOMBAYI İMHA ET") + "  •  Paran: $${p.money}", vw / 2f, 164f, text)
+        c.drawText(if (game.messageT > 0f && !game.message.startsWith("ROUND")) game.message else (if (game.mode != Game.BOMB) "SATIN AL" else if (game.attacking) "BOMBAYI KUR VE PATLAT" else "BOMBAYI İMHA ET") + "  •  Paran: $${p.money}", vw / 2f, 164f, text)
         for (i in buyRows.indices) {
             val w = Weapons.all[i]
             val r = buyRows[i]

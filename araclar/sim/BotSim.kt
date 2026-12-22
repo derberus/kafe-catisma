@@ -67,9 +67,9 @@ fun main(args: Array<String>) {
                                 stuck++
                                 val k = "${(f.x / 2).toInt() * 2},${(f.z / 2).toInt() * 2}"
                                 still[k] = (still[k] ?: 0) + 1
-                                if (false) {
+                                if ((still[k] ?: 0) in 4..7 && (f.x - o[0]) * (f.x - o[0]) + (f.z - o[1]) * (f.z - o[1]) < 0.0004f) {
                                     val n = if (s.pathI < s.path.size) g.world.nodes[s.path[s.pathI]] else null
-                                    println("DBG %.2f,%.2f y=%.2f durum=%d hedef %.1f,%.1f yol=%d/%d sonraki=%s tutma=${s.holdT} hiz=%.2f takil=%.1f zemin=%.2f".format(f.x, f.z, f.y, s.state, s.goalX, s.goalZ, s.pathI, s.path.size, n?.let { "%.2f,%.2f".format(it[0], it[1]) }, f.speedNow, s.stuckT, g.world.groundAt(f.x, f.z, 0.27f, f.y)))
+                                    println("DBG %.2f,%.2f y=%.2f durum=%d hedef %.1f,%.1f yol=%d/%d sonraki=%s tutma=${s.holdT} kay=${s.slideT} takim=${f.team} aglar=${g.world.links[g.world.nearestNode(f.x, f.z, true)].size} hiz=%.2f takil=%.1f zemin=%.2f".format(f.x, f.z, f.y, s.state, s.goalX, s.goalZ, s.pathI, s.path.size, n?.let { "%.2f,%.2f".format(it[0], it[1]) }, f.speedNow, s.stuckT, g.world.groundAt(f.x, f.z, 0.27f, f.y)))
                                 }
                             }
                         }

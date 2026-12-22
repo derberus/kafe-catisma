@@ -54,7 +54,7 @@ object HudSim {
             g.player.x = q[0]; g.player.z = q[1]
             g.marks[0].let { it.on = true; it.sx = 900f; it.sy = 380f; it.dist = 3f }; g.marks[1].let { it.on = true; it.sx = 1860f; it.sy = 420f; it.dist = 44f }
             g.update(dt); shot("24_kur_dugmesi"); down(1575f, 420f); ok(g.input.use, "kur dugmesi basili")
-            repeat(150) { g.player.hp = 100f; g.update(dt) }; shot("25_kuruluyor")
+            repeat(60) { g.player.hp = 100f; g.update(dt) }; shot("25_kuruluyor")
             repeat(90) { g.player.hp = 100f; g.update(dt) }; up(); ok(!g.input.use && g.bomb.state == Bomb.PLANTED, "dokunarak kuruldu")
             g.marks[2].let { it.on = true; it.sx = 1000f; it.sy = 480f; it.dist = 1f }; g.messageT = 0f; shot("26_kuruldu")
             g.input.commands.add(Input.TO_MENU); g.input.commands.add(Input.MODE); g.update(dt); for (m in g.marks) m.on = false
