@@ -13,25 +13,26 @@ function Wait-Op($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($
 $s = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer
 $s.Voice = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.Language -like 'tr*' } | Select-Object -First 1
 
+# Kısa, tek nefeslik ve seçilmesi kolay sözler
 $lines = [ordered]@{
-    v_kill_1 = 'İndirdim onu!'
-    v_kill_2 = 'Vurdum! Vurdum!'
-    v_kill_3 = 'Biri gitti! Devam!'
-    v_kill_4 = 'İşte bu!'
+    v_kill_1 = 'Düşmanı vurdum!'
+    v_kill_2 = 'Bir düşman öldü!'
+    v_kill_3 = 'Onu indirdim!'
+    v_kill_4 = 'Tamamdır, vurdum!'
     v_hurt_1 = 'Vuruldum!'
-    v_hurt_2 = 'Ah! Ateş altındayım!'
-    v_hurt_3 = 'Yaralandım! Yaralandım!'
-    v_help_1 = 'Yardım edin! Çabuk!'
-    v_help_2 = 'Yardım lazım! Koşun!'
-    v_nade_1 = 'Bomba! Bomba atıyorum!'
-    v_nade_2 = 'Bomba geliyor! Kaçın!'
+    v_hurt_2 = 'Ateş altındayım!'
+    v_hurt_3 = 'Yaralandım!'
+    v_help_1 = 'Yardım edin!'
+    v_help_2 = 'Yardım lazım!'
+    v_nade_1 = 'Bomba atıyorum!'
+    v_nade_2 = 'Dikkat, bomba!'
     v_win_red = 'Kırmızı takım kazandı!'
     v_win_blue = 'Mavi takım kazandı!'
     v_draw = 'Berabere!'
 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 foreach ($k in $lines.Keys) {
-    $p = if ($k -like 'v_win*' -or $k -eq 'v_draw') { 'rate="+4%" pitch="+8%" volume="x-loud"' } else { 'rate="+10%" pitch="+12%" volume="x-loud"' }
+    $p = 'rate="-4%" pitch="+6%" volume="x-loud"'
     $ssml = '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="tr-TR"><prosody ' + $p + '>' + $lines[$k] + '</prosody></speak>'
     $st = Wait-Op ($s.SynthesizeSsmlToStreamAsync($ssml)) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream])
     $r = New-Object Windows.Storage.Streams.DataReader($st.GetInputStreamAt(0))

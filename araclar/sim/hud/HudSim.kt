@@ -50,6 +50,10 @@ object HudSim {
         tap(1500f, 800f); g.update(dt); ok(g.player.vy > 0f, "yeni yerden ziplama")
         repeat(100) { g.update(dt) }
         for (f in g.fighters) if (f.ai != null && f.team == 0) { f.tagOn = true; f.tagX = 700f + 130f * g.fighters.indexOf(f); f.tagY = 400f }
+        // Ölüm mesajlarının hepsi: beş silah, bomba, kafadan vuruş
+        g.feed.clear()
+        for (i in 0..5) g.feed.add(Feed("Murat", i % 2, "", "Kurt", 1 - i % 2, i, i == 0 || i == 2 || i == 4))
+        shot("12_olum_mesajlari"); g.feed.clear()
         g.aimName = "Pençe"; shot("5_oyun")
         // Kayıt kalıcı mı: yeni ekran aynı yerleri okur; dar ekranda da taşmaz
         HudView(ctx, g).also { it.size(1600, 900) }.let { shot("6_dar_ekran", it, 1600, 900) }

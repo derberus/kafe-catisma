@@ -459,6 +459,68 @@ VERB = False
 def grip_mat(wid):
     m = np.eye(4); m[1, 3], m[2, 3] = hp.GRIP[wid]; return m
 
+# --- Yürüyüş: hazır koşu animasyonunda kalça her adımda 23 cm zıplıyordu. Adım burada hesaplanır:
+# yere basan ayak gövde hızıyla geriye gider (kaymaz), kalça neredeyse sabit kalır, dizler ters kinematikle bükülür.
+# v: tasarım hızı (m/sn), T: iki adımın süresi, d: ayağın yerde kaldığı oran, H: ayak kaldırma, th: topuk açısı
+GAIT = {
+    'walk': dict(v=1.5, T=.92, d=.62, drop=.060, H=.07, fold=14, th=40, st=16, bob=.012, yaw=5, sway=.018, lean=2, front=.45, nar=.62),
+    'jog': dict(v=2.7, T=.66, d=.50, drop=.072, H=.13, fold=30, th=48, st=9, bob=.014, yaw=7, sway=.012, lean=6, front=.43, nar=.60),
+    'run': dict(v=4.2, T=.56, d=.40, drop=.080, H=.20, fold=42, th=52, st=6, bob=.018, yaw=8, sway=.010, lean=10, front=.43, nar=.55),
+    'crouchwalk': dict(v=1.3, T=.80, d=.60, hip=.60, H=.08, fold=10, th=34, st=10, bob=.010, yaw=5, sway=.015, lean=0, front=.52, nar=.95),
+}
+NF = 16
+def foot_path(g, u):
+    """u: ayağın evresi (0 yere basış). Döner: parmak kökü z, yükseklik, topuk açısı, parmak bükümü (0..1)."""
+    L = g['v'] * g['T'] * g['d']; zf = -L * g['front']; d = g['d']
+    if u < d:
+        s_ = u / d; th = g['th'] * max(0, (s_ - .5) / .5) ** 1.7
+        if s_ < .15: th = -g['st'] * (1 - s_ / .15)
+        return zf + L * s_, 0., th, 1. if th > 0 else 0.
+    w = (u - d) / (1 - d); z1 = zf + L; m = L / d * (1 - d) * .7
+    h00, h10, h01, h11 = 2*w**3-3*w*w+1, w**3-2*w*w+w, -2*w**3+3*w*w, w**3-w*w
+    z = h00 * z1 + h10 * m + h01 * zf + h11 * m; k = w * w * (3 - 2 * w)
+    y = g['H'] * math.sin(math.pi * w ** .8) ** 1.3 if w > 0 else 0.
+    return z, y, g['th'] * (1 - k) - g['st'] * k + g['fold'] * math.sin(math.pi * w) * (1 - w) * 1.6, max(0, 1 - w * 4)
+
+def gait(S, kind, ph):
+    """S'nin belden aşağısını hesaplanan adımla değiştirir, üst gövdeyi kalçaya bağlı taşır."""
+    g = GAIT[kind]; X = np.array([1., 0, 0]); Y = np.array([0, 1., 0]); Z = np.array([0, 0, 1.])
+    old2 = apply(S['spine_02'], RP['spine_02']); base = apply(S['pelvis'], RP['pelvis']); a = 2 * math.pi * ph
+    hipy = g.get('hip', RP['pelvis'][1] - g.get('drop', 0)); mid = g['d'] / 2 * 2 * math.pi
+    sgn = 1 if kind in ('walk', 'crouchwalk') else -1
+    P0 = np.array([g['sway'] * math.cos(a - mid), hipy + sgn * g['bob'] * math.cos(2 * (a - mid)), base[2]])
+    Rp = hp.rot(Y, g['yaw'] * math.cos(a)) @ hp.rot(Z, -2 * math.cos(a - mid)) @ hp.rot(X, -g['lean'] * .5)
+    pm = np.eye(4); pm[:3, :3] = Rp; pm[:3, 3] = P0 - Rp @ RP['pelvis']; S['pelvis'] = pm
+    up = hp.rot(X, -g['lean']) @ S['spine_02'][:3, :3]
+    j = apply(pm, RP['spine_01']); m = np.eye(4); m[:3, :3] = mixrot(Rp, up, .5); m[:3, 3] = j - m[:3, :3] @ RP['spine_01']; S['spine_01'] = m
+    T_ = np.eye(4); T_[:3, :3] = hp.rot(X, -g['lean']); T_[:3, 3] = apply(m, RP['spine_02']) - T_[:3, :3] @ old2
+    for n in UPPER: S[n] = T_ @ S[n]
+    for s_, off in (('r', 0.), ('l', .5)):
+        z, y, th, bend = foot_path(g, (ph + off) % 1.); an, bl = RP['foot_' + s_], RP['ball_' + s_]
+        ball = np.array([bl[0] * g['nar'], bl[1] + y, base[2] - .10 + z]); Rf = hp.rot(X, -th)
+        A = apply(pm, RP['thigh_' + s_]); W = ball + Rf @ (an - bl)
+        l1 = np.linalg.norm(RP['calf_' + s_] - RP['thigh_' + s_]); l2 = np.linalg.norm(an - RP['calf_' + s_]); D = W - A; dist = np.linalg.norm(D)
+        if dist > (l1 + l2) * .995:
+            if VERB: print('BACAK', kind, s_, '%.2f' % ph, 'eksik %.3f' % (dist - (l1 + l2) * .995))
+            D = D * ((l1 + l2) * .995 / dist); W = A + D; dist = np.linalg.norm(D)
+        u_ = D / dist; pole = np.array([.10 if s_ == 'r' else -.10, 0, -1.]); pole = hp.nrm(pole - u_ * (pole @ u_))
+        ca = max(-1, min(1, (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist))); E = A + u_ * l1 * ca + pole * l1 * math.sqrt(1 - ca * ca)
+        for b, p0, p1, q0, q1 in (('thigh_', 'thigh_', 'calf_', A, E), ('calf_', 'calf_', 'foot_', E, W)):
+            Rb = hp.swing(RP[p1 + s_] - RP[p0 + s_], q1 - q0); m = np.eye(4); m[:3, :3] = Rb; m[:3, 3] = q0 - Rb @ RP[p0 + s_]; S[b + s_] = m
+        m = np.eye(4); m[:3, :3] = Rf; m[:3, 3] = W - Rf @ an; S['foot_' + s_] = m
+        Rb = hp.rot(X, -th * (1 - bend)); m2 = np.eye(4); m2[:3, :3] = Rb; m2[:3, 3] = apply(m, bl) - Rb @ bl; S['ball_' + s_] = m2
+
+def gait_clip(kind, wid):
+    base = use_action(act('Crouch_Idle_Loop' if kind == 'crouchwalk' else 'Idle_Loop'), 1)
+    up_pose = use_action(act('Pistol_Aim_Neutral'), int(act('Pistol_Aim_Neutral').frame_range[0])); ad.action = None
+    for pb in pbs: pb.matrix_basis = up_pose[pb.name] if pb.name in UPPER else base[pb.name]
+    bpy.context.view_layer.update()
+    S0 = {n: np.array(G @ (A_w @ pbs[n].matrix @ bind_inv[n] @ A_wi) @ Gi) for n in SKIN_BONES}; out = []
+    for f in range(NF):
+        S = {n: m.copy() for n, m in S0.items()}; gait(S, kind, f / NF); g = hold(S, wid)
+        out.append(([S[n] for n in SKIN_BONES], g @ grip_mat(wid)))
+    return (out, NF / GAIT[kind]['T'])
+
 def clip(lower, upper, wid, step=1):
     la = act(lower)
     f0, f1 = int(la.frame_range[0]), int(la.frame_range[1])
@@ -483,10 +545,11 @@ for wid, suf in ((0, ''), (1, '_m'), (2, '_r'), (3, '_g'), (4, '_s')):
     VERB = True
     clips.append(("idle" + suf, clip('Idle_Loop', 'Pistol_Aim_Neutral', wid, 4), 7.5))
     VERB = False
-    clips.append(("walk" + suf, clip('Walk_Loop', 'Pistol_Aim_Neutral', wid, 2), 15.0))
-    clips.append(("run" + suf, clip('Jog_Fwd_Loop', 'Pistol_Aim_Neutral', wid, 2), 15.0))
+    for kind in ('walk', 'jog', 'run', 'crouchwalk'):
+        VERB = wid == 2
+        clips.append((kind + suf, *gait_clip(kind, wid)))
+    VERB = False
     clips.append(("crouch" + suf, clip('Crouch_Idle_Loop', 'Pistol_Aim_Neutral', wid, 4), 7.5))
-    clips.append(("crouchwalk" + suf, clip('Crouch_Fwd_Loop', 'Pistol_Aim_Neutral', wid, 2), 15.0))
 clips.append(("death", clip('Death01', None, 2), 30.0))
 
 with open(out_path, "wb") as f:

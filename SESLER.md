@@ -42,7 +42,7 @@ dış yankı katmanları. Pompalı sesi M14'ün kalın perdeye çekilmesiyle ür
 Adımlar: OpenGameArt, TinyWorlds "Different steps on wood, stone, leaves, gravel and mud" (CC0).
 
 ## Türkçe konuşmalar (v_*.ogg)
-Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder; araclar/build_voices.py bağırmaya çevirir (perde, uzatma, pürüz, yankı).
+Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder; araclar/build_voices.py kırpar ve ses düzeyini eşitler (efekt yok, anlaşılır kalsın).
 
 ## Kendi ürettiğimiz görseller
 - PM-12 pompalı: araclar/build_shotgun.py (Blender, kendi tasarımımız).
@@ -50,3 +50,4 @@ Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder;
   koltuk, forklift vb.: araclar/build_city.py. Dükkân ve etkinlik adları uydurmadır.
 - Kullanım: `blender -b --factory-startup --python araclar/build_shops.py -- <geçici> 0 8`, sonra
   `python -P araclar/build_city.py <geçici> app/src/main/assets` (geçici klasörde monitörler için oyun.jpg de gerekir).
+- Silah simgeleri: araclar/build_icons.py (oyundaki modellerden). Yürüyüş: export_soldier.py içindeki GAIT (kendi hesabımız).

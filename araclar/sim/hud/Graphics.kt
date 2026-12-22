@@ -22,6 +22,8 @@ class RectF(@JvmField var left: Float = 0f, @JvmField var top: Float = 0f, @JvmF
     fun centerX() = (left + right) / 2
     fun centerY() = (top + bottom) / 2
 }
+class Bitmap(val im: java.awt.image.BufferedImage) { val width get() = im.width; val height get() = im.height }
+object BitmapFactory { fun decodeStream(s: java.io.InputStream) = Bitmap(javax.imageio.ImageIO.read(s)) }
 class Path {
     enum class FillType { WINDING, EVEN_ODD }
     enum class Direction { CW, CCW }
@@ -41,7 +43,7 @@ class Paint(flags: Int = 0) {
     enum class Cap { BUTT, ROUND }
     enum class Join { MITER, ROUND }
     enum class Align { LEFT, CENTER, RIGHT }
-    companion object { const val ANTI_ALIAS_FLAG = 1 }
+    companion object { const val ANTI_ALIAS_FLAG = 1; const val FILTER_BITMAP_FLAG = 2 }
     var style = Style.FILL
     var strokeWidth = 1f
     var strokeCap = Cap.BUTT
@@ -71,6 +73,13 @@ class Canvas(val g: Graphics2D, val w: Int, val h: Int) {
             g.stroke = BasicStroke(p.strokeWidth, if (p.strokeCap == Paint.Cap.ROUND) 1 else 0, if (p.strokeJoin == Paint.Join.ROUND) 1 else 0)
             g.draw(sh)
         } else g.fill(sh)
+    }
+    fun drawBitmap(b: Bitmap, src: Any?, r: RectF, p: Paint) {
+        val o = g.composite
+        g.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, p.alpha / 255f)
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        g.drawImage(b.im, AffineTransform(r.width() / b.width, 0f, 0f, r.height() / b.height, r.left, r.top), null)
+        g.composite = o
     }
     fun drawColor(c: Int) { val t = g.transform; g.transform = AffineTransform(); g.color = java.awt.Color(c, true); g.fillRect(0, 0, w, h); g.transform = t }
     fun drawRect(l: Float, t: Float, r: Float, b: Float, p: Paint) = s(Rectangle2D.Float(l, t, r - l, b - t), p)

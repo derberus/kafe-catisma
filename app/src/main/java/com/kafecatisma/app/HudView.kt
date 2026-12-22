@@ -58,6 +58,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
         strokeWidth = 3f
     }
 
+    /** Ölüm mesajındaki silah simgeleri (araclar/build_icons.py): 0..4 silahlar, 5 el bombası. */
+    private val icons = Array(6) { i -> context.assets.open("icons/w$i.png").use { android.graphics.BitmapFactory.decodeStream(it) } }
+    private val iconRect = RectF()
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     // Dokunuşlar
     private val ROLE_JOY = 1
     private val ROLE_LOOK = 2
@@ -680,17 +685,33 @@ class HudView(context: Context, private val game: Game) : View(context) {
         var y = 40f
         for (f in game.feed) {
             val a = (f.life.coerceIn(0f, 1f) * 255).toInt()
-            val how = "  [${f.how}]  "
+            val ic = icons[f.icon]
+            val ih = if (f.icon == 5) 30f else 28f
+            val iw = ih * ic.width / ic.height
             val w1 = small.measureText(f.killer)
-            val w2 = small.measureText(how)
+            val w2 = iw + 28f + (if (f.head) 34f else 0f)
             val w3 = small.measureText(f.victim)
             var x = vw - 24f - w1 - w2 - w3
             fill.color = Color.argb(a * 110 / 255, 0, 0, 0)
             c.drawRoundRect(x - 10f, y - 25f, vw - 14f, y + 9f, 8f, 8f, fill)
             small.color = teamColor(f.killerTeam); small.alpha = a
             c.drawText(f.killer, x, y, small); x += w1
-            small.color = Color.WHITE; small.alpha = a
-            c.drawText(how, x, y, small); x += w2
+            iconPaint.alpha = a
+            iconRect.set(x + 14f, y - 8f - ih / 2f, x + 14f + iw, y - 8f + ih / 2f)
+            c.drawBitmap(ic, null, iconRect, iconPaint)
+            if (f.head) {
+                // Kafadan vuruş: kırmızı hedef
+                val hx = x + iw + 14f + 19f
+                val hy = y - 8f
+                cross.color = Color.argb(a, 255, 90, 80)
+                stroke.color = Color.argb(a, 255, 90, 80)
+                c.drawCircle(hx, hy, 8f, stroke)
+                c.drawLine(hx - 13f, hy, hx - 4f, hy, cross); c.drawLine(hx + 4f, hy, hx + 13f, hy, cross)
+                c.drawLine(hx, hy - 13f, hx, hy - 4f, cross); c.drawLine(hx, hy + 4f, hx, hy + 13f, cross)
+                cross.color = Color.rgb(120, 255, 140)
+                stroke.color = Color.argb(200, 255, 255, 255)
+            }
+            x += w2
             small.color = teamColor(f.victimTeam); small.alpha = a
             c.drawText(f.victim, x, y, small)
             y += 38f

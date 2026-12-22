@@ -44,6 +44,36 @@ class SkinModel(
     }
 
     private val blend = FloatArray(nb * 12)
+    private val blend2 = FloatArray(nb * 12)
+
+    /** İki duruş arasında yumuşak geçiş: skin çağrısından önce ayarlanır, k=0 ise kapalı. */
+    var fadeClip: Clip? = null
+    var fadeT = 0f
+    var fadeK = 0f
+    /** Belden aşağının dönüşü (radyan, sağa artı): yana yürürken bacaklar gidilen yöne bakar. */
+    var legYaw = 0f
+
+    private fun turnLegs(m: FloatArray) {
+        // Kemikler: 0 kalça, 1 bel, 14.. bacaklar. Eksen kalçanın ortasından geçer.
+        val px = m[1] * 0.95f + m[3]
+        val pz = m[9] * 0.95f + m[11]
+        for (j in 0 until nb) {
+            val a = if (j == 0 || j >= 14) legYaw else if (j == 1) legYaw * 0.5f else continue
+            val c = kotlin.math.cos(a)
+            val s = kotlin.math.sin(a)
+            val o = j * 12
+            m[o + 3] -= px
+            m[o + 11] -= pz
+            for (k in 0 until 4) {
+                val x = m[o + k]
+                val z = m[o + 8 + k]
+                m[o + k] = c * x - s * z
+                m[o + 8 + k] = s * x + c * z
+            }
+            m[o + 3] += px
+            m[o + 11] += pz
+        }
+    }
 
     /** Belirli zamandaki kemik matrislerini (iki kare arası) hazırlar. */
     private fun pose(c: Clip, t: Float, loop: Boolean): FloatArray {
@@ -66,6 +96,13 @@ class SkinModel(
     /** Eğilmiş köşeleri 10'luk biçimde yazar: konum, normal, renk, malzeme. */
     fun skin(c: Clip, t: Float, loop: Boolean, out: FloatArray, leftArmOff: FloatArray? = null) {
         val m = pose(c, t, loop)
+        val fc = fadeClip
+        if (fc != null && fadeK > 0f) {
+            System.arraycopy(m, 0, blend2, 0, m.size)
+            pose(fc, fadeT, true)
+            for (i in m.indices) m[i] = m[i] * fadeK + blend2[i] * (1f - fadeK)
+        }
+        if (legYaw != 0f) turnLegs(m)
         if (leftArmOff != null) {
             // Kol modelinde sol taraf kemiklerin ilk yarısıdır: önkol, el ve parmaklar bütün olarak kayar
             for (j in 0 until nb / 2) {

@@ -938,6 +938,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     // ---------------- Rakip ----------------
 
+    private val FADE = 0.18f
+    /** Adım animasyonlarının tasarım hızı, m/sn (araclar/export_soldier.py GAIT ile aynı). */
+    private val GAIT_V = mapOf("walk" to 1.5f, "jog" to 2.7f, "run" to 4.2f, "crouchwalk" to 1.3f)
+
     /** İskeletli asker: hıza göre yürür/koşar, eğilir, ölünce yere yığılır; elinde gerçek silah modeli. */
     private fun drawFighter(f: Fighter, dt: Float) {
         val moving = f.speedNow > 0.4f
@@ -945,23 +949,48 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val clipName = when {
             !f.alive -> "death"
             f.crouch > 0.5f -> (if (moving) "crouchwalk" else "crouch") + hold
-            f.speedNow > 3.0f -> "run$hold"
+            f.speedNow > 3.4f -> "run$hold"
+            f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
             else -> "idle$hold"
         }
         if (clipName != f.clip) {
+            val gaitOld = GAIT_V[f.clip.substringBefore('_')] != null
+            val old = soldier.clips[f.clip]
+            f.prevClip = if (clipName == "death") "" else f.clip
+            f.prevT = f.animT
+            f.fadeT = FADE
+            val nc = soldier.clips[clipName]
+            // Adımın ortasında tempo değişirse aynı ayakla devam et
+            f.animT = if (gaitOld && old != null && nc != null && GAIT_V[clipName.substringBefore('_')] != null) f.animT / old.duration * nc.duration else 0f
             f.clip = clipName
-            f.animT = 0f
         }
+        if (f.fadeT > 0f) f.fadeT -= dt
+        // Gidilen yön gövdeye göre: bacaklar o yana döner, geriye giderken adımlar tersine oynar
+        var legTarget = 0f
+        if (moving && f.alive) {
+            val fw = f.vx * sin(f.yaw) - f.vz * cos(f.yaw)
+            val rt = f.vx * cos(f.yaw) + f.vz * sin(f.yaw)
+            var a = atan2(rt, fw)
+            val pi = Math.PI.toFloat()
+            f.backward = abs(a) > if (f.backward) 1.6f else 1.95f
+            if (f.backward) a -= if (a > 0f) pi else -pi
+            legTarget = a.coerceIn(-1.35f, 1.35f)
+        }
+        f.legYaw += (legTarget - f.legYaw) * min(1f, dt * 9f)
+        if (!f.alive) f.legYaw = 0f
         val rate = when (clipName.substringBefore('_')) {
-            "walk" -> (f.speedNow / 1.5f).coerceIn(0.6f, 1.8f)
-            "run" -> (f.speedNow / 3.8f).coerceIn(0.7f, 1.4f)
-            "crouchwalk" -> (f.speedNow / 1.2f).coerceIn(0.6f, 1.8f)
+            // Ayak kaymasın: animasyon hızı gerçek hızla birebir
+            "walk", "jog", "run", "crouchwalk" -> f.speedNow / GAIT_V[clipName.substringBefore('_')]!! * (if (f.backward) -1f else 1f)
             else -> 1f
         }
         f.animT += dt * rate
         val clip = soldier.clips[clipName] ?: return
         val loop = clipName != "death"
+        soldier.fadeClip = soldier.clips[f.prevClip]
+        soldier.fadeT = f.prevT
+        soldier.fadeK = if (f.fadeT > 0f && f.prevClip.isNotEmpty()) smooth(f.fadeT / FADE) else 0f
+        soldier.legYaw = f.legYaw
         soldier.skin(clip, f.animT, loop, skinOut)
         skinBuf.position(0)
         skinBuf.put(skinOut)
@@ -984,7 +1013,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         bindVbo(cubeVbo)
         // Takım arkadaşının başında küçük mavi işaret (yanlışlıkla nişan alma)
-        if (ally && f.alive) {
+        if (ally && f.alive && f !== game.spec) {
             push()
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, f.x, f.y + f.height + 0.45f, f.z)
@@ -997,6 +1026,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Elindeki silah
         if (f.alive || f.deadT < 0.4f) {
             soldier.gun(clip, f.animT, loop, gunMat)
+            val fc = soldier.fadeClip
+            if (fc != null && soldier.fadeK > 0f && f.prevClip.substringAfter('_', "") == clipName.substringAfter('_', "")) {
+                System.arraycopy(gunMat, 0, tmp2, 0, 16)
+                soldier.gun(fc, f.prevT, true, gunMat)
+                for (i in 0 until 16) gunMat[i] = gunMat[i] * soldier.fadeK + tmp2[i] * (1f - soldier.fadeK)
+            }
             System.arraycopy(model, 0, tmp2, 0, 16)
             Matrix.multiplyMM(model, 0, tmp2, 0, gunMat, 0)
             val w = f.weapon

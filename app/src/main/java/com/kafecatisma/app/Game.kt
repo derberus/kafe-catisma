@@ -61,6 +61,13 @@ class Fighter {
     // Çizici için animasyon durumu
     var animT = 0f
     var clip = ""
+    /** Bir önceki duruş: yenisine yumuşak geçiş için. */
+    var prevClip = ""
+    var prevT = 0f
+    var fadeT = 0f
+    /** Bacakların gövdeye göre dönüklüğü (yana yürürken) ve geri geri yürüyüş. */
+    var legYaw = 0f
+    var backward = false
     val alive get() = hp > 0f
 
     val weapon: Weapon get() = if (slot == 1) primary ?: Weapons.pistol else Weapons.pistol
@@ -180,7 +187,7 @@ class DmgText(val x: Float, val y: Float, val z: Float, val amount: Int, val hea
     @Volatile var visible = false
 }
 /** Sağ üstteki "kim kimi neyle vurdu" satırı. */
-class Feed(val killer: String, val killerTeam: Int, val how: String, val victim: String, val victimTeam: Int) { var life = 6f }
+class Feed(val killer: String, val killerTeam: Int, val how: String, val victim: String, val victimTeam: Int, val icon: Int, val head: Boolean) { var life = 6f }
 class Tracer(val x0: Float, val y0: Float, val z0: Float, val x1: Float, val y1: Float, val z1: Float) { var life = 0.05f }
 
 class Game(private val sounds: Sounds) {
@@ -312,7 +319,7 @@ class Game(private val sounds: Sounds) {
         var nb = 0
         for (f in fighters) {
             f.name = if (f === player) "SEN" else if (f.team == 0) ours[na++] else theirs[nb++]
-            f.voice = if (f === player) 1f else 0.9f + Random.nextFloat() * 0.2f
+            f.voice = if (f === player) 1f else 0.97f + Random.nextFloat() * 0.06f
         }
         matchOver = false
         feed.clear()
@@ -627,7 +634,7 @@ class Game(private val sounds: Sounds) {
     private fun say(f: Fighter, what: Int) {
         if (f.team != player.team || !f.alive || voiceT > (if (what == V_KILL) 1.2f else 0f)) return
         voiceT = 2f
-        sounds.say(what, if (f === player) 1f else 0.8f, f.voice)
+        sounds.say(what, 1f, f.voice)
     }
 
     /** Nişangâhın üstünde, görünen rakip var mı? */
@@ -1080,7 +1087,7 @@ class Game(private val sounds: Sounds) {
         if (!f.alive) {
             f.deaths++
             val how = if (nade) "El bombası" else from.weapon.name + if (head) " • kafa" else ""
-            feed.add(Feed(if (from === f) "" else from.name, from.team, how, f.name, f.team))
+            feed.add(Feed(if (from === f) "" else from.name, from.team, how, f.name, f.team, if (nade) 5 else from.weapon.id, head && !nade))
             if (feed.size > 5) feed.removeAt(0)
             if (f === player) {
                 aiming = false
