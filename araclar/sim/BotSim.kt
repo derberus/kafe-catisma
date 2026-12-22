@@ -2,15 +2,18 @@ package com.kafecatisma.app
 
 import kotlin.math.hypot
 
+/** Kurma kolu sesleri: a aç, k kapat. */
+var kurma = ""
+
 /** Sessiz ses sınıfı: oyunu bulutta ekransız çalıştırmak için. */
 class Sounds {
     fun click(volume: Float = 1f) {}
     fun magOut(rate: Float) {}
     fun magIn(rate: Float) {}
     fun rackBack(rate: Float) {}
-    var bolts = ""
-    fun boltOpen(volume: Float) { bolts += "a" }
-    fun boltClose(volume: Float) { bolts += "k" }
+
+    fun boltOpen(volume: Float) { kurma += "a" }
+    fun boltClose(volume: Float) { kurma += "k" }
     fun slideForward(rate: Float) {}
     fun weapon(kind: Int, volume: Float) {}
     fun step(volume: Float) {}
@@ -326,14 +329,14 @@ private fun bomba() {
     g.input.fire = false; repeat(120) { step() }
     ok(g.casings.all { it.rest && it.y < 1.2f }, "kovan yerde durdu")
     // Kartal: her atıştan sonra kurma kolu bir kez çekilip itilir, bu sırada dürbün kapalı kalır, sonra açılabilir
-    start(); p.hp = 100f; p.primary = Weapons.all[4]; p.slot = 1; p.mag[1] = 5; p.reserve[1] = 10; p.cooldown = 0f; p.reloadT = 0f; g.sounds.bolts = ""
+    start(); p.hp = 100f; p.primary = Weapons.all[4]; p.slot = 1; p.mag[1] = 5; p.reserve[1] = 10; p.cooldown = 0f; p.reloadT = 0f; kurma = ""
     var early = false
     repeat(3) {
         g.input.fire = true; step(); g.input.fire = false; g.input.aim = true
         for (q in 0 until 95) { p.hp = 100f; step(); if (q * dt < 1.0f && g.aiming) early = true }
         if (!g.aiming) early = true
     }
-    ok(g.sounds.bolts == "akakak" && !early && p.mag[1] == 2, "kurma kolu ${g.sounds.bolts} erken=$early mermi=${p.mag[1]}")
+    ok(kurma == "akakak" && !early && p.mag[1] == 2, "kurma kolu ${kurma} erken=$early mermi=${p.mag[1]}")
 }
 
 /** Hızlı ışın hesabı, bütün kutuları deneyen yavaş hesapla aynı sonucu veriyor mu? */
