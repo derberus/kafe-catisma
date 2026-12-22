@@ -166,7 +166,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         menu.layout(vw)
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
         bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
-        bBuzz.set(vw / 2f + 170f, 152f, vw / 2f + 425f, 216f)
+        bBuzz.set(vw / 2f + 212f, 152f, vw / 2f + 434f, 214f)
         bEdit.set(vw / 2f - 240f, 548f, vw / 2f + 240f, 618f)
         bEditOk.set(vw / 2f - 310f, 12f, vw / 2f - 10f, 88f)
         bEditReset.set(vw / 2f + 10f, 12f, vw / 2f + 310f, 88f)
@@ -489,7 +489,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fill.color = Color.rgb(255, 132, 24)
         c.drawRect(vw / 2f - 450f, 124f, vw / 2f + 450f, 131f, fill)
         c.drawText("AYARLAR", vw / 2f, 200f, big)
-        button(c, bBuzz, if (game.buzzOn) "TİTREŞİM: AÇIK" else "TİTREŞİM: KAPALI", if (game.buzzOn) Color.argb(230, 40, 120, 60) else Color.argb(240, 70, 74, 84), 25f)
+        button(c, bBuzz, if (game.buzzOn) "TİTREŞİM: AÇIK" else "TİTREŞİM: KAPALI", if (game.buzzOn) Color.argb(230, 40, 120, 60) else Color.argb(240, 70, 74, 84), 21f)
         val labels = arrayOf("Bakma hassasiyeti", "Nişan / dürbün hassasiyeti")
         val vals = floatArrayOf(game.lookSens, game.aimSens)
         for (k in 0..1) {
@@ -1052,7 +1052,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.scale(k, k)
         c.translate(-x, -y)
         big.textSize = 58f
-        val w = big.measureText(game.award) / 2f + 46f
+        val w = max(big.measureText(game.award), small.measureText(game.awardSub)) / 2f + 40f
         fill.color = Color.argb((130 * a).toInt(), 10, 12, 16)
         c.drawRect(x - w, y - 52f, x + w, y + 44f, fill)
         fill.color = Color.argb((255 * a).toInt(), 255, 132, 24)
@@ -1100,10 +1100,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val t = game.cookT
         val cx = vw / 2f
         if (t < 0f) {
-            c.drawText("${Weapons.NADE_NAMES[game.nadeKind].uppercase(java.util.Locale("tr"))}: ateşe basılı tut, bırakınca atılır", cx, 640f, small)
-            if ((game.nadeKind + 1..2).any { game.player.nades[it] > 0 }) c.drawText("Bomba düğmesine tekrar dokun: sıradaki bomba", cx, 604f, small)
+            if (game.awardT <= 0f) c.drawText("${Weapons.NADE_NAMES[game.nadeKind].uppercase(java.util.Locale("tr"))}: ateşe basılı tut, bırakınca atılır", cx, 640f, small)
+            if (game.awardT <= 0f && (game.nadeKind + 1..2).any { game.player.nades[it] > 0 }) c.drawText("Bomba düğmesine tekrar dokun: sıradaki bomba", cx, 604f, small)
         } else if (game.nadeKind != Weapons.HE) {
-            c.drawText("${Weapons.NADE_NAMES[game.nadeKind]} hazır: bırakınca atılır", cx, 640f, small)
+            if (game.awardT <= 0f) c.drawText("${Weapons.NADE_NAMES[game.nadeKind]} hazır: bırakınca atılır", cx, 640f, small)
         } else {
             val hot = t < 2f
             val col = if (hot) Color.rgb(255, 80, 60) else if (t < 4f) Color.rgb(255, 190, 70) else Color.WHITE
