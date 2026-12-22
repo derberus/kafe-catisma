@@ -2011,7 +2011,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (tr > 0f && relF < 0f) {
             val empty = w.id == 0 && p.mag[0] == 0
             boltMat[14] = tr * (ramp(pumpClock, -0.004f, 0.022f) - (if (empty) 0f else ramp(pumpClock, 0.028f, 0.075f)))
-        } else if (w.id == 0 && relF in 0f..0.69f && p.mag[0] == 0) boltMat[14] = tr
+        } else if (w.id == 0 && relF in 0f..0.80f && p.mag[0] == 0) boltMat[14] = tr
 
         Matrix.setIdentityM(model, 0)
         System.arraycopy(camWorld, 0, model, 0, 16)

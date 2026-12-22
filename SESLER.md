@@ -52,3 +52,9 @@ Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder;
   `python -P araclar/build_city.py <geçici> app/src/main/assets` (geçici klasörde monitörler için oyun.jpg de gerekir).
 - Silah simgeleri: araclar/build_icons.py (oyundaki modellerden). Yürüyüş: export_soldier.py içindeki GAIT (kendi hesabımız).
 - Efektler: Effects.kt (patlama, namlu ateşi, duman, yol çizgisi); doku araclar/build_fx.py, bomba modeli araclar/build_grenade.py. Hepsi kendi yapımımız.
+
+## Çatışma hissi
+
+- `s_yanki_*` (kapalı ve açık alan yankısı) ve `s_madalya_*`: `araclar/build_hissi.py` ile tamamen hesapla üretildi.
+- `v_kafa`, `v_seri_2..4`: Windows'un Türkçe sesi (Tolga), `araclar/make_voices.ps1` + `build_voices.py`.
+- Düşüş hareketleri (`death2`..`death7`): `araclar/olum_klipleri.py` ile üretildi; `asker_giysi.py` çalışınca yeniden çalıştırılmalı.
