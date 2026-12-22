@@ -23,7 +23,7 @@ import kotlin.random.Random
 class Sounds(context: Context) {
 
     private val sr = 44100
-    private val pool: SoundPool = SoundPool.Builder()
+    private val pool = Mixer(SoundPool.Builder()
         .setMaxStreams(14)
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -31,7 +31,7 @@ class Sounds(context: Context) {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
         )
-        .build()
+        .build())
 
     private val shotId: Int
     private val clickId: Int
@@ -78,19 +78,16 @@ class Sounds(context: Context) {
     private val announceIds = intArrayOf(
         pool.load(context, R.raw.v_draw, 1), pool.load(context, R.raw.v_win_blue, 1), pool.load(context, R.raw.v_win_red, 1)
     )
-    private var voiceStream = 0
 
     /** Telsiz konuşması (0 vurdum, 1 vuruldum, 2 yardım, 3 bomba): aynı anda tek ses. */
     fun say(what: Int, volume: Float, rate: Float) {
         val ids = voiceIds.getOrNull(what) ?: return
-        if (voiceStream != 0) pool.stop(voiceStream)
-        voiceStream = pool.play(ids[Random.nextInt(ids.size)], volume, volume, 5, 0, rate)
+        pool.voice(ids[Random.nextInt(ids.size)], volume, volume, 5, 0, rate)
     }
 
     /** Round sonucu: 0 berabere, 1 mavi, 2 kırmızı takım kazandı. */
     fun announce(winner: Int) {
-        if (voiceStream != 0) pool.stop(voiceStream)
-        voiceStream = pool.play(announceIds[winner.coerceIn(0, 2)], 1f, 1f, 6, 0, 1f)
+        pool.voice(announceIds[winner.coerceIn(0, 2)], 1f, 1f, 6, 0, 1f)
     }
 
     private val magOutId: Int = pool.load(context, R.raw.mag_out, 1)
@@ -682,5 +679,27 @@ class Sounds(context: Context) {
         bb.put("data".toByteArray()); bb.putInt(bytes)
         for (v in data) bb.putShort((v.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
         file.writeBytes(bb.array())
+    }
+}
+
+/** Çalma komutlarını ayrı iş parçacığında verir: çatışmada ses sistemi yavaşlarsa çizim onu beklemez. */
+private class Mixer(private val sp: SoundPool) {
+    private val exec = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.ArrayBlockingQueue(24),
+        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+    )
+    private var voiceStream = 0
+
+    fun load(c: Context, id: Int, p: Int) = sp.load(c, id, p)
+    fun load(path: String, p: Int) = sp.load(path, p)
+    fun play(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = exec.execute { sp.play(id, l, r, prio, loop, rate) }
+    /** Konuşma: aynı anda tek ses. */
+    fun voice(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = exec.execute {
+        if (voiceStream != 0) sp.stop(voiceStream)
+        voiceStream = sp.play(id, l, r, prio, loop, rate)
+    }
+    fun release() {
+        exec.shutdownNow()
+        sp.release()
     }
 }

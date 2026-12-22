@@ -22,7 +22,10 @@ class RectF(@JvmField var left: Float = 0f, @JvmField var top: Float = 0f, @JvmF
     fun centerX() = (left + right) / 2
     fun centerY() = (top + bottom) / 2
 }
-class Bitmap(val im: java.awt.image.BufferedImage) { val width get() = im.width; val height get() = im.height }
+class Bitmap(val im: java.awt.image.BufferedImage) { val width get() = im.width; val height get() = im.height
+    enum class Config { ARGB_8888 }
+    companion object { fun createBitmap(w: Int, h: Int, c: Config) = Bitmap(java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)) }
+}
 object BitmapFactory { fun decodeStream(s: java.io.InputStream) = Bitmap(javax.imageio.ImageIO.read(s)) }
 class Path {
     enum class FillType { WINDING, EVEN_ODD }
@@ -60,6 +63,7 @@ class Paint(flags: Int = 0) {
     fun measureText(s: String): Float = font().getStringBounds(s, java.awt.font.FontRenderContext(null, true, true)).width.toFloat()
 }
 class Canvas(val g: Graphics2D, val w: Int, val h: Int) {
+    constructor(b: Bitmap) : this(b.im.createGraphics(), b.width, b.height)
     private val st = ArrayDeque<AffineTransform>()
     init { g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON) }
     fun save(): Int { st.addLast(g.transform); return 0 }

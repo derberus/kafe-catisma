@@ -43,6 +43,7 @@ object HudSim {
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == 0.8f, "yer kaydedildi ${ctx.getSharedPreferences("", 0).m}")
         tap(1200f, 725f)
 
+        g.fpsAvg = 58; g.fpsLow = 47; g.viewW = 1280
         g.teamSize = 4
         g.input.commands.add(Input.START_MED); g.update(dt)
         g.buyOpen = false; shot("4_satinalma")

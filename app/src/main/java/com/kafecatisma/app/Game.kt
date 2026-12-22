@@ -311,6 +311,10 @@ class Game(private val sounds: Sounds) {
     val casings = ArrayList<Casing>()
     val scorches = ArrayList<Scorch>()
     val fx = Fx()
+    /** Son çatışmanın akıcılığı (ayarlar ekranında gösterilir). */
+    @Volatile var fpsAvg = 0
+    @Volatile var fpsLow = 0
+    @Volatile var viewW = 0
 
     // Oyuncunun elindeki bomba
     /** Bomba elde mi (silah yerine)? */
@@ -1405,21 +1409,9 @@ class Game(private val sounds: Sounds) {
         casings.removeAll { it.life <= 0f }
     }
 
-    /** 1 metrelik karelere bölünmüş kutular: yol çizgisi her karede yüzlerce nokta sorar. */
-    private val cells: Array<ArrayList<Box>> by lazy {
-        val w = world.W.toInt()
-        val d = world.D.toInt()
-        Array(w * d) { ArrayList<Box>() }.also { g ->
-            for (b in world.solids) {
-                for (j in max(0, (b.z0 - 0.06f).toInt())..min(d - 1, (b.z1 + 0.06f).toInt()))
-                    for (i in max(0, (b.x0 - 0.06f).toInt())..min(w - 1, (b.x1 + 0.06f).toInt())) g[j * w + i].add(b)
-            }
-        }
-    }
-
     private fun solidAt(x: Float, y: Float, z: Float): Boolean {
         if (x < 0.05f || z < 0.05f || x > world.W - 0.05f || z > world.D - 0.05f) return true
-        for (b in cells[z.toInt() * world.W.toInt() + x.toInt()]) {
+        for (b in world.near(x, z)) {
             if (x > b.x0 - 0.05f && x < b.x1 + 0.05f && y > b.y0 - 0.05f && y < b.y1 + 0.05f && z > b.z0 - 0.05f && z < b.z1 + 0.05f) return true
         }
         return false

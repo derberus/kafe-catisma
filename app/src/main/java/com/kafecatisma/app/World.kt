@@ -587,64 +587,116 @@ class World {
 
     // ---------------- Fizik ----------------
 
-    /**
-     * Işını kutulara karşı dener (slab yöntemi). En yakın çarpışmayı döndürür; maxT metreden uzaksa çarpmaz.
-     */
+    // ---------------- Çarpışma ızgarası ----------------
+    // Kutular 1 metrelik karelere dağıtılır: ışın yalnızca geçtiği karelerdeki kutulara bakar.
+
+    private val gw = W.toInt()
+    private val gd = D.toInt()
+    private var cells: Array<Array<Box>> = emptyArray()
+    /** Haritanın dışına taşan kutular (ışın haritadan çıkarsa denenir). */
+    private var outer: Array<Box> = emptyArray()
+
+    private fun cellX(x: Float) = x.toInt().coerceIn(0, gw - 1)
+    private fun cellZ(z: Float) = z.toInt().coerceIn(0, gd - 1)
+
+    private fun buildGrid() {
+        val l = Array(gw * gd) { ArrayList<Box>() }
+        for (b in solids) {
+            for (j in cellZ(b.z0 - 0.06f)..cellZ(b.z1 + 0.06f)) for (i in cellX(b.x0 - 0.06f)..cellX(b.x1 + 0.06f)) l[j * gw + i].add(b)
+        }
+        cells = Array(l.size) { l[it].toTypedArray() }
+        outer = solids.filter { it.x0 < 0f || it.z0 < 0f || it.x1 > W || it.z1 > D }.toTypedArray()
+    }
+
+    /** Bu noktanın karesindeki kutular (6 cm payla). */
+    fun near(x: Float, z: Float) = cells[cellZ(z) * gw + cellX(x)]
+
+    /** Işını kutulara karşı dener. En yakın çarpışmayı döndürür; maxT metreden uzaksa çarpmaz. */
     fun raycast(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxT: Float, out: RayHit): Boolean {
+        if (ox < 0f || oz < 0f || ox >= W || oz >= D) return raycastAll(ox, oy, oz, dx, dy, dz, maxT, out)
         out.hit = false
         out.t = maxT
-        for (b in solids) {
-            var tmin = 0f
-            var tmax = out.t
-            var nAxis = -1
-            var nSign = 0f
-            // x
-            if (abs(dx) < 1e-7f) {
-                if (ox < b.x0 || ox > b.x1) continue
-            } else {
-                val inv = 1f / dx
-                var t1 = (b.x0 - ox) * inv
-                var t2 = (b.x1 - ox) * inv
-                var s = -1f
-                if (t1 > t2) { val tt = t1; t1 = t2; t2 = tt; s = 1f }
-                if (t1 > tmin) { tmin = t1; nAxis = 0; nSign = s }
-                tmax = min(tmax, t2)
-                if (tmin > tmax) continue
-            }
-            if (abs(dy) < 1e-7f) {
-                if (oy < b.y0 || oy > b.y1) continue
-            } else {
-                val inv = 1f / dy
-                var t1 = (b.y0 - oy) * inv
-                var t2 = (b.y1 - oy) * inv
-                var s = -1f
-                if (t1 > t2) { val tt = t1; t1 = t2; t2 = tt; s = 1f }
-                if (t1 > tmin) { tmin = t1; nAxis = 1; nSign = s }
-                tmax = min(tmax, t2)
-                if (tmin > tmax) continue
-            }
-            if (abs(dz) < 1e-7f) {
-                if (oz < b.z0 || oz > b.z1) continue
-            } else {
-                val inv = 1f / dz
-                var t1 = (b.z0 - oz) * inv
-                var t2 = (b.z1 - oz) * inv
-                var s = -1f
-                if (t1 > t2) { val tt = t1; t1 = t2; t2 = tt; s = 1f }
-                if (t1 > tmin) { tmin = t1; nAxis = 2; nSign = s }
-                tmax = min(tmax, t2)
-                if (tmin > tmax) continue
-            }
-            if (nAxis < 0) continue // ışın kutunun içinden başlıyor
-            if (tmin < out.t) {
-                out.t = tmin
-                out.hit = true
-                out.nx = if (nAxis == 0) nSign else 0f
-                out.ny = if (nAxis == 1) nSign else 0f
-                out.nz = if (nAxis == 2) nSign else 0f
+        var i = ox.toInt()
+        var j = oz.toInt()
+        val si = if (dx > 0f) 1 else -1
+        val sj = if (dz > 0f) 1 else -1
+        val stepX = if (abs(dx) < 1e-7f) Float.MAX_VALUE else abs(1f / dx)
+        val stepZ = if (abs(dz) < 1e-7f) Float.MAX_VALUE else abs(1f / dz)
+        var nextX = if (stepX == Float.MAX_VALUE) Float.MAX_VALUE else (if (dx > 0f) i + 1 - ox else ox - i) * stepX
+        var nextZ = if (stepZ == Float.MAX_VALUE) Float.MAX_VALUE else (if (dz > 0f) j + 1 - oz else oz - j) * stepZ
+        while (true) {
+            for (b in cells[j * gw + i]) hitBox(b, ox, oy, oz, dx, dy, dz, out)
+            // Sonraki kareye giriş mesafesi; bulunan çarpışmadan uzaksa bitti
+            val t: Float
+            if (nextX < nextZ) { t = nextX; i += si; nextX += stepX } else { t = nextZ; j += sj; nextZ += stepZ }
+            if (t >= out.t) break
+            if (i < 0 || j < 0 || i >= gw || j >= gd) {
+                for (b in outer) hitBox(b, ox, oy, oz, dx, dy, dz, out)
+                break
             }
         }
         return out.hit
+    }
+
+    /** Bütün kutuları tek tek dener (ızgaranın denetimi ve harita dışından başlayan ışınlar için). */
+    fun raycastAll(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxT: Float, out: RayHit): Boolean {
+        out.hit = false
+        out.t = maxT
+        for (b in solids) hitBox(b, ox, oy, oz, dx, dy, dz, out)
+        return out.hit
+    }
+
+    /** Slab yöntemi: kutu şimdiki çarpışmadan yakınsa out güncellenir. */
+    private fun hitBox(b: Box, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, out: RayHit) {
+        var tmin = 0f
+        var tmax = out.t
+        var nAxis = -1
+        var nSign = 0f
+        // x
+        if (abs(dx) < 1e-7f) {
+            if (ox < b.x0 || ox > b.x1) return
+        } else {
+            val inv = 1f / dx
+            var t1 = (b.x0 - ox) * inv
+            var t2 = (b.x1 - ox) * inv
+            var s = -1f
+            if (t1 > t2) { val tt = t1; t1 = t2; t2 = tt; s = 1f }
+            if (t1 > tmin) { tmin = t1; nAxis = 0; nSign = s }
+            tmax = min(tmax, t2)
+            if (tmin > tmax) return
+        }
+        if (abs(dy) < 1e-7f) {
+            if (oy < b.y0 || oy > b.y1) return
+        } else {
+            val inv = 1f / dy
+            var t1 = (b.y0 - oy) * inv
+            var t2 = (b.y1 - oy) * inv
+            var s = -1f
+            if (t1 > t2) { val tt = t1; t1 = t2; t2 = tt; s = 1f }
+            if (t1 > tmin) { tmin = t1; nAxis = 1; nSign = s }
+            tmax = min(tmax, t2)
+            if (tmin > tmax) return
+        }
+        if (abs(dz) < 1e-7f) {
+            if (oz < b.z0 || oz > b.z1) return
+        } else {
+            val inv = 1f / dz
+            var t1 = (b.z0 - oz) * inv
+            var t2 = (b.z1 - oz) * inv
+            var s = -1f
+            if (t1 > t2) { val tt = t1; t1 = t2; t2 = tt; s = 1f }
+            if (t1 > tmin) { tmin = t1; nAxis = 2; nSign = s }
+            tmax = min(tmax, t2)
+            if (tmin > tmax) return
+        }
+        if (nAxis < 0) return // ışın kutunun içinden başlıyor
+        if (tmin < out.t) {
+            out.t = tmin
+            out.hit = true
+            out.nx = if (nAxis == 0) nSign else 0f
+            out.ny = if (nAxis == 1) nSign else 0f
+            out.nz = if (nAxis == 2) nSign else 0f
+        }
     }
 
     private val tmpHit = RayHit()
@@ -662,7 +714,7 @@ class World {
     /** Ayakların altındaki zemin yüksekliği (masanın üstüne çıkılabilir). */
     fun groundAt(x: Float, z: Float, r: Float, feetY: Float): Float {
         var g = 0f
-        for (b in solids) {
+        for (j in cellZ(z - r)..cellZ(z + r)) for (i in cellX(x - r)..cellX(x + r)) for (b in cells[j * gw + i]) {
             if (b.y1 > feetY + 0.45f) continue
             if (x + r <= b.x0 || x - r >= b.x1 || z + r <= b.z0 || z - r >= b.z1) continue
             g = max(g, b.y1)
@@ -672,7 +724,7 @@ class World {
 
     /** Daire (yarıçap r) bu yükseklik aralığında bir kutuyla çakışıyor mu? */
     fun blocked(x: Float, z: Float, r: Float, feetY: Float, headY: Float): Boolean {
-        for (b in solids) {
+        for (j in cellZ(z - r)..cellZ(z + r)) for (i in cellX(x - r)..cellX(x + r)) for (b in cells[j * gw + i]) {
             if (b.y1 <= feetY + 0.4f || b.y0 >= headY) continue
             val cx = x.coerceIn(b.x0, b.x1)
             val cz = z.coerceIn(b.z0, b.z1)
@@ -825,6 +877,7 @@ class World {
     init {
         buildCafe()
         buildCity()
+        buildGrid()
         buildNodes()
     }
 }

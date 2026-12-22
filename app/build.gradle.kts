@@ -30,6 +30,8 @@ android {
 
     buildTypes {
         debug {
+            // Telefon kodu tam hızda çalıştırsın: hata ayıklama açıkken derleyici iyileştirmeleri kapanıyor
+            isDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
         }
     }

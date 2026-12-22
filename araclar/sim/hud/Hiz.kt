@@ -27,8 +27,8 @@ fun hizOlc() {
     }
     t.sort()
     println("DBG hiz oyun ort=%.3f ms p99=%.3f ms enKotu=%.2f ms cop=%d B/kare parca=%d kutu=%d".format(t.sum() / 1e6 / t.size, t[t.size * 99 / 100] / 1e6, t.last() / 1e6, bytes / t.size, ops / t.size, g.world.solids.size))
-    val sk = ModelLoader.loadSkn(Context(), "soldier"); val out = FloatArray(sk.nv * 10); val c = sk.clips["run_r"]!!
+    val sk = ModelLoader.loadSkn(Context(), "soldier"); val c = sk.clips["run_r"]!!
     var n0 = 0L
-    for (k in 0 until 6000) { if (k == 2000) n0 = System.nanoTime(); sk.skin(c, k * 0.013f, true, out) }
+    for (k in 0 until 6000) { if (k == 2000) n0 = System.nanoTime(); sk.bones(c, k * 0.013f, true) }
     println("DBG hiz iskelet 7 asker=%.3f ms/kare (%d kose)".format((System.nanoTime() - n0) / 1e6 / 4000 * 7, sk.nv))
 }

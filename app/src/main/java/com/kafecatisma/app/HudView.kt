@@ -2,6 +2,7 @@ package com.kafecatisma.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -231,6 +232,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         scale = h / 900f
         vw = w / scale
+        mapBmp = null
+        sprites.clear()
         layout()
     }
 
@@ -455,6 +458,13 @@ class HudView(context: Context, private val game: Game) : View(context) {
         button(c, bEdit, "DÜĞMELERİN YERİNİ DEĞİŞTİR", Color.argb(230, 40, 90, 160), 28f)
         button(c, bResume, if (game.phase == Game.MENU) "TAMAM" else "DEVAM", Color.argb(220, 40, 120, 60), 32f)
         if (game.phase != Game.MENU) button(c, bQuit, "MAÇTAN ÇIK", Color.argb(220, 150, 40, 40), 30f)
+        if (game.fpsAvg > 0) {
+            small.textSize = 20f
+            small.color = Color.argb(150, 255, 255, 255)
+            c.drawText("Son çatışma: ortalama ${game.fpsAvg} FPS, en düşük ${game.fpsLow} FPS  •  3B genişlik ${game.viewW}", vw / 2f, 793f, small)
+            small.textSize = 26f
+            small.color = Color.argb(230, 255, 255, 255)
+        }
     }
 
     /** Düğme taşıma ekranı: her düğme parmakla sürüklenir, üst üste binenler kırmızı görünür. */
@@ -617,7 +627,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Ayar (dişli) ve para
         fill.color = Color.argb(150, 20, 22, 28)
         c.drawCircle(bMenu.centerX(), bMenu.centerY(), 36f, fill)
-        iconGear(c, bMenu.centerX(), bMenu.centerY(), 26f)
+        sprite(c, "disli", bMenu.centerX(), bMenu.centerY(), 48f) { iconGear(it, 0f, 0f, 26f) }
         text.textAlign = Paint.Align.LEFT
         text.color = Color.rgb(140, 230, 140)
         c.drawText("$${p.money}", 120f, 62f, text)
@@ -656,7 +666,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
     private fun drawBuyButton(c: Canvas) {
         button(c, buyRect, "      SATIN AL", Color.argb(210, 40, 120, 60), 32f)
-        iconCart(c, buyRect.left + 62f, buyRect.centerY(), 26f)
+        sprite(c, "sepet", buyRect.left + 62f, buyRect.centerY(), 48f) { iconCart(it, 0f, 0f, 26f) }
     }
 
     /** Skor tablosu düğmesi: üç satırlı liste simgesi. */
@@ -848,23 +858,25 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawCircle(bFire.x, bFire.y, bFire.r, fill)
         ring(c, bFire.x, bFire.y, bFire.r, if (firing) Color.rgb(255, 200, 80) else Color.argb(220, 255, 255, 255))
         val nade = game.nadeOut
-        if (nade) iconGrenade(c, bFire.x, bFire.y, 58f, true) else iconBullet(c, bFire.x, bFire.y, 62f)
+        if (nade) sprite(c, "bombaB", bFire.x, bFire.y, 98f) { iconGrenade(it, 0f, 0f, 58f, true) } else sprite(c, "mermiB", bFire.x, bFire.y, 98f) { iconBullet(it, 0f, 0f, 62f) }
         fill.color = Color.argb(100, 20, 20, 24)
         c.drawCircle(bFire2.x, bFire2.y, bFire2.r, fill)
         ring(c, bFire2.x, bFire2.y, bFire2.r, Color.argb(200, 255, 200, 80))
-        if (nade) iconGrenade(c, bFire2.x, bFire2.y, 36f, true) else iconBullet(c, bFire2.x, bFire2.y, 40f)
+        if (nade) sprite(c, "bombaK", bFire2.x, bFire2.y, 64f) { iconGrenade(it, 0f, 0f, 36f, true) } else sprite(c, "mermiK", bFire2.x, bFire2.y, 64f) { iconBullet(it, 0f, 0f, 40f) }
 
         roundBtn(c, bAim, input.aim)
-        iconScope(c, bAim.x, bAim.y, 34f, w.scope)
+        sprite(c, if (w.scope) "durbun" else "nisan", bAim.x, bAim.y, 58f) { iconScope(it, 0f, 0f, 34f, w.scope) }
         roundBtn(c, bReload, p.reloadT > 0f)
-        iconReload(c, bReload.x, bReload.y, 30f, if (p.reloadT > 0f) 1f - p.reloadT / w.reload else -1f)
+        if (p.reloadT > 0f) iconReload(c, bReload.x, bReload.y, 30f, 1f - p.reloadT / w.reload)
+        else sprite(c, "doldur", bReload.x, bReload.y, 52f) { iconReload(it, 0f, 0f, 30f, -1f) }
         roundBtn(c, bNade, nade, p.grenades > 0)
-        iconGrenade(c, bNade.x, bNade.y, 32f, p.grenades > 0)
+        val has = p.grenades > 0
+        sprite(c, if (has) "bomba" else "bombaYok", bNade.x, bNade.y, 54f) { iconGrenade(it, 0f, 0f, 32f, has) }
         badge(c, bNade.x + 38f, bNade.y + 38f, p.grenades.toString())
         roundBtn(c, bCrouch, input.crouch)
-        iconCrouch(c, bCrouch.x, bCrouch.y, 32f)
+        sprite(c, "comel", bCrouch.x, bCrouch.y, 54f) { iconCrouch(it, 0f, 0f, 32f) }
         roundBtn(c, bJump, false)
-        iconJump(c, bJump.x, bJump.y, 34f)
+        sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
         if (nade) drawNade(c)
     }
 
@@ -1305,19 +1317,47 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     /** Sol üstte haritanın kuşbakışı: duvarlar, sen (mavi ok) ve duyduğun / gördüğün rakip (kırmızı). */
+    private var mapBmp: Bitmap? = null
+    private val sprites = HashMap<String, Bitmap>()
+    private val spriteRect = RectF()
+    private val spritePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** Eğrilerden oluşan simgeler bir kez resme çizilip saklanır; her karede yeniden hesaplanmaz. */
+    private inline fun sprite(c: Canvas, key: String, x: Float, y: Float, half: Float, draw: (Canvas) -> Unit) {
+        var b = sprites[key]
+        if (b == null) {
+            val px = max(2, kotlin.math.ceil(half * 2f * scale).toInt())
+            b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val m = Canvas(b)
+            m.scale(px / (half * 2f), px / (half * 2f))
+            m.translate(half, half)
+            draw(m)
+            sprites[key] = b
+        }
+        spriteRect.set(x - half, y - half, x + half, y + half)
+        c.drawBitmap(b, null, spriteRect, spritePaint)
+    }
+
     private fun drawMiniMap(c: Canvas) {
         val k = min(10f, 290f / game.world.W)
         val ox = 20f
         val oy = 95f
         val world = game.world
-        fill.color = Color.argb(130, 0, 0, 0)
-        c.drawRect(ox, oy, ox + world.W * k, oy + world.D * k, fill)
-        fill.color = Color.argb(200, 200, 200, 200)
-        for (b in world.solids) {
-            if (b.y1 - b.y0 < 0.6f || b.y0 > 1.5f) continue
-            if (b.y1 > 2.5f) fill.color = Color.argb(220, 210, 210, 210) else fill.color = Color.argb(110, 160, 160, 160)
-            c.drawRect(ox + b.x0 * k, oy + b.z0 * k, ox + b.x1 * k, oy + b.z1 * k, fill)
+        // Duvarlar hiç değişmez: bir kez resme çizilir (her karede ~200 kutu çizmek arayüzü yoruyordu)
+        val bmp = mapBmp ?: Bitmap.createBitmap(max(1, (world.W * k * scale).toInt()), max(1, (world.D * k * scale).toInt()), Bitmap.Config.ARGB_8888).also {
+            val m = Canvas(it)
+            m.scale(it.width / world.W, it.height / world.D)
+            fill.color = Color.argb(130, 0, 0, 0)
+            m.drawRect(0f, 0f, world.W, world.D, fill)
+            for (b in world.solids) {
+                if (b.y1 - b.y0 < 0.6f || b.y0 > 1.5f) continue
+                fill.color = if (b.y1 > 2.5f) Color.argb(220, 210, 210, 210) else Color.argb(110, 160, 160, 160)
+                m.drawRect(b.x0, b.z0, b.x1, b.z1, fill)
+            }
+            mapBmp = it
         }
+        spriteRect.set(ox, oy, ox + world.W * k, oy + world.D * k)
+        c.drawBitmap(bmp, null, spriteRect, spritePaint)
         val p = game.player
         c.save()
         c.translate(ox + p.x * k, oy + p.z * k)

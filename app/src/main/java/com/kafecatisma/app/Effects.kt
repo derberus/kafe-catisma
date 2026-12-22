@@ -60,8 +60,8 @@ class Fx {
             p.vx = cos(a) * c * sp; p.vy = e * sp; p.vz = sin(a) * c * sp
         }
         // Yerden dışa yayılan toz halkası
-        for (i in 0 until 14) add().let {
-            val a = i * 0.4488f + rn(-0.2f, 0.2f)
+        for (i in 0 until 10) add().let {
+            val a = i * 0.6283f + rn(-0.2f, 0.2f)
             val sp = rn(5f, 9f)
             it.x = x + cos(a) * 0.3f; it.y = floor + 0.25f; it.z = z + sin(a) * 0.3f
             it.vx = cos(a) * sp; it.vy = rn(0.2f, 0.9f); it.vz = sin(a) * sp
@@ -70,23 +70,23 @@ class Fx {
             val k = rn(0.50f, 0.62f); it.r = k; it.g = k * 0.93f; it.b = k * 0.82f; it.a = 0.55f
         }
         // Kara duman sütunu
-        for (i in 0 until 14) add().let {
+        for (i in 0 until 10) add().let {
             dir(it, 0.1f, rn(0.8f, 2.6f))
             it.x = x + rn(-0.4f, 0.4f); it.y = floor + rn(0.3f, 1.1f); it.z = z + rn(-0.4f, 0.4f)
             it.vy += rn(0.6f, 1.6f); it.drag = 1.6f; it.grav = -0.55f
             it.wait = rn(0.02f, 0.10f); it.max = rn(1.8f, 3.2f); it.s0 = rn(0.6f, 0.9f); it.s1 = rn(1.9f, 2.9f)
             it.tile = i and 1; it.rot = rn(0f, 6.28f); it.spin = rn(-0.4f, 0.4f)
-            val k = rn(0.16f, 0.30f); it.r = k; it.g = k * 0.97f; it.b = k * 0.94f; it.a = 0.80f
+            val k = rn(0.16f, 0.30f); it.r = k; it.g = k * 0.97f; it.b = k * 0.94f; it.a = 0.88f
         }
         // Ateş topu
-        for (i in 0 until 18) add().let {
+        for (i in 0 until 13) add().let {
             dir(it, -0.1f, rn(1.5f, 5.5f))
             it.x = x + rn(-0.15f, 0.15f); it.y = max(floor + 0.3f, y + rn(0f, 0.4f)); it.z = z + rn(-0.15f, 0.15f)
             it.drag = 5f; it.grav = -1.5f; it.max = rn(0.28f, 0.60f); it.s0 = rn(0.5f, 0.8f); it.s1 = rn(1.3f, 2.0f)
             it.tile = FIRE; it.rot = rn(0f, 6.28f); it.spin = rn(-1.5f, 1.5f); it.add = 0.75f
         }
         // Savrulan taş ve toprak
-        for (i in 0 until 16) add().let {
+        for (i in 0 until 12) add().let {
             dir(it, 0.35f, rn(4f, 10f))
             it.x = x; it.y = floor + 0.15f; it.z = z
             it.grav = 9.8f; it.drag = 0.4f; it.max = rn(0.7f, 1.3f); it.s0 = rn(0.04f, 0.10f); it.s1 = it.s0
@@ -94,7 +94,7 @@ class Fx {
             val k = rn(0.10f, 0.28f); it.r = k; it.g = k * 0.9f; it.b = k * 0.8f
         }
         // Kıvılcımlar
-        for (i in 0 until 34) add().let {
+        for (i in 0 until 26) add().let {
             dir(it, 0.02f, rn(6f, 17f))
             it.x = x; it.y = floor + 0.25f; it.z = z
             it.grav = 9.8f; it.drag = 1.2f; it.max = rn(0.25f, 0.85f); it.s0 = rn(0.018f, 0.034f); it.s1 = 0.008f
@@ -195,6 +195,12 @@ class Fx {
     fun flat(x: Float, y: Float, z: Float, size: Float, tile: Int, r: Float, g: Float, b: Float, a: Float, add: Float) =
         quad(x, y, z, size, 0f, 0f, 0f, 0f, size, tile, r, g, b, a, add)
 
+    private fun before(a: P, b: P): Boolean {
+        val ga = a.add > 0f
+        val gb = b.add > 0f
+        return if (ga != gb) !ga else a.d2 > b.d2
+    }
+
     /** Yaşayan parçacıkları uzaktan yakına yazar. */
     fun writeParts() {
         for (p in parts) {
@@ -204,15 +210,22 @@ class Fx {
             p.d2 = dx * dx + dy * dy + dz * dz
         }
         // Önce duman ve parçalar, sonra ateş ve parıltı (ışık dumanın önünde görünür)
-        val order = parts.sortedWith(compareBy({ if (it.add > 0f) 1 else 0 }, { -it.d2 }))
-        for (p in order) {
+        // Liste kareden kareye hemen hemen sıralı kalır: yerinde ekleme sıralaması çöp üretmez
+        for (i in 1 until parts.size) {
+            val p = parts[i]
+            var j = i - 1
+            while (j >= 0 && before(p, parts[j])) { parts[j + 1] = parts[j]; j-- }
+            parts[j + 1] = p
+        }
+        for (i in parts.indices) {
+            val p = parts[i]
             if (p.wait > 0f) continue
             val t = p.life / p.max
             val e = 1f - (1f - t) * (1f - t)
             val s = p.s0 + (p.s1 - p.s0) * e
             // Belirme ve sönme; kamera içine girince ekranı kaplamasın
             var a = p.a * min(1f, t * 12f + 0.35f) * min(1f, (1f - t) * (if (p.tile == CHUNK) 8f else 1.7f))
-            if (p.tile != CHUNK && !p.streak) a *= ((sqrt(p.d2) - 0.25f) / 0.9f).coerceIn(if (p.s1 < 0.5f) 1f else 0f, 1f)
+            if (p.tile != CHUNK && !p.streak) a *= ((sqrt(p.d2) - 0.3f) / (if (p.s1 > 1f) 1.8f else 0.9f)).coerceIn(if (p.s1 < 0.5f) 1f else 0f, 1f)
             if (a <= 0.004f) continue
             if (p.streak) {
                 val v = sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz)

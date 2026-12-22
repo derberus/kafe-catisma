@@ -26,6 +26,7 @@ class Sounds {
 /** Botları hızlandırılmış oynatır: temas süresi, takılma, yığılma ve kazanma oranı. Oyuncu yerinde durur. */
 private var dbg = 0
 fun main() {
+    izgara()
     bomba()
     kontrol()
     val dt = 1f / 30f
@@ -207,4 +208,26 @@ private fun bomba() {
     ok(p.mag[p.slot] == mag - 1 && g.casings.size == 1, "iptalden sonra silah ve kovan")
     g.input.fire = false; repeat(120) { step() }
     ok(g.casings.all { it.rest && it.y < 1.2f }, "kovan yerde durdu")
+}
+
+/** Hızlı ışın hesabı, bütün kutuları deneyen yavaş hesapla aynı sonucu veriyor mu? */
+private fun izgara() {
+    val w = World(); val r = java.util.Random(9); val a = RayHit(); val b = RayHit(); var bad = 0; var hits = 0
+    repeat(200000) {
+        val ox = r.nextFloat() * w.W; val oy = r.nextFloat() * 4f; val oz = r.nextFloat() * w.D
+        val yaw = r.nextFloat() * 6.2832f; val p = if (it % 3 == 0) 0f else (r.nextFloat() - 0.5f) * 3f
+        val c = kotlin.math.cos(p); val dx = if (it % 50 == 0) 0f else kotlin.math.sin(yaw) * c; val dz = -kotlin.math.cos(yaw) * c; val dy = kotlin.math.sin(p)
+        val m = if (it % 2 == 0) 80f else r.nextFloat() * 12f
+        w.raycast(ox, oy, oz, dx, dy, dz, m, a); w.raycastAll(ox, oy, oz, dx, dy, dz, m, b)
+        if (b.hit) hits++
+        if (a.hit != b.hit || kotlin.math.abs(a.t - b.t) > 1e-4f) bad++
+        // Zemin ve gövde sorguları
+        val y = r.nextFloat() * 2f; var g = 0f; var bl = false; val rr = 0.05f + r.nextFloat() * 0.6f
+        for (s in w.solids) {
+            if (s.y1 <= y + 0.45f && ox + rr > s.x0 && ox - rr < s.x1 && oz + rr > s.z0 && oz - rr < s.z1) g = maxOf(g, s.y1)
+            if (s.y1 > y + 0.4f && s.y0 < y + 1.7f) { val ex = ox - ox.coerceIn(s.x0, s.x1); val ez = oz - oz.coerceIn(s.z0, s.z1); if (ex * ex + ez * ez < rr * rr) bl = true }
+        }
+        if (g != w.groundAt(ox, oz, rr, y) || bl != w.blocked(ox, oz, rr, y, y + 1.7f)) bad++
+    }
+    println("DBG izgara ${if (bad == 0) "tamam" else "HATA"}: farkli=$bad / 200000, carpan=$hits")
 }

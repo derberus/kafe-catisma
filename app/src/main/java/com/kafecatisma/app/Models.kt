@@ -93,8 +93,8 @@ class SkinModel(
         return blend
     }
 
-    /** Eğilmiş köşeleri 10'luk biçimde yazar: konum, normal, renk, malzeme. */
-    fun skin(c: Clip, t: Float, loop: Boolean, out: FloatArray, leftArmOff: FloatArray? = null) {
+    /** Kemik matrisleri (kemik başına 3 satır x 4): geçiş ve bacak dönüşü uygulanmış. Askerler ekran kartında bununla eğilir. */
+    fun bones(c: Clip, t: Float, loop: Boolean): FloatArray {
         val m = pose(c, t, loop)
         val fc = fadeClip
         if (fc != null && fadeK > 0f) {
@@ -103,6 +103,12 @@ class SkinModel(
             for (i in m.indices) m[i] = m[i] * fadeK + blend2[i] * (1f - fadeK)
         }
         if (legYaw != 0f) turnLegs(m)
+        return m
+    }
+
+    /** Eğilmiş köşeleri 10'luk biçimde yazar: konum, normal, renk, malzeme. */
+    fun skin(c: Clip, t: Float, loop: Boolean, out: FloatArray, leftArmOff: FloatArray? = null) {
+        val m = bones(c, t, loop)
         if (leftArmOff != null) {
             // Kol modelinde sol taraf kemiklerin ilk yarısıdır: önkol, el ve parmaklar bütün olarak kayar
             for (j in 0 until nb / 2) {

@@ -79,8 +79,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val texStart = IntArray(TEX_FILES.size)
     private val texCount = IntArray(TEX_FILES.size)
     private var worldPlain = 0
-    private val skinOut = FloatArray(soldier.nv * 10)
-    private var skinBuf: FloatBuffer = ByteBuffer.allocateDirect(soldier.nv * 10 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val armOut = FloatArray(arms.nv * 10)
     private val armBuf: FloatBuffer = ByteBuffer.allocateDirect(arms.nv * 10 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var armVbo = 0
@@ -123,6 +121,39 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             vC = aCol;
             vM = aMat < -0.5 ? uMat : aMat;
             gl_Position = uMVP * vec4(aPos, 1.0);
+        }
+    """
+
+    // Asker: köşeler ekran kartında kemiklere göre eğilir (işlemci yalnızca 22 kemiği hesaplar)
+    private val SKIN_VS = """
+        uniform mat4 uMVP;
+        uniform mat4 uModel;
+        uniform float uMat;
+        uniform vec4 uB[66];
+        attribute vec3 aPos;
+        attribute vec3 aNrm;
+        attribute vec3 aCol;
+        attribute vec4 aBone;
+        attribute vec4 aW;
+        varying vec3 vW;
+        varying vec3 vN;
+        varying vec3 vC;
+        varying float vM;
+        varying vec2 vUV;
+        void main() {
+            ivec4 j = ivec4(aBone * 3.0 + 0.5);
+            vec4 r0 = uB[j.x] * aW.x + uB[j.y] * aW.y + uB[j.z] * aW.z + uB[j.w] * aW.w;
+            vec4 r1 = uB[j.x + 1] * aW.x + uB[j.y + 1] * aW.y + uB[j.z + 1] * aW.z + uB[j.w + 1] * aW.w;
+            vec4 r2 = uB[j.x + 2] * aW.x + uB[j.y + 2] * aW.y + uB[j.z + 2] * aW.z + uB[j.w + 2] * aW.w;
+            vec4 p = vec4(aPos, 1.0);
+            vec4 q = vec4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
+            vec3 n = vec3(dot(r0.xyz, aNrm), dot(r1.xyz, aNrm), dot(r2.xyz, aNrm));
+            vUV = vec2(0.0);
+            vW = (uModel * q).xyz;
+            vN = normalize((uModel * vec4(n, 0.0)).xyz);
+            vC = aCol;
+            vM = uMat;
+            gl_Position = uMVP * q;
         }
     """
 
@@ -269,8 +300,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     vec3 l = L * inversesqrt(d2);
                     float att = 1.0 / (1.0 + 0.09 * d2);
                     lit += max(dot(n, l), 0.0) * att * 1.5;
-                    vec3 h = normalize(l + V);
-                    sp += pow(max(dot(n, h), 0.0), 40.0) * att;
+                    if (spec > 0.0) sp += pow(max(dot(n, normalize(l + V)), 0.0), 40.0) * att;
                 }
                 // Gözün alışması: çok lambalı yerler bembeyaz patlamasın
                 lit = 1.22 * (1.0 - exp(-lit * 0.62));
@@ -372,15 +402,21 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var fxTex = 0
     private var fxVbo = 0
     private val fxBuf: FloatBuffer = ByteBuffer.allocateDirect(Fx.MAX_QUADS * 60 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-    private var uFlU = 0
-    private var uFlCU = 0
     private var shellVbo = 0
     private var shellCount = 0
 
+    private var skinProg = 0
+    private var sMVP = 0
+    private var sModel = 0
+    private var sTint = 0
+    private var sB = 0
+    private val frameLoc = Array(2) { IntArray(5) }
     private var skyProg = 0
+    private var skyR = 0
+    private var skyU = 0
+    private var skyF = 0
+    private var fxMvp = 0
     private var skyVbo = 0
-    private var uShMU = 0
-    private var uShOnU = 0
     private var uBlobU = 0
 
     private var prog = 0
@@ -389,15 +425,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var aCol = 0
     private var aMat = 0
     private var aUV = 0
-    private var uTexU = 0
     private var uMVP = 0
     private var uModel = 0
     private var uMatU = 0
     private var uTint = 0
-    private var uCam = 0
-    private var uL = 0
     private var uTSU = 0
-    private var uInU = 0
     private var worldVbo = 0
     private var worldCount = 0
     private var cubeVbo = 0
@@ -427,33 +459,38 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         aCol = GLES20.glGetAttribLocation(prog, "aCol")
         aMat = GLES20.glGetAttribLocation(prog, "aMat")
         aUV = GLES20.glGetAttribLocation(prog, "aUV")
-        uTexU = GLES20.glGetUniformLocation(prog, "uTex")
         uMVP = GLES20.glGetUniformLocation(prog, "uMVP")
         uModel = GLES20.glGetUniformLocation(prog, "uModel")
         uMatU = GLES20.glGetUniformLocation(prog, "uMat")
         uTint = GLES20.glGetUniformLocation(prog, "uTint")
-        uCam = GLES20.glGetUniformLocation(prog, "uCam")
-        uL = GLES20.glGetUniformLocation(prog, "uL")
         uTSU = GLES20.glGetUniformLocation(prog, "uTS")
-        uInU = GLES20.glGetUniformLocation(prog, "uIn")
-        uShMU = GLES20.glGetUniformLocation(prog, "uShM")
-        uShOnU = GLES20.glGetUniformLocation(prog, "uShOn")
         uBlobU = GLES20.glGetUniformLocation(prog, "uBlob")
-        uFlU = GLES20.glGetUniformLocation(prog, "uFl")
-        uFlCU = GLES20.glGetUniformLocation(prog, "uFlC")
         fxProg = link(FX_VS, FX_FS)
         fxTex = texture(fxBmp, false)
-        val fid = IntArray(1)
-        GLES20.glGenBuffers(1, fid, 0)
+        val fid = IntArray(2)
+        GLES20.glGenBuffers(2, fid, 0)
         fxVbo = fid[0]
+        smallVbo = fid[1]
         // Boş kovan: çap ve boy 1 birim, ağzı açık ve içi koyu
         val sm = MeshBuilder()
-        sm.lathe(floatArrayOf(0.38f, 0.5f, 0.5f, 0.42f, 0.42f, 0.5f, 0.5f, 0.44f, 0.44f, 0.36f), floatArrayOf(0.5f, 0.49f, 0.44f, 0.42f, 0.36f, 0.34f, -0.2f, -0.32f, -0.5f, -0.5f), 12, 0xFFFFFF, -1f)
-        sm.lathe(floatArrayOf(0f, 0.38f), floatArrayOf(0.495f, 0.5f), 12, 0xD0D0D0, -1f)
-        sm.lathe(floatArrayOf(0.36f, 0.34f, 0f), floatArrayOf(-0.5f, -0.2f, -0.1f), 12, 0x181410, -1f)
+        sm.lathe(floatArrayOf(0.4f, 0.5f, 0.5f, 0.42f, 0.5f, 0.5f, 0.44f, 0.44f), floatArrayOf(0.5f, 0.48f, 0.44f, 0.40f, 0.35f, -0.2f, -0.32f, -0.5f), 8, 0xFFFFFF, -1f)
+        sm.lathe(floatArrayOf(0f, 0.4f), floatArrayOf(0.495f, 0.5f), 8, 0xD0D0D0, -1f)
+        sm.lathe(floatArrayOf(0.42f, 0f), floatArrayOf(-0.5f, -0.2f), 8, 0x181410, -1f)
         shellCount = sm.count
         shellVbo = upload(sm.buffer())
+        fxMvp = GLES20.glGetUniformLocation(fxProg, "uMVP")
+        skinProg = link(SKIN_VS, FS)
+        sMVP = GLES20.glGetUniformLocation(skinProg, "uMVP")
+        sModel = GLES20.glGetUniformLocation(skinProg, "uModel")
+        sTint = GLES20.glGetUniformLocation(skinProg, "uTint")
+        sB = GLES20.glGetUniformLocation(skinProg, "uB")
+        armKey = null
+        val fn = arrayOf("uL", "uIn", "uCam", "uFl", "uFlC")
+        for ((k, pr) in intArrayOf(prog, skinProg).withIndex()) for (i in fn.indices) frameLoc[k][i] = GLES20.glGetUniformLocation(pr, fn[i])
         skyProg = link(SKY_VS, SKY_FS)
+        skyR = GLES20.glGetUniformLocation(skyProg, "uR")
+        skyU = GLES20.glGetUniformLocation(skyProg, "uU")
+        skyF = GLES20.glGetUniformLocation(skyProg, "uF")
         val sq = ByteBuffer.allocateDirect(6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         sq.put(floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f))
         sq.position(0)
@@ -517,7 +554,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, armIbo)
         GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, arms.indices.size * 2, ab, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skinVbo)
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, soldier.nv * 10 * 4, null, GLES20.GL_DYNAMIC_DRAW)
+        val sv = ByteBuffer.allocateDirect(soldier.nv * 17 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        sv.put(soldier.base, 0, soldier.nv * 17)
+        sv.position(0)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, soldier.nv * 17 * 4, sv, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, armVbo)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, arms.nv * 10 * 4, null, GLES20.GL_DYNAMIC_DRAW)
         val sb = ByteBuffer.allocateDirect(soldier.indices.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
@@ -526,11 +566,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo)
         GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, soldier.indices.size * 2, sb, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-        GLES20.glUseProgram(prog)
-        GLES20.glUniform1i(uTexU, 0)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uSh"), 1)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uAo"), 2)
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(prog, "uSun"), SUN[0], SUN[1], SUN[2])
+        for (pr in intArrayOf(prog, skinProg)) {
+            GLES20.glUseProgram(pr)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uTex"), 0)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uSh"), 1)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uAo"), 2)
+            GLES20.glUniform3f(GLES20.glGetUniformLocation(pr, "uSun"), SUN[0], SUN[1], SUN[2])
+        }
 
         // Sokak parçaları, gökyüzü, köşe karartması ve güneş gölgesi
         val own = HashMap<String, Int>()
@@ -547,9 +589,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, aoTex)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        for (pr in intArrayOf(prog, skinProg)) {
+            GLES20.glUseProgram(pr)
+            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(pr, "uShM"), 1, false, shMat, 0)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uShOn"), shOn)
+        }
         GLES20.glUseProgram(prog)
-        GLES20.glUniformMatrix4fv(uShMU, 1, false, shMat, 0)
-        GLES20.glUniform1f(uShOnU, shOn)
         lastNanos = 0L
     }
 
@@ -730,11 +775,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glUseProgram(skyProg)
         val th = 1f / proj[5]
         val tw = 1f / proj[0]
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uR"), view[0] * tw, view[4] * tw, view[8] * tw)
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uU"), view[1] * th, view[5] * th, view[9] * th)
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uF"), -view[2], -view[6], -view[10])
-        for (a in intArrayOf(aPos, aNrm, aCol, aMat, aUV)) if (a >= 0) GLES20.glDisableVertexAttribArray(a)
-        val ap = GLES20.glGetAttribLocation(skyProg, "aPos")
+        GLES20.glUniform3f(skyR, view[0] * tw, view[4] * tw, view[8] * tw)
+        GLES20.glUniform3f(skyU, view[1] * th, view[5] * th, view[9] * th)
+        GLES20.glUniform3f(skyF, -view[2], -view[6], -view[10])
+        for (a in WORLD_AT) GLES20.glDisableVertexAttribArray(a)
+        val ap = 0
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skyVbo)
         GLES20.glEnableVertexAttribArray(ap)
         GLES20.glVertexAttribPointer(ap, 2, GLES20.GL_FLOAT, false, 8, 0)
@@ -778,19 +823,63 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
         GLES20.glViewport(0, 0, w, h)
         aspect = w.toFloat() / max(1, h)
+        game.viewW = w
+    }
+
+    // Ekrana giren hacim: dışında kalan araç, asker ve kovan çizilmez
+    private val eye = FloatArray(3)
+    private var tanX = 1f
+    private var tanY = 1f
+    private var secX = 1f
+    private var secY = 1f
+
+    private fun aimFrustum(ex: Float, ey: Float, ez: Float) {
+        eye[0] = ex; eye[1] = ey; eye[2] = ez
+        tanX = 1f / proj[0]
+        tanY = 1f / proj[5]
+        secX = sqrt(1f + tanX * tanX)
+        secY = sqrt(1f + tanY * tanY)
+    }
+
+    private fun inView(x: Float, y: Float, z: Float, r: Float): Boolean {
+        val dx = x - eye[0]
+        val dy = y - eye[1]
+        val dz = z - eye[2]
+        val d = -(view[2] * dx + view[6] * dy + view[10] * dz)
+        if (d < -r) return false
+        if (abs(view[0] * dx + view[4] * dy + view[8] * dz) > d * tanX + r * secX) return false
+        return abs(view[1] * dx + view[5] * dy + view[9] * dz) <= d * tanY + r * secY
     }
 
     /** Oyun uzun süre yavaş kalırsa çağrılır (MainActivity çözünürlüğü düşürür). */
     var onSlow: (() -> Unit)? = null
     private var slowT = 0f
     private var slowN = 0
+    private var slowRow = 0
+    private var fightT = 0f
+    private var fightN = 0
+    private var worst = 0f
 
     private fun watchSpeed(dt: Float) {
-        if (dt <= 0f || dt > 0.25f || game.phase == Game.MENU) return
+        // Yalnızca çatışma sırasında ölçülür; duraklama ve round arası sayılmaz
+        if (dt <= 0f || dt > 0.25f || game.phase != Game.LIVE || game.paused) {
+            if (game.phase == Game.BUY) { fightT = 0f; fightN = 0; worst = 0f }
+            slowT = 0f
+            slowN = 0
+            return
+        }
+        fightT += dt
+        fightN++
         slowT += dt
         slowN++
-        if (slowT >= 4f) {
-            if (slowN / slowT < 42f) onSlow?.invoke()
+        if (slowT >= 2f) {
+            val fps = slowN / slowT
+            worst = if (worst == 0f) fps else min(worst, fps)
+            game.fpsAvg = (fightN / fightT + 0.5f).toInt()
+            game.fpsLow = (worst + 0.5f).toInt()
+            // Art arda iki yavaş ölçüm: çözünürlük bir kademe düşer
+            slowRow = if (fps < 50f) slowRow + 1 else 0
+            if (slowRow >= 2) { slowRow = 0; onSlow?.invoke() }
             slowT = 0f
             slowN = 0
         }
@@ -805,10 +894,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         synchronized(game) { game.update(dt) }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        GLES20.glUseProgram(prog)
-        GLES20.glUniform3fv(uL, 8, lightArr, 0)
         val wd = game.world
-        GLES20.glUniform4f(uInU, wd.cafeX, wd.cafeZ, wd.cafeX + 24f, wd.cafeZ + 16f)
 
         val p = game.player
         val w = p.weapon
@@ -842,15 +928,26 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val shy = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
         Matrix.setLookAtM(view, 0, ex, eyeY, ez, ex + fx + shx, eyeY + fy + shy, ez + fz, 0f, 1f, 0f)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-        GLES20.glUniform3f(uCam, ex, eyeY, ez)
+        aimFrustum(ex, eyeY, ez)
 
         flashLight()
+        for (k in 1 downTo 0) {
+            GLES20.glUseProgram(if (k == 0) prog else skinProg)
+            val l = frameLoc[k]
+            GLES20.glUniform3fv(l[0], 8, lightArr, 0)
+            GLES20.glUniform4f(l[1], wd.cafeX, wd.cafeZ, wd.cafeX + 24f, wd.cafeZ + 16f)
+            GLES20.glUniform3f(l[2], ex, eyeY, ez)
+            GLES20.glUniform4f(l[3], fl[0], fl[1], fl[2], fl[3])
+            GLES20.glUniform3f(l[4], fl[4], fl[4] * 0.68f, fl[4] * 0.36f)
+        }
 
         // Harita
         bindVbo(worldVbo)
         setModel(identity, vp)
         GLES20.glUniform4f(uTint, 1f, 1f, 1f, 1f)
         GLES20.glUniform1f(uMatU, 0f)
+        // Kutuların arka yüzleri hiç görünmez
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, worldPlain)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         for (t in TEX_FILES.indices) {
@@ -859,10 +956,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1f(uTSU, TEX_SCALE[t])
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, texStart[t], texCount[t])
         }
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
         // Araçlar
         for (pr in wd.props) {
-            // Kameranın arkasında kalan araç çizilmez
-            if ((pr.x - ex) * fx + (pr.z - ez) * fz < -3.5f) continue
+            if (!inView(pr.x, 0.9f, pr.z, 3f)) continue
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, pr.x, 0f, pr.z)
             Matrix.rotateM(model, 0, pr.yaw, 0f, 1f, 0f)
@@ -878,18 +975,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 // Kendi bedenin yalnızca dışarıdan bakarken görünür
                 if (f === p && spec == null) continue
                 if (f === spec && game.specInside) continue
-                val dx = f.x - ex
-                val dz = f.z - ez
-                if (dx * fx + dz * fz < -1.5f && dx * dx + dz * dz > 4f) continue
+                if (!inView(f.x, f.y + 0.9f, f.z, 1.5f)) continue
                 drawBlob(f)
                 drawFighter(f, dt)
             }
             drawScorches()
-            drawImpacts()
+            drawSmall()
             drawTracers()
             drawCasings()
             drawGrenades()
-            drawBlood()
             fxBegin(ex, eyeY, ez)
             game.fx.writeParts()
             for (k in 0 until flashN) {
@@ -1017,6 +1111,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     // ---------------- Rakip ----------------
 
+    private val A_BONE = 5
+    private val A_WEIGHT = 6
     private val FADE = 0.18f
     /** Adım animasyonlarının tasarım hızı, m/sn (araclar/export_soldier.py GAIT ile aynı). */
     private val GAIT_V = mapOf("walk" to 1.5f, "jog" to 2.7f, "run" to 4.2f, "crouchwalk" to 1.3f)
@@ -1070,26 +1166,36 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         soldier.fadeT = f.prevT
         soldier.fadeK = if (f.fadeT > 0f && f.prevClip.isNotEmpty()) smooth(f.fadeT / FADE) else 0f
         soldier.legYaw = f.legYaw
-        soldier.skin(clip, f.animT, loop, skinOut)
-        skinBuf.position(0)
-        skinBuf.put(skinOut)
-        skinBuf.position(0)
+        val bones = soldier.bones(clip, f.animT, loop)
 
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, f.x, f.y, f.z)
         Matrix.rotateM(model, 0, -Math.toDegrees(f.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skinVbo)
-        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, soldier.nv * 10 * 4, skinBuf)
-        bindVbo(skinVbo)
-        setModel(model, vp)
-        // Takım arkadaşı biraz mavimsi, rakip biraz kırmızımsı görünür
         val ally = f.team == game.player.team
-        if (ally) GLES20.glUniform4f(uTint, 1.0f, 1.12f, 1.3f, 1f) else GLES20.glUniform4f(uTint, 1.22f, 1.1f, 0.98f, 1f)
-        GLES20.glUniform1f(uMatU, 0f)
+        GLES20.glUseProgram(skinProg)
+        GLES20.glDisableVertexAttribArray(aMat)
+        GLES20.glDisableVertexAttribArray(aUV)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skinVbo)
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 68, 0)
+        GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 68, 12)
+        GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, 68, 24)
+        GLES20.glEnableVertexAttribArray(A_BONE)
+        GLES20.glVertexAttribPointer(A_BONE, 4, GLES20.GL_FLOAT, false, 68, 36)
+        GLES20.glEnableVertexAttribArray(A_WEIGHT)
+        GLES20.glVertexAttribPointer(A_WEIGHT, 4, GLES20.GL_FLOAT, false, 68, 52)
+        GLES20.glUniform4fv(sB, soldier.nb * 3, bones, 0)
+        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
+        GLES20.glUniformMatrix4fv(sMVP, 1, false, mvp, 0)
+        GLES20.glUniformMatrix4fv(sModel, 1, false, model, 0)
+        // Takım arkadaşı biraz mavimsi, rakip biraz kırmızımsı görünür
+        if (ally) GLES20.glUniform4f(sTint, 1.0f, 1.12f, 1.3f, 1f) else GLES20.glUniform4f(sTint, 1.22f, 1.1f, 0.98f, 1f)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, soldier.indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES20.glDisableVertexAttribArray(A_BONE)
+        GLES20.glDisableVertexAttribArray(A_WEIGHT)
+        GLES20.glUseProgram(prog)
         bindVbo(cubeVbo)
         // Takım arkadaşının başında küçük mavi işaret (yanlışlıkla nişan alma)
         if (ally && f.alive && f !== game.spec) {
@@ -1130,15 +1236,42 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     // ---------------- Efektler ----------------
 
-    private fun drawImpacts() {
+    private val small = MeshBuilder()
+    private var smallVbo = 0
+    private var smallBuf: FloatBuffer = ByteBuffer.allocateDirect(36 * 40 * 170).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+    /** Kurşun delikleri ve kan: hepsi tek tampona yazılıp tek seferde çizilir (eskiden her biri ayrı çizimdi). */
+    private fun drawSmall() {
+        small.clear()
+        val hole = rgb(18, 16, 14)
         for (i in game.impacts) {
-            Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, i.x + i.nx * 0.004f, i.y + i.ny * 0.004f, i.z + i.nz * 0.004f)
-            val sx = if (abs(i.nx) > 0.5f) 0.006f else 0.07f
-            val sy = if (abs(i.ny) > 0.5f) 0.006f else 0.07f
-            val sz = if (abs(i.nz) > 0.5f) 0.006f else 0.07f
-            part(0f, 0f, 0f, sx, sy, sz, rgb(18, 16, 14), 10f)
+            if (!inView(i.x, i.y, i.z, 0.1f)) continue
+            val x = i.x + i.nx * 0.007f
+            val y = i.y + i.ny * 0.007f
+            val z = i.z + i.nz * 0.007f
+            small.face(x, y, z, if (abs(i.nx) > 0.5f) 0 else if (abs(i.ny) > 0.5f) 1 else 2, 0.035f, 0.035f, hole, 10f)
         }
+        for (b in game.bloods) {
+            if (!inView(b.x, b.y, b.z, 0.15f)) continue
+            val a = (b.life / 3f).coerceIn(0.3f, 1f)
+            val h = b.size * 0.5f
+            if (b.stuck) {
+                val col = rgb((120 * a).toInt() + 20, 8, 8)
+                if (b.y < 0.05f) small.face(b.x, b.y + 0.002f, b.z, 1, h, h * 0.8f, col, 0f)
+                else small.box(b.x - h * 0.7f, b.y - h * 0.7f, b.z - h * 0.7f, b.x + h * 0.7f, b.y + h * 0.7f, b.z + h * 0.7f, col, 0f)
+            } else small.box(b.x - h, b.y - h, b.z - h, b.x + h, b.y + h, b.z + h, rgb(170, 10, 10), 10f)
+        }
+        val n = small.count
+        if (n == 0) return
+        if (n * 10 > smallBuf.capacity()) smallBuf = ByteBuffer.allocateDirect(n * 80).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        small.write(smallBuf)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, smallVbo)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, n * 40, smallBuf, GLES20.GL_DYNAMIC_DRAW)
+        bindVbo(smallVbo)
+        setModel(identity, vp)
+        GLES20.glUniform4f(uTint, 1f, 1f, 1f, 1f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, n)
+        bindVbo(cubeVbo)
     }
 
     private fun drawTracers() {
@@ -1166,22 +1299,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun drawBlood() {
-        for (b in game.bloods) {
-            Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, b.x, b.y, b.z)
-            val a = (b.life / 3f).coerceIn(0.3f, 1f)
-            val col = rgb((120 * a).toInt() + 20, 8, 8)
-            if (b.stuck) {
-                // leke: yerde yassı, duvarda ince
-                if (b.y < 0.05f) part(0f, 0f, 0f, b.size, 0.004f, b.size * 0.8f, col, 0f)
-                else part(0f, 0f, 0f, b.size * 0.7f, b.size * 0.7f, b.size * 0.7f, col, 0f)
-            } else {
-                part(0f, 0f, 0f, b.size, b.size, b.size, rgb(170, 10, 10), 10f)
-            }
-        }
-    }
-
     /** Patlamanın yerde bıraktığı is lekesi. */
     private fun drawScorches() {
         for (s in game.scorches) drawDisc(s.x, s.y + 0.010f, s.z, 1.5f, 0.8f * min(1f, s.life / 4f))
@@ -1193,6 +1310,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         bindVbo(shellVbo)
         GLES20.glUniform1f(uMatU, 9f)
         for (c in game.casings) {
+            val ddx = c.x - eye[0]
+            val ddz = c.z - eye[2]
+            if (ddx * ddx + ddz * ddz > 100f || !inView(c.x, c.y, c.z, 0.1f)) continue
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, c.x, c.y, c.z)
             Matrix.rotateM(model, 0, Math.toDegrees(c.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
@@ -1221,6 +1341,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     private val flashes = FloatArray(9 * 8)
     private var flashN = 0
+    private val fl = FloatArray(5)
     private fun flashSize(w: Weapon) = when (w.id) { 0 -> 0.085f; 1 -> 0.10f; 2 -> 0.15f; 3 -> 0.20f; else -> 0.22f }
 
     /** Geçerli model matrisindeki silahın namlu alevini listeye ekler (saydamlar en son çizilir). */
@@ -1258,34 +1379,32 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 }
             }
         }
-        GLES20.glUniform4f(uFlU, x, y, z, fall)
-        GLES20.glUniform3f(uFlCU, k, k * 0.68f, k * 0.36f)
+        fl[0] = x; fl[1] = y; fl[2] = z; fl[3] = fall; fl[4] = k
     }
 
     private fun fxBegin(ex: Float, ey: Float, ez: Float) =
         game.fx.begin(view[0], view[4], view[8], view[1], view[5], view[9], ex, ey, ez)
 
+    private val FX_AT = intArrayOf(0, 4, 2, 7)
+    private val FX_SIZE = intArrayOf(3, 2, 4, 1)
+    private val FX_OFF = intArrayOf(0, 12, 20, 36)
+    private val WORLD_AT = intArrayOf(0, 1, 2, 3, 4)
+
     private fun drawFx(viewProj: FloatArray) {
         val cnt = game.fx.n / 10
         if (cnt == 0) return
         GLES20.glUseProgram(fxProg)
-        for (a in intArrayOf(aPos, aNrm, aCol, aMat, aUV)) if (a >= 0) GLES20.glDisableVertexAttribArray(a)
+        for (a in WORLD_AT) GLES20.glDisableVertexAttribArray(a)
         fxBuf.position(0)
         fxBuf.put(game.fx.out, 0, cnt * 10)
         fxBuf.position(0)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, fxVbo)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, cnt * 40, fxBuf, GLES20.GL_DYNAMIC_DRAW)
-        val at = intArrayOf(
-            GLES20.glGetAttribLocation(fxProg, "aPos"), GLES20.glGetAttribLocation(fxProg, "aUV"),
-            GLES20.glGetAttribLocation(fxProg, "aCol"), GLES20.glGetAttribLocation(fxProg, "aAdd")
-        )
-        val size = intArrayOf(3, 2, 4, 1)
-        val off = intArrayOf(0, 12, 20, 36)
         for (i in 0..3) {
-            GLES20.glEnableVertexAttribArray(at[i])
-            GLES20.glVertexAttribPointer(at[i], size[i], GLES20.GL_FLOAT, false, 40, off[i])
+            GLES20.glEnableVertexAttribArray(FX_AT[i])
+            GLES20.glVertexAttribPointer(FX_AT[i], FX_SIZE[i], GLES20.GL_FLOAT, false, 40, FX_OFF[i])
         }
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(fxProg, "uMVP"), 1, false, viewProj, 0)
+        GLES20.glUniformMatrix4fv(fxMvp, 1, false, viewProj, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fxTex)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -1293,7 +1412,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cnt)
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
-        for (a in at) GLES20.glDisableVertexAttribArray(a)
+        for (a in FX_AT) GLES20.glDisableVertexAttribArray(a)
         GLES20.glUseProgram(prog)
         bindVbo(cubeVbo)
     }
@@ -1636,13 +1755,24 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (!throwing) drawGun(nadeModel, vpVm, 1.15f, hideMag = cooking)
     }
 
+    /** Kollar aynı duruştaysa köşeler yeniden hesaplanmaz. */
+    private var armKey: SkinModel.Clip? = null
+    private val armAt = FloatArray(3)
+
     private fun drawArms(clip: SkinModel.Clip, off: FloatArray?) {
-        arms.skin(clip, 0f, false, armOut, off)
-        armBuf.position(0)
-        armBuf.put(armOut)
-        armBuf.position(0)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, armVbo)
-        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, arms.nv * 10 * 4, armBuf)
+        val ox = off?.get(0) ?: 0f
+        val oy = off?.get(1) ?: 0f
+        val oz = off?.get(2) ?: 0f
+        if (armKey !== clip || ox != armAt[0] || oy != armAt[1] || oz != armAt[2]) {
+            armKey = clip
+            armAt[0] = ox; armAt[1] = oy; armAt[2] = oz
+            arms.skin(clip, 0f, false, armOut, off)
+            armBuf.position(0)
+            armBuf.put(armOut)
+            armBuf.position(0)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, armVbo)
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, arms.nv * 10 * 4, armBuf, GLES20.GL_DYNAMIC_DRAW)
+        }
         bindVbo(armVbo)
         setModel(armModel, vpVm)
         GLES20.glUniform4f(uTint, 1.2f, 1.2f, 1.2f, 1f)
@@ -1685,6 +1815,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val p = GLES20.glCreateProgram()
         GLES20.glAttachShader(p, compile(GLES20.GL_VERTEX_SHADER, vs))
         GLES20.glAttachShader(p, compile(GLES20.GL_FRAGMENT_SHADER, fs))
+        // Köşe alanları her programda aynı numarada: program değişince yeniden ayarlamak gerekmez
+        for ((i, n) in arrayOf("aPos", "aNrm", "aCol", "aMat", "aUV", "aBone", "aW", "aAdd").withIndex()) GLES20.glBindAttribLocation(p, i, n)
         GLES20.glLinkProgram(p)
         val ok = IntArray(1)
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
@@ -1698,6 +1830,24 @@ class MeshBuilder {
     private var data = FloatArray(36 * 10 * 64)
     private var n = 0
     val count get() = n / 10
+    fun clear() { n = 0 }
+    fun write(b: FloatBuffer) {
+        b.position(0)
+        b.put(data, 0, n)
+        b.position(0)
+    }
+
+    /** Tek yüz: axis yüzeyin baktığı eksen (0 x, 1 y, 2 z), a ve b yarım boylar. */
+    fun face(x: Float, y: Float, z: Float, axis: Int, a: Float, b: Float, color: Int, m: Float) {
+        val r = ((color shr 16) and 255) / 255f
+        val g = ((color shr 8) and 255) / 255f
+        val bl = (color and 255) / 255f
+        when (axis) {
+            0 -> quad(x, y - b, z + a, x, y - b, z - a, x, y + b, z - a, x, y + b, z + a, 1f, 0f, 0f, r, g, bl, m)
+            1 -> quad(x - a, y, z + b, x + a, y, z + b, x + a, y, z - b, x - a, y, z - b, 0f, 1f, 0f, r, g, bl, m)
+            else -> quad(x - a, y - b, z, x + a, y - b, z, x + a, y + b, z, x - a, y + b, z, 0f, 0f, 1f, r, g, bl, m)
+        }
+    }
 
     private fun v(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, r: Float, g: Float, b: Float, m: Float) {
         if (n + 10 > data.size) data = data.copyOf(data.size * 2)
