@@ -76,6 +76,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val fireLooking = HashSet<Int>()
     private val prefs = context.getSharedPreferences("ayarlar", Context.MODE_PRIVATE)
     private var settingsOpen = false
+    private val bBuzz = RectF()
     val menu = Menu(context, game, prefs).also { it.onSettings = { settingsOpen = true } }
     private val sliders = Array(2) { RectF() }
     private val bResume = RectF()
@@ -86,6 +87,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     init {
         game.lookSens = prefs.getFloat("bakma", 1f)
         game.aimSens = prefs.getFloat("nisan", 1f)
+        game.buzzOn = prefs.getFloat("titresim", 1f) > 0.5f
     }
     private val roles = HashMap<Int, Int>()
     private val lastX = HashMap<Int, Float>()
@@ -164,6 +166,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         menu.layout(vw)
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
         bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
+        bBuzz.set(vw / 2f + 170f, 152f, vw / 2f + 425f, 216f)
         bEdit.set(vw / 2f - 240f, 548f, vw / 2f + 240f, 618f)
         bEditOk.set(vw / 2f - 310f, 12f, vw / 2f - 10f, 88f)
         bEditReset.set(vw / 2f + 10f, 12f, vw / 2f + 310f, 88f)
@@ -304,6 +307,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
             return
         }
         if (settingsOpen) {
+            if (bBuzz.contains(x, y)) {
+                game.buzzOn = !game.buzzOn
+                prefs.edit().putFloat("titresim", if (game.buzzOn) 1f else 0f).apply()
+                if (game.buzzOn) game.onBuzz?.invoke(60, 180)
+                return
+            }
             if (bEdit.contains(x, y)) { editOpen = true; return }
             for (k in 0..1) {
                 val r = sliders[k]
@@ -480,6 +489,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fill.color = Color.rgb(255, 132, 24)
         c.drawRect(vw / 2f - 450f, 124f, vw / 2f + 450f, 131f, fill)
         c.drawText("AYARLAR", vw / 2f, 200f, big)
+        button(c, bBuzz, if (game.buzzOn) "TİTREŞİM: AÇIK" else "TİTREŞİM: KAPALI", if (game.buzzOn) Color.argb(230, 40, 120, 60) else Color.argb(240, 70, 74, 84), 25f)
         val labels = arrayOf("Bakma hassasiyeti", "Nişan / dürbün hassasiyeti")
         val vals = floatArrayOf(game.lookSens, game.aimSens)
         for (k in 0..1) {
@@ -653,16 +663,20 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Nişan alınca artı kaybolur: hedef arpacıkla alınır
         if (p.alive && !scoped && !game.aiming && game.useFrac <= 0f) drawCrosshair(c)
         if (game.hitMark > 0f) {
-            cross.color = if (game.hitHead) Color.rgb(255, 60, 50) else Color.WHITE
-            cross.strokeWidth = 4f
+            // Öldüren isabette işaret kırmızı ve büyüktür, açılarak söner
+            val kill = game.hitKill
+            cross.color = if (game.hitHead || kill) Color.rgb(255, 60, 50) else Color.WHITE
+            cross.strokeWidth = if (kill) 6f else 4f
             val cx = vw / 2f
             val cy = 450f
+            val q = if (kill) 8f + 14f * (1f - game.hitMark / 0.42f) else 0f
             for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
-                c.drawLine(cx + sx * 12f, cy + sy * 12f, cx + sx * 26f, cy + sy * 26f, cross)
+                c.drawLine(cx + sx * (12f + q), cy + sy * (12f + q), cx + sx * (26f + q * 1.4f), cy + sy * (26f + q * 1.4f), cross)
             }
             cross.strokeWidth = 3f
         }
 
+        drawAward(c)
         drawDamageTexts(c)
         drawTop(c)
         drawMiniMap(c)
@@ -1022,6 +1036,35 @@ class HudView(context: Context, private val game: Game) : View(context) {
         roundBtn(c, bJump, false)
         sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
         if (nade) drawNade(c)
+    }
+
+    /** Kafadan ve üst üste öldürme yazısı: nişangâhın altında, rakibi kapatmaz; büyük girer, yerine oturur, söner. */
+    private fun drawAward(c: Canvas) {
+        val t = game.awardT
+        if (t <= 0f || game.award.isEmpty()) return
+        val q = 1.9f - t
+        val k = 1f + 0.7f * (1f - min(1f, q / 0.14f))
+        val a = (min(1f, q / 0.08f) * min(1f, t / 0.4f)).coerceIn(0f, 1f)
+        val x = vw / 2f
+        val y = 588f
+        c.save()
+        c.scale(k, k, x, y)
+        big.textSize = 58f
+        val w = big.measureText(game.award) / 2f + 46f
+        fill.color = Color.argb((130 * a).toInt(), 10, 12, 16)
+        c.drawRect(x - w, y - 52f, x + w, y + 44f, fill)
+        fill.color = Color.argb((255 * a).toInt(), 255, 132, 24)
+        c.drawRect(x - w, y + 44f, x - w + 2f * w * (t / 1.9f).coerceIn(0f, 1f), y + 49f, fill)
+        big.color = Color.argb((255 * a).toInt(), 255, 196, 70)
+        c.drawText(game.award, x, y, big)
+        small.textAlign = Paint.Align.CENTER
+        val old = small.color
+        small.color = Color.argb((235 * a).toInt(), 255, 255, 255)
+        c.drawText(game.awardSub, x, y + 34f, small)
+        small.color = old
+        big.color = Color.WHITE
+        big.textSize = 64f
+        c.restore()
     }
 
     /** Simge resmini ortalayarak, kutuya sığdırarak çizer. */

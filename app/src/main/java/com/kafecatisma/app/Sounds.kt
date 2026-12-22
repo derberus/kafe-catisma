@@ -25,7 +25,7 @@ class Sounds(context: Context) {
 
     private val sr = 44100
     private val pool = Mixer(SoundPool.Builder()
-        .setMaxStreams(14)
+        .setMaxStreams(18)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -83,8 +83,16 @@ class Sounds(context: Context) {
         intArrayOf(pool.load(context, R.raw.v_kill_1, 1), pool.load(context, R.raw.v_kill_2, 1), pool.load(context, R.raw.v_kill_3, 1), pool.load(context, R.raw.v_kill_4, 1)),
         intArrayOf(pool.load(context, R.raw.v_hurt_1, 1), pool.load(context, R.raw.v_hurt_2, 1), pool.load(context, R.raw.v_hurt_3, 1)),
         intArrayOf(pool.load(context, R.raw.v_help_1, 1), pool.load(context, R.raw.v_help_2, 1)),
-        intArrayOf(pool.load(context, R.raw.v_nade_1, 1), pool.load(context, R.raw.v_nade_2, 1))
+        intArrayOf(pool.load(context, R.raw.v_nade_1, 1), pool.load(context, R.raw.v_nade_2, 1)),
+        // 4 kafadan, 5 ikili, 6 üçlü, 7 dörtlü
+        intArrayOf(pool.load(context, R.raw.v_kafa, 1)), intArrayOf(pool.load(context, R.raw.v_seri_2, 1)),
+        intArrayOf(pool.load(context, R.raw.v_seri_3, 1)), intArrayOf(pool.load(context, R.raw.v_seri_4, 1))
     )
+    // Atış yankısı: [hafif silah, ağır silah] (araclar/build_hissi.py)
+    private val roomTail = intArrayOf(pool.load(context, R.raw.s_yanki_ic_1, 1), pool.load(context, R.raw.s_yanki_ic_2, 1))
+    private val openTail = intArrayOf(pool.load(context, R.raw.s_yanki_dis_1, 1), pool.load(context, R.raw.s_yanki_dis_2, 1))
+    private val medalIds = intArrayOf(pool.load(context, R.raw.s_madalya_1, 1), pool.load(context, R.raw.s_madalya_2, 1), pool.load(context, R.raw.s_madalya_3, 1))
+    private var tailAt = 0L
     private val announceIds = intArrayOf(
         pool.load(context, R.raw.v_draw, 1), pool.load(context, R.raw.v_win_blue, 1), pool.load(context, R.raw.v_win_red, 1)
     )
@@ -227,6 +235,20 @@ class Sounds(context: Context) {
         val v = volume.coerceIn(0f, 1f)
         pool.play(id, v, v, 3, 0, 0.94f + Random.nextFloat() * 0.1f)
     }
+
+    /** Atıştan sonra çevreden dönen ses: indoor 1 oda, 0 açık alan. Seri atışta üst üste yığılmaz. */
+    fun tail(kind: Int, indoor: Float, volume: Float) {
+        if (volume < 0.12f) return
+        val now = System.nanoTime() / 1000000L
+        if (now - tailAt < (if (indoor > 0.5f) 170L else 330L)) return
+        tailAt = now
+        val heavy = if (kind == 2 || kind == 3 || kind == 4 || kind == 7 || kind == 8) 1 else 0
+        val v = volume.coerceAtMost(1f) * (if (indoor > 0.5f) 0.62f else 0.4f)
+        pool.play((if (indoor > 0.5f) roomTail else openTail)[heavy], v, v, 1, 0, 0.95f + Random.nextFloat() * 0.1f)
+    }
+
+    /** Kafadan ve üst üste öldürme (1..3). */
+    fun medal(level: Int) { pool.play(medalIds[(level - 1).coerceIn(0, 2)], 0.85f, 0.85f, 4, 0, 1f) }
 
     fun step(volume: Float) {
         val v = volume.coerceIn(0f, 1f)

@@ -53,6 +53,13 @@ class Fighter {
     var stepDist = 0f
     var walkPhase = 0f
     var deadT = 0f
+    /** Vurulma sarsıntısı: kalan süre, merminin gittiği yön (gövdeye göre: x sağ, z arka) ve yer (1 bacak, 2 gövde, 3 kafa). */
+    var hitT = 0f
+    var hitX = 0f
+    var hitZ = 0f
+    var hitPart = 2
+    /** Düşüş hareketi (araclar/olum_klipleri.py). */
+    var deathClip = "death"
     var flash = 0f
     /** Namlu alevinin bu atıştaki dönüşü. */
     var flashRot = 0f
@@ -256,6 +263,18 @@ class Grenade(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: F
     var acc = 0f
     fun set(o: Grenade) { x = o.x; y = o.y; z = o.z; vx = o.vx; vy = o.vy; vz = o.vz }
 }
+/** Ölenin elinden düşen silah: açılar derece. */
+class Drop(val w: Weapon, var x: Float, var y: Float, var z: Float, var yaw: Float) {
+    var vx = 0f
+    var vy = 0f
+    var vz = 0f
+    var pitch = 0f
+    var roll = 0f
+    /** Yan yattığı taraf. */
+    var side = 90f
+    var spin = 0f
+    var rest = false
+}
 /** Açılmış sis bombası: içinden ve arkasından görülmez. */
 class Cloud(val x: Float, val y: Float, val z: Float) {
     var life = 0f
@@ -339,6 +358,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
         /** Seni öldüreni gösteren kameranın süresi. */
         const val KILLCAM = 5f
+        /** Vurulunca gövdenin sarsılma süresi. */
+        const val HIT_T = 0.34f
+        /** Üst üste öldürme sayılması için iki öldürme arasındaki en uzun süre. */
+        const val STREAK_T = 7f
+        /** Doldurma sesleri: şarjör çıkar, takılır, kurma kolu çekilir, bırakılır (sürenin oranı; hareketler araclar/handpose.py reload_track). */
+        private val EV = floatArrayOf(0.115f, 0.575f, 0.72f, 0.81f)
+        private val EV_P9 = floatArrayOf(0.095f, 0.575f, 0.72f, 0.81f)
+        private val EV_HM9 = floatArrayOf(0.24f, 0.63f, 0.11f, 0.795f)
+        private val EV_KARTAL = floatArrayOf(0.115f, 0.575f, 0.695f, 0.815f)
+        fun reloadEv(id: Int) = when (id) { 0, 7 -> EV_P9; 1 -> EV_HM9; 4 -> EV_KARTAL; else -> EV }
 
         /** Pimi çekilen bombanın patlama süresi: elde tutulan zaman da sayılır. */
         const val FUSE = 6f
@@ -495,6 +524,26 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     val bloods = ArrayList<Blood>()
     val dmgTexts = java.util.concurrent.CopyOnWriteArrayList<DmgText>()
     var shake = 0f
+    /** Yere düşen silahlar. */
+    val drops = ArrayList<Drop>()
+    /** Vurulunca kameranın yana yatması ve ateş edince silahın yana savrulması. */
+    var viewRoll = 0f
+    var kickSide = 0f
+    /** Üst üste öldürme ve ekrandaki ödül yazısı. */
+    private var streak = 0
+    private var streakT = 0f
+    @Volatile var award = ""
+    @Volatile var awardSub = ""
+    @Volatile var awardT = 0f
+    @Volatile var hitKill = false
+    /** Telefonu titretir: süre (ms), güç (1..255). */
+    var onBuzz: ((Int, Int) -> Unit)? = null
+    @Volatile var buzzOn = true
+    private fun buzz(ms: Int, amp: Int) { if (buzzOn) onBuzz?.invoke(ms, amp.coerceIn(1, 255)) }
+    /** Oyuncunun bulunduğu yer: 0 açık hava, 1 kapalı alan (silah yankısı). */
+    var indoorK = 0f
+    private var indoorT = 0f
+    private val roomHit = RayHit()
     private var painT = 0f
     private var fleshT = 0f
     val tracers = ArrayList<Tracer>()
@@ -546,6 +595,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         tracers.clear()
         grenades.clear()
         clouds.clear()
+        drops.clear()
+        streak = 0
+        awardT = 0f
+        viewRoll = 0f
         blasts.clear()
         casings.clear()
         scorches.clear()
@@ -640,6 +693,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.helpSaid = false
         f.cooldown = 0f
         f.deadT = 0f
+        f.hitT = 0f
         f.spreadHeat = 0f
     }
 
@@ -754,6 +808,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (hitMark > 0f) hitMark -= dt
         for (f in fighters) {
             if (f.flash > 0f) f.flash -= dt
+            if (f.hitT > 0f) f.hitT -= dt
             if (f.seenT > 0f) f.seenT -= dt
         }
         for (f in feed) f.life -= dt
@@ -769,6 +824,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (announceT <= 0f && phase == ROUND_END) sounds.announce(lastWinner)
         }
         shake = max(0f, shake - dt * 2.5f)
+        viewRoll *= max(0f, 1f - dt * 7f)
+        if (awardT > 0f) awardT -= dt
+        if (streakT > 0f) { streakT -= dt; if (streakT <= 0f) streak = 0 }
+        updateDrops(dt)
+        indoorT -= dt
+        if (indoorT <= 0f && phase != MENU) { indoorT = 0.3f; feelRoom() }
         painT -= dt
         fleshT -= dt
         updateEffects(dt)
@@ -1527,17 +1588,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                     f.reloadStage++
                     if (vol > 0.05f) when (f.reloadStage) { 5 -> sounds.rackBack(1.05f); 6 -> sounds.slideForward(1.05f); else -> sounds.magIn(1.35f) }
                 }
-            } else if (f.reloadStage == 0 && frac > 0.58f) {
-                f.reloadStage = 1
-                if (vol > 0.05f) sounds.magIn(1f)
-            }
-            if (w.pellets == 1 && f.reloadStage == 1 && frac > (if (w.scope) 0.695f else 0.7f) && w.id != 0) {
-                f.reloadStage = 2
-                if (vol > 0.05f) { if (w.scope) sounds.boltOpen(vol) else sounds.rackBack(1.1f) }
-            }
-            if (w.pellets == 1 && f.reloadStage == 2 && frac > (if (w.scope) 0.815f else 0.81f)) {
-                f.reloadStage = 3
-                if (vol > 0.05f) { if (w.scope) sounds.boltClose(vol) else sounds.slideForward(1.1f) }
+            } else {
+                val ev = reloadEv(w.id)
+                val f0 = frac - dt / w.reload
+                fun at(k: Int) = ev[k] > f0 && ev[k] <= frac
+                if (vol > 0.05f) {
+                    if (at(0)) sounds.magOut(1f)
+                    if (at(1)) { sounds.magIn(1f); if (f === player) buzz(14, 70) }
+                    if (at(2)) { if (w.scope) sounds.boltOpen(vol) else sounds.rackBack(1.1f) }
+                    if (at(3)) { if (w.scope) sounds.boltClose(vol) else sounds.slideForward(1.1f); if (f === player) buzz(16, 90) }
+                }
             }
             if (f.reloadT <= 0f) {
                 f.reloadT = 0f
@@ -1554,10 +1614,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (f.reloadT > 0f || f.mag[f.slot] >= w.mag || f.reserve[f.slot] <= 0) return
         f.reloadT = w.reload
         f.reloadStage = 0
-        if (f === player) {
-            aiming = false
-            if (w.pellets == 1) sounds.magOut(1f)
-        } else if (w.pellets == 1 && hearVol(f) > 0.1f) sounds.magOut(1f)
+        if (f === player) aiming = false
     }
 
     /** Daire biçimli gövdeyi kutulara çarparak yürütür; masalara zıplanabilir. */
@@ -1650,7 +1707,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             for (o in fighters) {
                 if (o.team == f.team || !o.alive) continue
                 val pp = hitBody(o, ox, oy, oz, dx, dy, dz, bestT)
-                if (pp > 0) { part = pp; bestT = lastBodyT; other = o }
+                if (pp > 0) { part = pp; bestT = lastBodyT; other = o; hitWhere = pp }
             }
             lastBodyT = bestT
             if (part > 0) {
@@ -1679,7 +1736,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         if (isPlayer) {
             sounds.weapon(w.sound, 1f)
+            sounds.tail(w.sound, indoorK, 1f)
+            buzz((9f + w.kick * 7f).toInt(), (55f + w.kick * 42f).toInt())
             gunKick = 1f
+            kickSide = Random.nextFloat() * 2f - 1f
             val kick = Math.toRadians(w.kick.toDouble()).toFloat() * (0.7f + Random.nextFloat() * 0.5f) * (if (aiming && w.scope) 0.5f else 1f)
             player.pitch = (player.pitch + kick).coerceIn(-1.45f, 1.45f)
             recoilView += kick * 0.6f
@@ -1689,17 +1749,19 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             botHear(player.x, player.z, player.team)
         } else {
             sounds.weapon(w.sound, hearVol(f))
+            sounds.tail(w.sound, indoorK, hearVol(f) * 0.7f)
             if (f.team != player.team) f.seenT = 2f
             botHear(f.x, f.z, f.team)
         }
         val o = other
         if (hitAny && o != null) {
             bleed(hitPX, hitPY, hitPZ, hitDX, hitDY, hitDZ, if (head) 9 else 5)
-            damage(o, totalDmg, f, head)
+            damage(o, totalDmg, f, head, part = if (head) 3 else hitWhere)
         }
     }
 
     private var lastBodyT = 0f
+    private var hitWhere = 2
     private var hitPX = 0f
     private var hitPY = 0f
     private var hitPZ = 0f
@@ -1750,13 +1812,23 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         return tmin
     }
 
-    private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean, nade: Boolean = false) {
+    /** part: 1 bacak, 2 gövde, 3 kafa. (px, pz): patlamada itme yönü; mermide vurandan vurulana doğrudur. */
+    private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean, nade: Boolean = false, px: Float = f.x - from.x, pz: Float = f.z - from.z, part: Int = 2) {
         if (!f.alive) return
+        // Merminin gittiği yön, vurulanın gövdesine göre
+        val pl = max(0.01f, sqrt(px * px + pz * pz))
+        val rt = (px * cos(f.yaw) + pz * sin(f.yaw)) / pl
+        val fw = (px * sin(f.yaw) - pz * cos(f.yaw)) / pl
+        f.hitX = rt
+        f.hitZ = -fw
+        f.hitPart = part
+        f.hitT = HIT_T
         val real = min(f.hp, dmg)
         f.hp = max(0f, f.hp - dmg)
         if (f !== player) {
             if (from === player) {
-                hitMark = 0.25f
+                hitMark = if (f.alive) 0.25f else 0.42f
+                hitKill = !f.alive
                 hitHead = head
                 if (head) sounds.headDing() else sounds.hitTick()
                 dmgTexts.add(DmgText(f.x, f.y + f.height + 0.15f, f.z, kotlin.math.ceil(real).toInt(), head))
@@ -1777,11 +1849,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (b.state != B_FIGHT && !busy(f)) {
                     botApproach(f, from.x, from.z)
                 }
-                f.yaw = atan2(from.x - f.x, -(from.z - f.z))
+                if (f.alive) f.yaw = atan2(from.x - f.x, -(from.z - f.z))
             }
         } else {
             hurtT = 0.6f
             sounds.hurt()
+            viewRoll = (viewRoll + rt * (0.035f + dmg * 0.0012f)).coerceIn(-0.12f, 0.12f)
+            buzz(if (f.alive) 55 else 260, if (f.alive) 170 else 255)
             if (from !== f) hurtAngle = atan2(from.x - f.x, -(from.z - f.z)) - f.yaw
             player.pitch += 0.03f
         }
@@ -1796,7 +1870,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (!f.alive && from !== f && from.team != f.team) {
             from.kills++
             from.money += 300
-            say(from, V_KILL)
+            if (from !== player || !reward(head && !nade, nade, from.weapon.id)) say(from, V_KILL)
         }
         if (!f.alive) {
             f.deaths++
@@ -1814,6 +1888,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 killT = if (from === f) 0f else KILLCAM
                 putAwayNade()
             }
+            f.deathClip = when {
+                head || nade -> if (fw > 0.2f) (if (rt > 0f) "death3" else "death6") else "death4"
+                fw > 0.55f -> if (Random.nextBoolean()) "death3" else "death6"
+                fw < -0.6f -> arrayOf("death", "death2", "death4", if (rt > 0f) "death5" else "death7")[Random.nextInt(4)]
+                rt > 0f -> "death5"
+                else -> "death7"
+            }
+            dropGun(f, px / pl, pz / pl)
             layDown(f)
             if (mode == BOMB) { bombDeath(f, from, head); return }
             val solo = teamSize == 1
@@ -1834,7 +1916,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.vx = 0f
         f.vz = 0f
         if (f === player) return
-        f.yaw += (Random.nextFloat() - 0.5f) * 1.6f
+        f.yaw += (Random.nextFloat() - 0.5f) * 0.5f
         val dead = fighters.filter { it !== f && !it.alive }
         if (dead.none { dist(it.x, it.z, f.x, f.z) < 1.1f }) return
         for (r in 1..4) for (i in 0 until 8) {
@@ -1847,6 +1929,79 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.z = nz
             return
         }
+    }
+
+    /** Kafadan, bıçakla ve üst üste öldürmede ekrana yazı ve özel ses. Söz çalındıysa true. */
+    private fun reward(head: Boolean, nade: Boolean, gun: Int): Boolean {
+        streak++
+        streakT = STREAK_T
+        val multi = streak >= 2
+        award = when {
+            streak >= 4 -> if (streak == 4) "DÖRTLÜ!" else "DURDURULAMIYOR!"
+            streak == 3 -> "ÜÇLÜ!"
+            streak == 2 -> "İKİLİ!"
+            head -> "KAFADAN!"
+            nade -> "BOMBAYLA!"
+            gun == Weapons.knife.id -> "BIÇAKLADIN!"
+            else -> return false
+        }
+        awardSub = if (!multi) "+300$" else if (head) "$streak öldürme  •  kafadan" else "$streak öldürme"
+        awardT = 1.9f
+        sounds.medal(if (multi) min(3, streak) else 1)
+        if (multi) buzz(90, 200)
+        if (!multi && !head) return false
+        voiceT = 2f
+        sounds.say(if (multi) 3 + min(4, streak) else 4, 1f, 1f)
+        return true
+    }
+
+    private fun dropGun(f: Fighter, dx: Float, dz: Float) {
+        val fx = sin(f.yaw)
+        val fz = -cos(f.yaw)
+        drops.add(Drop(f.weapon, f.x + fx * 0.25f, f.y + f.height * 0.68f, f.z + fz * 0.25f, -Math.toDegrees(f.yaw.toDouble()).toFloat()).also {
+            it.vx = dx * 0.7f + fx * 0.9f + (Random.nextFloat() - 0.5f) * 0.7f
+            it.vz = dz * 0.7f + fz * 0.9f + (Random.nextFloat() - 0.5f) * 0.7f
+            it.vy = 0.8f
+            it.spin = (Random.nextFloat() - 0.5f) * 260f
+            it.side = if (Random.nextBoolean()) 88f else -88f
+        })
+        if (drops.size > 16) drops.removeAt(0)
+    }
+
+    private fun updateDrops(dt: Float) {
+        for (d in drops) {
+            if (d.rest) continue
+            d.vy -= 9.8f * dt
+            val nx = d.x + d.vx * dt
+            val nz = d.z + d.vz * dt
+            if (world.blocked(nx, nz, 0.12f, d.y - 0.02f, d.y + 0.1f)) { d.vx *= -0.2f; d.vz *= -0.2f } else { d.x = nx; d.z = nz }
+            val y0 = d.y
+            d.y += d.vy * dt
+            d.yaw += d.spin * dt
+            d.roll += (d.side - d.roll) * min(1f, dt * 7f)
+            d.pitch = -d.vy * 5f
+            val g = world.groundAt(d.x, d.z, 0.05f, y0)
+            if (d.y > g) continue
+            d.y = g
+            d.roll = d.side
+            d.pitch = 0f
+            if (d.vy < -1.6f) {
+                sounds.casing((1f - earDist(d.x, d.z) / 14f).coerceIn(0f, 0.8f), 0.55f)
+                d.vy *= -0.22f
+                d.vx *= 0.5f
+                d.vz *= 0.5f
+                d.spin *= 0.4f
+            } else d.rest = true
+        }
+    }
+
+    /** Tepede çatı var mı, duvarlar ne kadar yakın: silah sesinin yankısını belirler. */
+    private fun feelRoom() {
+        val y = player.eyeY
+        world.raycast(player.x, y, player.z, 0.02f, 1f, 0.02f, 14f, roomHit)
+        val r = world.indoor
+        val roof = roomHit.hit || (player.x > r[0] && player.z > r[1] && player.x < r[2] && player.z < r[3] && y < r[4])
+        indoorK = if (roof) 1f else 0f
     }
 
     /** Bir savaşçının çıkardığı sesin oyuncunun kulağındaki şiddeti. */
@@ -2251,8 +2406,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (!world.clear(g.x, g.y + 0.25f, g.z, f.x, fy, f.z) && !world.clear(g.x, g.y + 0.25f, g.z, f.x, f.y + f.height - 0.1f, f.z)) dmg *= 0.2f
             if (dmg < 1f) continue
             if (f !== player) bleed(f.x, fy, f.z, dx / max(r, 0.1f), 0.3f, dz / max(r, 0.1f), 12)
-            if (f === player) shake = 1f
-            damage(f, dmg, g.owner, false, true)
+            if (f === player) { shake = 1f; buzz(220, 255) }
+            damage(f, dmg, g.owner, false, true, dx, dz)
         }
     }
 

@@ -167,3 +167,131 @@ def throw_frame(t):
     # Önkol omuza doğru: el yükselince dirsek öne, savrulunca kol uzar
     S = np.array([.30, -.46, .14]); d = S - r['at'] + np.array([.10, -.10, 0]) * (1 - ramp(t, .10, .24)); r['elbow'] = nrm(nrm(r['elbow']) * (1 - ramp(t, 0, .08)) + nrm(d) * ramp(t, 0, .08))
     l = dict(POSES[5]['l']); l['at'] = (-.30, -.95, .06); return M, dict(l=l, r=r)
+
+# ---------------- Doldurma ve kurma: her silah gerçekteki yöntemiyle ----------------
+# Zaman, doldurma süresinin oranıdır (0..1). Şarjör ve sürgü yolu, iki elin duruşu ve silahın eldeki hareketi burada;
+# export_arms.py hepsini "fp_r<silah>" kliplerine yazar, Renderer.kt yalnızca oynatır. Ses anları: Game.kt RELOAD_EV.
+# Kavrama yerleri silah uzayında (parça sınırlarından ölçüldü).
+def hermite1(K, t):
+    """(zaman, değer...) anahtarları arasında yumuşak geçiş; son eleman 'a' ise hızlanarak (düşme), 'j' ise anında."""
+    if t <= K[0][0]: return np.asarray(K[0][1], float)
+    for a, b in zip(K, K[1:]):
+        if t <= b[0]:
+            u = (t - a[0]) / (b[0] - a[0]); m = b[2] if len(b) > 2 else 's'
+            u = u * u if m == 'a' else (0. if u < 1 else 1.) if m == 'j' else sm(u)
+            return np.asarray(a[1], float) * (1 - u) + np.asarray(b[1], float) * u
+    return np.asarray(K[-1][1], float)
+
+def grab(at, elbow=(-.38, -.52, .76), n=(1, .10, .12), f=(.05, .20, -1)):
+    """Sol el şarjörü yandan kavrar: parmaklar önden sarar, başparmak arkada."""
+    return P(at, n, f, (52, 74, 42), (26, 22, 16), elbow, index=(46, 66, 36))
+def cup(at, elbow=(-.42, -.70, .58)):
+    """Sol avuç şarjörü alttan iter."""
+    return P(at, (.10, 1, .02), (.62, .02, -.78), (44, 52, 30), (24, 14, 10), elbow)
+def pinch(H, s, knob, n, f, elbow, curl=(62, 78, 45), index=(46, 60, 32), thumb=(40, 26, 16)):
+    """Kol başparmak ile işaret ve orta parmağın arasında."""
+    p = P((0, 0, 0), n, f, curl, thumb, elbow, index=index); h = H.hand(s, p); M = H.fingers(s, p, h)
+    u = [(M[f'{b}_03_{s}'] @ np.append(H.rest[f'{b}_04_leaf_{s}'], 1))[:3] for b in ('thumb', 'index', 'middle')]
+    p['at'] = np.asarray(knob, float) - (.45 * u[0] + .35 * u[1] + .20 * u[2]); return p
+
+MAG = {0: (0, -.02, .062), 1: (0, .02, -.09), 2: (-.011, .02, -.03), 4: (-.009, .05, .068), 6: (0, 0, -.005), 7: (0, -.02, .008), 8: (0, -.02, .165), 9: (0, .03, .075)}   # şarjörün döndüğü yer
+def moved(p, M):
+    r = dict(p); R = M[:3, :3]; r['at'] = R @ np.asarray(p['at'], float) + M[:3, 3]
+    for q in ('n', 'f', 'elbow'): r[q] = R @ nrm(p[q]) if q != 'elbow' else nrm(p[q])
+    return r
+def shift(v, a=0., c=(0, 0, 0)):
+    m = about(c, rot((1, 0, 0), a)); m[:3, 3] += np.asarray(v, float); return m
+
+DOWN = (-.10, -.42, .12)
+def straight(o=(0, -1, 0), t0=.10):
+    o = np.asarray(o, float); return [(t0, (0, 0, 0, 0)), (t0 + .07, (*o * .055, 0)), (.29, (*DOWN, 18)), (.36, (*DOWN, 18)), (.47, (*o * .085, 5)), (.515, (*o * .040, 0)), (.545, (*o * .036, 0)), (.58, (0, 0, 0, 0))]
+def rock(t0=.10):
+    return [(t0, (0, 0, 0, 0)), (t0 + .07, (0, -.006, -.002, 24)), (.29, (*DOWN, 40)), (.36, (*DOWN, 40)), (.47, (0, -.030, -.012, 34)), (.525, (0, -.007, -.003, 24)), (.58, (0, 0, 0, 0))]
+def drop(o):
+    """Şarjör kendiliğinden düşer; sol el yenisini aşağıdan getirir."""
+    o = np.asarray(o, float); return [(.09, (0, 0, 0, 0)), (.26, (*o * .75, -14), 'a'), (.30, (*DOWN, 12), 'j'), (.36, (*DOWN, 12)), (.47, (*o * .10, 3)), (.51, (*o * .055, 0)), (.545, (*o * .050, 0)), (.58, (0, 0, 0, 0))]
+
+def reload_track(H, w):
+    """mag, bolt: anahtarlar; l, r: (zaman, duruş, bağlı olduğu parça '' | 'm' | 'b'); hold: silahın avuç uzayındaki hareketi (x, y, z, yunuslama, sapma, yatış)."""
+    L0 = POSES[w]['l']; R0 = POSES[w]['r']; T = dict(mag=[(0, (0, 0, 0, 0))], bolt=[(0, 0.)], r=[(0, R0, '')], shell=None)
+    away = dict(grab((-.20, -.50, .16))); hip = [(0, (0,) * 6)]; low = (-.045, .070, .045, 17, 9, -42); hi = (-.045, .085, .030, 8, 8, 26)
+    def left(g, t0=.10, after=()): T['l'] = [(0, L0, ''), (t0 - .005, g, 'm'), (.585, g, 'm'), *after]
+    def hold(a, b=None, pull=0., snap=1.):
+        """a: şarjör duruşu, b: kurma duruşu (.64-.90)"""
+        a = np.array(a, float); b = a if b is None else np.array(b, float); q = np.array
+        T['hold'] = [(0, q([0.] * 6)), (.11, a), (.165, a + (0, -.006, 0, -2, 0, 3)), (.27, a + (.004, .006, 0, 2, 1, 0)), (.50, a), (.565, a + (0, -.004, 0, -1, 0, 1)), (.585, a + (0, .012, .004, 4, 0, -3)), (.61, a), (.685, b),
+                     (.71, b), (.785, b + (0, -.004, pull, -3, 0, 0)), (.80, b + (0, -.004, pull, -3, 0, 0)), (.825, b + (0, .006, -.016 * snap, 5 * snap, 1.5, 0)), (.86, b), (.985, q([0.] * 6))]
+    def rack(tr): T['bolt'] = [(0, 0.), (.715, 0.), (.785, tr), (.803, tr), (.818, 0.)]
+    if w == 2:     # OT-556: şarjör öne devrilerek çıkar; sağ el gövdenin sağındaki kolu çeker
+        T['mag'] = rock(); left(grab((-.034, -.070, -.040))); T['l'] += [(.67, L0, '')]; rack(.085)
+        b = pinch(H, 'r', (.042, .098, -.0215), (-.80, .10, .45), (-.10, .62, -.78), (.42, -.62, .66), index=(40, 58, 30)); T['r'] += [(.60, R0, ''), (.70, b, 'b'), (.803, b, 'b'), (.835, moved(b, shift((.035, .010, .105))), ''), (.95, R0, '')]; hold(low, hi, .012)
+    elif w == 9:   # MD-14: aynı düzen, kol daha geride
+        T['mag'] = rock(); left(grab((-.022, -.060, .108))); T['l'] += [(.67, L0, '')]; rack(.070)
+        b = pinch(H, 'r', (.046, .062, .106), (-.80, .10, .45), (-.10, .62, -.78), (.42, -.62, .66), index=(40, 58, 30)); T['r'] += [(.61, R0, ''), (.70, b, 'b'), (.803, b, 'b'), (.835, moved(b, shift((.035, .010, .09))), ''), (.95, R0, '')]; hold(low, hi, .012)
+    elif w == 1:   # HM-9: önce kol çekilip geride bırakılır, şarjör değişir, sonra kola avuçla vurulur
+        T['mag'] = [(k[0] + (.13 if k[0] < .2 else .10), *k[1:]) for k in straight((0, -.95, -.28))]; T['mag'] = [(.23, (0, 0, 0, 0)), (.29, (0, -.050, -.012, 4)), (.38, (*DOWN, 18)), (.44, (*DOWN, 18)), (.54, (0, -.080, -.022, 8)), (.58, (0, -.038, -.008, 3)), (.60, (0, -.034, -.007, 3)), (.635, (0, 0, 0, 0))]
+        g = grab((-.018, -.060, -.122)); knob = np.array((-.031, .102, -.224)); b = pinch(H, 'l', knob, (.80, -.10, .52), (.16, .62, -.78), (-.50, -.62, .60), index=(40, 58, 30))
+        s1 = P(knob + (-.012, .085, .078), (.30, -.95, .05), (.72, .10, -.68), (12, 16, 10), (10, 8, 6), (-.70, -.05, .72)); s2 = dict(s1, at=knob + (-.006, .018, .080)); s3 = dict(s1, at=knob + (-.012, -.060, .060))
+        T['l'] = [(0, L0, ''), (.085, b, 'b'), (.175, b, 'b'), (.225, g, 'm'), (.64, g, 'm'), (.735, s1, ''), (.755, s1, ''), (.79, s2, ''), (.825, s3, ''), (.94, L0, '')]
+        T['bolt'] = [(0, 0.), (.095, 0.), (.165, .085), (.785, .085), (.80, 0.)]; q = np.array; a = q((-.045, .070, .045, 14, 9, -34)); c = q((-.040, .050, .040, 10, 14, -26))
+        T['hold'] = [(0, q([0.] * 6)), (.08, c), (.165, c + (0, -.004, .012, -3, 0, 0)), (.23, a), (.29, a + (0, -.006, 0, -2, 0, 3)), (.38, a), (.60, a), (.635, a + (0, .012, .004, 4, 0, -3)), (.67, a), (.74, c), (.785, c + (0, .004, 0, 1, 0, 0)), (.81, c + (0, -.016, 0, -4, 0, -6)), (.86, c), (.985, q([0.] * 6))]
+    elif w == 6:   # TK-9: kol solda; sol el başparmakla çeker bırakır
+        T['mag'] = straight(); g = grab((-.014, -.088, -.006)); b = pinch(H, 'l', (-.027, .115, -.002), (.80, -.12, .50), (.14, .55, -.82), (-.55, -.55, .62), index=(40, 58, 30))
+        left(g, after=[(.70, b, 'b'), (.803, b, 'b'), (.835, moved(b, shift((-.035, .010, .085))), ''), (.96, L0, '')]); rack(.060); hold((-.030, .050, .030, 14, 8, -34), (-.030, .045, .020, 8, 16, -22), .012)
+    elif w == 7:   # MK-10: şarjör kabzadan düşer; üstteki topuz geri çekilir
+        T['mag'] = drop((0, -1, 0)); g = cup((-.002, -.146, .010)); b = pinch(H, 'l', (0, .124, -.001), (.34, -.90, .28), (.70, -.10, -.70), (-.72, -.22, .66), index=(44, 56, 28))
+        T['l'] = [(0, L0, ''), (.24, away, ''), (.32, g, 'm'), (.585, g, 'm'), (.70, b, 'b'), (.803, b, 'b'), (.835, moved(b, shift((-.02, .020, .070))), ''), (.96, L0, '')]; rack(.045); hold((-.030, .095, .010, 22, 8, -32), (-.030, .035, .020, 6, 10, -14), .012)
+    elif w == 0:   # P-9: şarjör kabzadan düşer; sol el sürgüyü üstten kavrayıp çeker
+        ax = (0, -.965, .262); T['mag'] = drop(ax); g = cup((-.002, -.094, .083)); b = P((-.006, .083, .066), (.42, -.90, .0), (.86, .16, -.48), (46, 62, 36), (30, 26, 18), (-.74, -.20, .64))
+        T['l'] = [(0, L0, ''), (.24, away, ''), (.32, g, 'm'), (.585, g, 'm'), (.69, b, 'b'), (.803, b, 'b'), (.835, moved(b, shift((-.03, .025, .065))), ''), (.96, L0, '')]; rack(.040); hold((-.030, .080, .020, 22, 8, -32), (-.030, .035, .020, 6, 14, -16), .010)
+    elif w == 8:   # KT-21: kol taşıma sapının altında; sol el yandan girip çeker
+        T['mag'] = straight(); g = grab((-.020, -.105, .178), elbow=(-.45, -.62, .62)); b = pinch(H, 'l', (-.010, .110, -.112), (.55, -.35, .76), (.72, .30, -.62), (-.66, -.50, .55), index=(40, 58, 30))
+        left(g, after=[(.70, b, 'b'), (.803, b, 'b'), (.835, moved(b, shift((-.045, .000, .09))), ''), (.96, L0, '')]); rack(.070); hold((-.095, .165, -.150, 32, 14, -40), (-.040, .055, .010, 8, 12, -24), .012)
+    elif w == 4:   # Kartal: şarjör alttan; kurma kolunu sağ el çeker (bolt_hands)
+        T['mag'] = straight(); left(cup((-.010, .012, .066))); T['l'] += [(.70, L0, '')]; low = np.array((-.045, .070, .045, 17, 9, -44.)); hi = np.array((-.040, .075, .030, 9, 8, 25.))
+        T['hold'] = [(0, np.zeros(6)), (.11, low), (.27, low), (.50, low), (.585, low + (0, .010, .004, 4, 0, -3)), (.61, low), (.68, hi), (.80, hi + (0, -.004, .010, -2, 0, 0)), (.90, hi), (.985, np.zeros(6))]
+    elif w == 3:   # PM-12: dört fişek tek tek alttan sürülür, sonra kundak çekilir
+        port = np.array((0, -.062, .034)); sh = lambda p, k=0.: pinch(H, 'l', p, (.30, .92, .20), (.55, .10, -.82), (-.45, -.62, .64), curl=(40, 52, 26), index=(34, 44, 20), thumb=(44, 20, 12))
+        T['l'] = [(0, L0, '')]; T['shell'] = []; T['hold'] = [(0, np.zeros(6))]; a = np.array((-.050, .075, .045, 17, 9, -40.))
+        for i in range(4):
+            t = .055 + .17 * i; far = sh(port + (-.10, -.36, .10)); near = sh(port + (-.004, -.035, .026)); at = sh(port + (0, -.002, .010)); push = sh(port + (0, .016, -.030))
+            T['l'] += [(t, far, ''), (t + .070, near, ''), (t + .092, at, ''), (t + .118, push, ''), (t + .134, sh(port + (-.006, -.030, .010)), '')]; T['shell'] += [(t, t + .118)]
+            T['hold'] += [(t + .05, a), (t + .092, a), (t + .118, a + (0, .007, -.004, 2.5, 0, -2)), (t + .15, a)]
+        T['l'] += [(.735, far, ''), (.795, L0, 'b'), (1., L0, 'b')]; T['bolt'] = [(0, 0.), (.805, 0.), (.850, .085), (.865, .085), (.910, 0.)]
+        b = np.array((-.030, .040, .025, 6, 5, 8.)); T['hold'] += [(.79, b), (.850, b + (0, -.008, .014, -4, 0, 0)), (.910, b + (0, .008, -.014, 4, 0, 0)), (.985, np.zeros(6))]
+    return T
+
+PUMP_T = .62   # PM-12 atıştan sonra (sn); sesler Game.kt'de .25 ve .47
+def pump_frame(t):
+    b = float(hermite1([(.17, 0.), (.30, .085), (.35, .085), (.49, 0.)], t)); m = np.eye(4); m[2, 3] = b
+    h = hermite1([(.10, (0,) * 6), (.19, (-.012, .020, .010, 5, 2, 7)), (.31, (-.012, .012, .026, 1, 2, 7)), (.36, (-.012, .012, .026, 1, 2, 7)), (.49, (-.008, .020, -.006, 6, 1, 4)), (.62, (0,) * 6)], t)
+    return dict(l=moved(POSES[3]['l'], m), r=POSES[3]['r']), np.eye(4), m, hold_mat(h)
+def hold_mat(v):
+    m = np.eye(4); m[:3, :3] = rot((1, 0, 0), v[3]) @ rot((0, 1, 0), v[4]) @ rot((0, 0, 1), v[5]); m[:3, 3] = v[:3]; return m
+def bolt_mat(t):
+    m = about(BOLT_AXIS, rot((0, 0, 1), bolt_turn(t))); m[2, 3] += bolt_back(t); return m
+def bolt_hold(t):
+    k = ramp(t, .14, .40) - ramp(t, 1.05, 1.34); z = bolt_back(t); return hold_mat((-.035 * k, .035 * k, -.01 * k + z * .12, 5 * k - 20 * z, 7 * k, 24 * k))
+
+HIP = {0: (.10, -.135, -.44), 1: (.13, -.185, -.36), 2: (.13, -.19, -.33), 3: (.13, -.19, -.33), 4: (.12, -.17, -.38), 6: (.10, -.135, -.42), 7: (.10, -.145, -.42), 8: (.13, -.175, -.36), 9: (.125, -.18, -.34)}   # Renderer.kt HIP
+SHOULDER = {'l': (-.26, -.72, .02), 'r': (.34, -.66, .06)}
+def arm_dir(w, s, at, h):
+    """Kol, silah nasıl dönerse dönsün oyuncunun omzundan gelir: kameradaki hedef silah uzayına çevrilir."""
+    M = np.eye(4); M[:3, 3] = HIP[w]; M = M @ h; M[:3, 3] -= M[:3, :3] @ np.array((0, *GRIP[w])); return nrm(np.linalg.inv(M)[:3, :3] @ (np.array(SHOULDER[s]) - (M[:3, :3] @ np.asarray(at) + M[:3, 3])))
+def reload_frame(H, T, w, f):
+    """f anında: (eller, şarjör matrisi, sürgü matrisi, silahın hareketi). Matrisler silah uzayında, hareket avuç uzayında."""
+    h = hold_mat(hermite1(T['hold'], f)); v = hermite1(T['mag'], f); M = shift(v[:3], v[3], MAG.get(w, (0, 0, 0))); B = np.eye(4); B[2, 3] = float(hermite1(T['bolt'], f)); X = {'': np.eye(4), 'm': M, 'b': B}; ps = {}
+    for s in 'lr':
+        K = T[s]; i = max([j for j in range(len(K)) if K[j][0] <= f] or [0]); a = K[i]; b = K[min(i + 1, len(K) - 1)]; u = sm((f - a[0]) / (b[0] - a[0])) if b[0] > a[0] else 0.
+        A = moved(a[1], X[a[2]]); C = moved(b[1], X[b[2]])
+        for q, k in ((A, a), (C, b)):
+            if k[1] is not POSES[w][s]: q['elbow'] = arm_dir(w, s, q['at'], h)
+        r = mixp(A, C, u); r['n'] = nrm(A['n']) * (1 - u) + nrm(C['n']) * u; r['f'] = nrm(A['f']) * (1 - u) + nrm(C['f']) * u; r['elbow'] = nrm(A['elbow']) * (1 - u) + nrm(C['elbow']) * u; ps[s] = r
+    if w == 4:
+        t = .14 + (f - .605) * 3.1
+        if 0 <= t <= BOLT_T: ps['r'] = bolt_hands(H, t)['r']; B = bolt_mat(t)
+    if T['shell'] is not None:   # eldeki fişek şarjör kemiğiyle taşınır; elde yoksa ekran dışında
+        M = np.eye(4); M[:3, 3] = (0, -9, 0)
+        if any(a <= f < b for a, b in T['shell']):
+            p = ps['l']; h_ = H.hand('l', p); F = H.fingers('l', p, h_); u = [(F[f'{b}_03_l'] @ np.append(H.rest[f'{b}_04_leaf_l'], 1))[:3] for b in ('thumb', 'index', 'middle')]; M[:3, 3] = .45 * u[0] + .35 * u[1] + .20 * u[2]
+    return ps, M, B, h

@@ -34,6 +34,10 @@ $lines = [ordered]@{
     v_bomb_planted = 'Bomba kuruldu!'
     v_bomb_defused = 'Bomba imha edildi!'
     v_bomb_boom = 'Bomba patladı!'
+    v_kafa = 'Kafadan!'
+    v_seri_2 = 'İkili!'
+    v_seri_3 = 'Üçlü!'
+    v_seri_4 = 'Dörtlü!'
 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 foreach ($k in $lines.Keys) {

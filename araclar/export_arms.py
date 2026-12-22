@@ -1,6 +1,6 @@
 # Birinci şahıs kolları: tam ayrıntılı eller, her silah için ayrı tutuş (handpose.py).
 # Kullanım: blender -b --factory-startup --python export_arms.py -- <karakter.gltf> <arms.skn>
-# Klipler: fp_0 .. fp_10 (silah numarası; fp_5 bombalar, fp_10 bıçak) tek kare; fp_plant, fp_defuse (bomba kurma/imha), fp_bolt (Kartal kurma kolu), fp_throw (bomba fırlatma, kamera uzayında) çok kareli; köşeler silah uzayında, "gun" = kabza noktası.
+# Klipler: fp_0 .. fp_10 (silah numarası; fp_5 bombalar, fp_10 bıçak) tek kare; fp_plant, fp_defuse (bomba kurma/imha), fp_bolt (Kartal kurma kolu), fp_throw (bomba fırlatma, kamera uzayında), fp_pump (PM-12), fp_r0.. (doldurma, zaman 0..1) çok kareli; köşeler silah uzayında, "gun" = kabza noktası.
 import bpy, sys, os, struct, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handpose as hp
@@ -64,12 +64,14 @@ for i in used:
     # kol manşeti ve yen hafif bol dursun
     d = abs(p[0]) - abs(rest['hand_' + ('r' if p[0] > 0 else 'l')][0])
     if d < -.045: p = p + n * .008
+    if d < -.13: p[0] += (1 if p[0] > 0 else -1) * (d + .13) * .8   # yen uzar: kesik ucu ekrana girmez
     w = sorted(((x, b) for b, x in VW[i][0].items()), reverse=True)[:4]; t = sum(x for x, _ in w)
     w = [(x / t, b) for x, b in w] + [(0., 0)] * (4 - len(w))
     V.append([*p, *n, *np.clip(color(p), 0, 1), *[float(b) for _, b in w], *[x for x, _ in w]])
+BONES += ['mag', 'bolt', 'hold']; I4 = np.eye(4)   # silah parçaları: şarjör, sürgü (silah uzayı) ve silahın eldeki hareketi (avuç uzayı)
 H = hp.Hands(rest); clips = []
-def mats(ps):
-    M = {}
+def mats(ps, mag=I4, bolt=I4, hold=I4):
+    M = {'mag': mag, 'bolt': bolt, 'hold': hold}
     for s in 'lr':
         h = H.hand(s, ps[s]); M['hand_' + s] = h; M.update(H.fingers(s, ps[s], h))
         W = h[:3, :3] @ rest['hand_' + s] + h[:3, 3]
@@ -84,8 +86,13 @@ FPS = 24.
 for name, seq in (('fp_plant', hp.PLANT), ('fp_defuse', hp.DEFUSE)):   # bomba elde: tuşlara basma, kablo koparma
     clips.append((name, [mats(hp.bomb_hands(H, seq, i / FPS)) for i in range(int(seq['T'] * FPS) + 1)], np.eye(4), FPS))
 g4 = np.eye(4); g4[1, 3], g4[2, 3] = hp.GRIP[4]
-clips.append(('fp_bolt', [mats(hp.bolt_hands(H, i / 30)) for i in range(int(hp.BOLT_T * 30) + 1)], g4, 30.))
+clips.append(('fp_bolt', [mats(hp.bolt_hands(H, i / 30), I4, hp.bolt_mat(i / 30), hp.bolt_hold(i / 30)) for i in range(int(hp.BOLT_T * 30) + 1)], g4, 30.))
 thr = [hp.throw_frame(i / 40) for i in range(int(hp.THROW_T * 40) + 1)]; clips.append(('fp_throw', [mats(q[1]) for q in thr], [q[0] for q in thr], 40.))   # "gun": bombanın yeri
+g3 = np.eye(4); g3[1, 3], g3[2, 3] = hp.GRIP[3]; clips.append(('fp_pump', [mats(*hp.pump_frame(i / 40)) for i in range(int(hp.PUMP_T * 40) + 2)], g3, 40.))
+NR = 96   # doldurma: süreye oranlı, 0..1
+for wid in (0, 1, 2, 3, 4, 6, 7, 8, 9):
+    T = hp.reload_track(H, wid); gm = np.eye(4); gm[1, 3], gm[2, 3] = hp.GRIP[wid]
+    clips.append((f'fp_r{wid}', [mats(*hp.reload_frame(H, T, wid, i / NR)) for i in range(NR + 1)], gm, float(NR)))
 with open(a[1], 'wb') as f:
     f.write(b'SKN1' + struct.pack('<iiii', len(V), len(BONES), len(idx), len(clips)))
     for v in V: f.write(struct.pack('<17f', *v))

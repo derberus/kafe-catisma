@@ -61,6 +61,59 @@ class SkinModel(
     /** Belden aşağının dönüşü (radyan, sağa artı): yana yürürken bacaklar gidilen yöne bakar. */
     var legYaw = 0f
 
+    /** Vurulma sarsıntısı: gövde merminin gittiği yöne (modelin yatay ekseninde birim yön) devrilir, kafa ayrıca savrulur. Açılar radyan, 0 kapalı. */
+    var flinchX = 0f
+    var flinchZ = 0f
+    var flinchA = 0f
+    var flinchHead = 0f
+    /** Gövdeye uygulanan dönüş; eldeki silah da bununla döner (sütun öncelikli 4x4). */
+    val flinchMat = FloatArray(16)
+
+    private fun flinch(m: FloatArray) {
+        val px = m[1] * 0.98f + m[3]
+        val py = m[5] * 0.98f + m[7]
+        val pz = m[9] * 0.98f + m[11]
+        tip(flinchA, px, py, pz, flinchMat)
+        for (j in 1..13) turn(m, j, flinchMat)
+        if (flinchHead != 0f) {
+            val o = 4 * 12
+            tip(flinchHead, m[o + 1] * 1.53f + m[o + 3], m[o + 5] * 1.53f + m[o + 7], m[o + 9] * 1.53f + m[o + 11], headMat)
+            turn(m, 4, headMat)
+            turn(m, 5, headMat)
+        }
+    }
+    private val headMat = FloatArray(16)
+
+    /** (px,py,pz) çevresinde, tepeyi flinch yönüne deviren dönüş. */
+    private fun tip(a: Float, px: Float, py: Float, pz: Float, o: FloatArray) {
+        // Eksen = yukarı × yön
+        val ax = flinchZ
+        val az = -flinchX
+        val c = kotlin.math.cos(a)
+        val s = kotlin.math.sin(a)
+        val d = 1f - c
+        o[0] = c + ax * ax * d; o[4] = -az * s; o[8] = ax * az * d
+        o[1] = az * s; o[5] = c; o[9] = -ax * s
+        o[2] = ax * az * d; o[6] = ax * s; o[10] = c + az * az * d
+        o[12] = px - (o[0] * px + o[4] * py + o[8] * pz)
+        o[13] = py - (o[1] * px + o[5] * py + o[9] * pz)
+        o[14] = pz - (o[2] * px + o[6] * py + o[10] * pz)
+        o[3] = 0f; o[7] = 0f; o[11] = 0f; o[15] = 1f
+    }
+
+    private fun turn(m: FloatArray, j: Int, r: FloatArray) {
+        val o = j * 12
+        for (k in 0 until 4) {
+            val x = m[o + k]
+            val y = m[o + 4 + k]
+            val z = m[o + 8 + k]
+            val w = if (k == 3) 1f else 0f
+            m[o + k] = r[0] * x + r[4] * y + r[8] * z + r[12] * w
+            m[o + 4 + k] = r[1] * x + r[5] * y + r[9] * z + r[13] * w
+            m[o + 8 + k] = r[2] * x + r[6] * y + r[10] * z + r[14] * w
+        }
+    }
+
     private fun turnLegs(m: FloatArray) {
         // Kemikler: 0 kalça, 1 bel, 14.. bacaklar. Eksen kalçanın ortasından geçer.
         val px = m[1] * 0.95f + m[3]
@@ -111,6 +164,7 @@ class SkinModel(
             for (i in m.indices) m[i] = m[i] * fadeK + blend2[i] * (1f - fadeK)
         }
         if (legYaw != 0f) turnLegs(m)
+        if (flinchA != 0f) flinch(m)
         return m
     }
 
@@ -119,7 +173,7 @@ class SkinModel(
         val m = bones(c, t, loop)
         if (leftArmOff != null) {
             // Kol modelinde sol taraf kemiklerin ilk yarısıdır: önkol, el ve parmaklar bütün olarak kayar
-            for (j in 0 until nb / 2) {
+            for (j in 0 until (nb - 3) / 2) {
                 m[j * 12 + 3] += leftArmOff[0]
                 m[j * 12 + 7] += leftArmOff[1]
                 m[j * 12 + 11] += leftArmOff[2]
@@ -151,21 +205,12 @@ class SkinModel(
         }
     }
 
-    /** Sol elin ortası (avuç uzayında): klibin ilk karesinde el köşelerinin ortalaması. */
-    fun handCenter(c: Clip, gunInv: FloatArray, out: FloatArray) {
-        val tmp = FloatArray(nv * 10)
-        skin(c, 0f, false, tmp)
-        var sx = 0f; var sy = 0f; var sz = 0f; var n = 0
-        for (v in 0 until nv) {
-            if (base[v * 17 + 9].toInt() in 1 until nb / 2) {
-                sx += tmp[v * 10]; sy += tmp[v * 10 + 1]; sz += tmp[v * 10 + 2]; n++
-            }
-        }
-        if (n == 0) { out[0] = 0f; out[1] = 0f; out[2] = -0.3f; return }
-        sx /= n; sy /= n; sz /= n
-        out[0] = gunInv[0] * sx + gunInv[4] * sy + gunInv[8] * sz + gunInv[12]
-        out[1] = gunInv[1] * sx + gunInv[5] * sy + gunInv[9] * sz + gunInv[13]
-        out[2] = gunInv[2] * sx + gunInv[6] * sy + gunInv[10] * sz + gunInv[14]
+    /** Kol modelinin silah parçaları (son üç kemik): 0 şarjör, 1 sürgü (silah uzayında), 2 silahın eldeki hareketi (avuç uzayında). */
+    fun gunPart(c: Clip, t: Float, k: Int, out: FloatArray) {
+        val m = pose(c, t, false)
+        val o = (nb - 3 + k) * 12
+        for (r in 0 until 3) for (col in 0 until 4) out[col * 4 + r] = m[o + r * 4 + col]
+        out[3] = 0f; out[7] = 0f; out[11] = 0f; out[15] = 1f
     }
 
     /** Silahın eldeki duruşu (4x4, sütun öncelikli, OpenGL Matrix biçiminde). */

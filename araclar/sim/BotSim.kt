@@ -17,6 +17,8 @@ class Sounds {
     fun slideForward(rate: Float) {}
     fun weapon(kind: Int, volume: Float) {}
     fun step(volume: Float) {}
+    fun tail(kind: Int, indoor: Float, volume: Float) { said.merge(if (indoor > 0.5f) 51 else 50, 1, Int::plus) }
+    fun medal(level: Int) { said.merge(60 + level, 1, Int::plus) }
     fun hitTick() {}
     fun headDing() {}
     fun enemyPain(volume: Float, death: Boolean, voice: Boolean, flesh: Boolean) {}
@@ -43,6 +45,7 @@ fun main(args: Array<String>) {
     izgara(World())
     bomba()
     yeniler()
+    his()
     kontrol()
     takim()
 }
@@ -349,6 +352,35 @@ private fun yeniler() {
     repeat(4) { g.input.commands.add(Input.GRENADE); g.update(dt); seq.add(if (g.nadeOut) g.nadeKind else -1) }
     ok(seq == listOf(0, 1, 2, -1), "bomba sirasi $seq")
     println("DBG yeni sesler=${snd.said}")
+}
+
+/** Çatışma hissi: vurulma yönü, düşüş çeşitleri, düşen silah, seri öldürme yazısı, titreşim ve kapalı alan yankısı. */
+private fun his() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG his ${if (b) "tamam" else "HATA"}: $n")
+    val snd = Sounds(); val g = Game(snd); val p = g.player; var buzz = 0; g.onBuzz = { ms, a -> buzz++; if (ms !in 1..400 || a !in 1..255) ok(false, "titresim $ms $a") }
+    g.teamSize = 4; g.input.commands.add(Input.START_MED); g.update(dt); g.input.commands.add(Input.READY); g.update(dt)
+    val w0 = g.world
+    val (a, b) = run { for (a in w0.nodes) for (b in w0.nodes) { val d = hypot(a[0] - b[0], a[1] - b[1]); if (d in 4f..6f && w0.clear(a[0], 0.3f, a[1], b[0], 0.3f, b[1]) && w0.clear(a[0], 1.6f, a[1], b[0], 1.6f, b[1])) return@run a to b }; error("yer yok") }
+    p.give(Weapons.byId(4)!!); val clips = java.util.TreeSet<String>(); val awards = ArrayList<String>(); var fell = 0
+    val foes = g.fighters.filter { it.team == 1 }
+    for ((n, e) in foes.withIndex()) {
+        val turn = floatArrayOf(3.14f, 0f, 1.57f, -1.57f)[n]
+        g.input.fire = false; p.cooldown = 0f; p.pumping = false; p.mag[1] = 5
+        fun hold() { for (o in g.fighters) if (o !== p && o !== e && o.alive) { o.x = 1.5f; o.z = 1.5f; o.blindT = 1f }; p.hp = 100f; p.x = a[0]; p.z = a[1]; p.y = 0f; p.vx = 0f; p.vz = 0f
+            if (e.alive) { e.x = b[0]; e.z = b[1]; e.y = 0f; e.vx = 0f; e.vz = 0f; e.blindT = 1f; e.cooldown = 1f }; p.yaw = kotlin.math.atan2(b[0] - a[0], -(b[1] - a[1])); if (e.alive) e.yaw = p.yaw + turn; p.pitch = -0.09f }
+        repeat(3) { hold(); g.update(dt) }; g.input.aim = true; repeat(8) { hold(); g.update(dt) }; g.input.fire = true
+        val was = g.awardT; repeat(6) { hold(); g.update(dt) }; g.input.fire = false
+        if (!e.alive) { clips.add(e.deathClip); awards.add(if (g.awardT > was) g.award else "-") }
+        ok(!e.alive && e.hitT > 0f, "vuruldu $n ${e.deathClip} yon=%.2f,%.2f".format(e.hitX, e.hitZ))
+        repeat(60) { hold(); g.update(dt) }
+    }
+    ok(clips.size >= 3, "dusus cesitleri $clips"); ok(awards.drop(1) == listOf("İKİLİ!", "ÜÇLÜ!", "DÖRTLÜ!"), "seri $awards"); ok(buzz >= 6, "titresim $buzz")
+    fell = g.drops.count { it.rest && it.y < 1.2f }; ok(g.drops.size == 4 && fell == 4, "dusen silah ${g.drops.size}/$fell")
+    println("DBG his sesler=${snd.said}")
+    // Kapalı alan: her haritada çatı altında ve açıkta örnek
+    for (h in 0 until World.COUNT) { val q = Game(Sounds(), h); val r = q.world.indoor; q.input.commands.add(Input.START_MED); q.wantMap = h; if (h != 0) q.wantMode = Game.BOMB; q.update(dt); q.input.commands.add(Input.READY); q.update(dt)
+        var ic = 0; var dis = 0; for (n in q.world.nodes) { q.player.x = n[0]; q.player.z = n[1]; q.player.y = 0f; val m = Game::class.java.getDeclaredMethod("feelRoom"); m.isAccessible = true; m.invoke(q); if (q.indoorK > 0.5f) ic++ else dis++ }; println("DBG his harita $h kapali=$ic acik=$dis alan=${r.toList()}") }
 }
 
 /** El bombası: yol çizgisi gerçek atışla aynı mı, sokakta görünmez engele takılıyor mu, 6 saniye ve iptal çalışıyor mu. */

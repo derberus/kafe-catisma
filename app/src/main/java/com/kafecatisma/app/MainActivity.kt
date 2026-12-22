@@ -1,10 +1,16 @@
 package com.kafecatisma.app
 
 import android.app.Activity
+import android.content.Context
 import android.media.AudioManager
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -19,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var game: Game
     private lateinit var glView: GLSurfaceView
     private lateinit var hud: HudView
+    private val buzzer by lazy { Buzzer(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +82,7 @@ class MainActivity : Activity() {
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         hud = HudView(this, game)
+        game.onBuzz = buzzer::buzz
         hud.menu.onExit = { finishAndRemoveTask() }
         hud.menu.onIntro = { on -> if (on) sounds.introStart() else sounds.introStop() }
 
@@ -113,6 +121,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         sounds.release()
+        buzzer.release()
     }
 
     @Suppress("DEPRECATION")
@@ -131,4 +140,33 @@ class MainActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
         }
     }
+}
+
+/** Telefonun titreşimi: oyun döngüsünü bekletmemek için ayrı iş parçacığında çalışır. */
+private class Buzzer(context: Context) {
+    @Suppress("DEPRECATION")
+    private val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    private val on = vib?.hasVibrator() == true
+    private val thread = HandlerThread("titresim").also { it.start() }
+    private val handler = Handler(thread.looper)
+    private var until = 0L
+    private var power = 0
+
+    @Suppress("DEPRECATION")
+    fun buzz(ms: Int, amp: Int) {
+        if (!on) return
+        handler.post {
+            // Güçlü titreşim sürerken zayıf olan onu kesmesin
+            val now = SystemClock.uptimeMillis()
+            if (now < until && amp < power) return@post
+            until = now + ms
+            power = amp
+            try {
+                if (Build.VERSION.SDK_INT >= 26) vib?.vibrate(VibrationEffect.createOneShot(ms.toLong(), if (vib.hasAmplitudeControl()) amp else VibrationEffect.DEFAULT_AMPLITUDE))
+                else vib?.vibrate(ms.toLong())
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun release() { thread.quitSafely() }
 }
