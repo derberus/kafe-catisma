@@ -511,7 +511,19 @@ class World(val big: Boolean = false) {
             ghost(rx + 0.1f, 0.23f, z0 + 0.3f, rx + 1.1f, 1.1f, z0 + 3f)
             ghost(rx + 0.15f, 1.43f, z0 + 4f, rx + 1.05f, 2.2f, z1 - 0.4f)
             ghost(rx + 0.1f, 2.63f, z0 + 0.5f, rx + 1.1f, 3.3f, z0 + 2.5f)
+            ghost(rx + 0.3f, 0.23f, z0 + 4.2f, rx + 0.9f, 1.1f, z0 + 5.55f)       // variller
         }
+        // Sokaktaki küçük eşyalar: çöp kovası, varil, lastik, tüp, merdiven, el arabası, durak panosu
+        for (q in arrayOf(
+            floatArrayOf(12.6f, 6.2f, 0.27f, 1.05f), floatArrayOf(31.2f, 15.4f, 0.27f, 1.05f), floatArrayOf(43.4f, 15.4f, 0.27f, 1.05f),
+            floatArrayOf(5.8f, 24f, 0.27f, 1.05f), floatArrayOf(19.4f, 22f, 0.27f, 1.05f), floatArrayOf(60.7f, 8.1f, 0.3f, 0.92f),
+            floatArrayOf(61.3f, 8.6f, 0.3f, 0.92f), floatArrayOf(60.8f, 12f, 0.33f, 0.56f), floatArrayOf(23.2f, 43.3f, 0.33f, 0.38f),
+            floatArrayOf(38.4f, 32.5f, 0.15f, 0.6f), floatArrayOf(38.75f, 32.48f, 0.15f, 0.6f), floatArrayOf(9.3f, 41.4f, 0.3f, 1.4f),
+            floatArrayOf(7.75f, 40.6f, 0.25f, 1.3f), floatArrayOf(37.55f, 16.65f, 0.25f, 0.6f), floatArrayOf(37.5f, 20.4f, 0.22f, 0.75f),
+            floatArrayOf(24.67f, 31.6f, 0.26f, 0.5f)
+        )) ghost(q[0] - q[2], 0f, q[1] - q[2], q[0] + q[2], q[3], q[1] + q[2])
+        ghost(30.42f, 0.42f, 14.34f, 30.52f, 2.18f, 15.36f)
+
         // Yükleme alanı: sandık yığınları, varil, forklift
         crate(48.5f, 16f, 1.2f, 2)
         crate(49.8f, 16.2f, 1f)

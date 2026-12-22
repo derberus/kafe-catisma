@@ -129,7 +129,7 @@ def kusak(y0, y1, of, kare, n=24, w=None, col=.95):
     L = []
     for y, o in ((y0, of - .012), (y0 + .004, of), (y1 - .004, of), (y1, of - .012)): p = kesit(1, y, gt); ce, r = cevre(p, n); r = YUM(r, 2); a = np.arange(n) * 2 * math.pi / n; L.append(np.stack([ce[0] + np.cos(a) * (r + o), 0 * a + y, ce[1] + np.sin(a) * (r + o)], 1))
     L = f3(L)[::-1]; halkalar(L, kare, agirlik(L.reshape(-1, 3), gt, 6).reshape(4, n, 22) if w is None else w, col)
-kusak(1.115, 1.255, .020, 'bez'); kusak(.985, 1.035, .020, 'kayis')
+kusak(1.115, 1.255, .020, 'bez'); kusak(.985, 1.035, .034, 'kayis', w=np.stack([np.broadcast_to(tek('pelvis'), (24, 22))] * 4))
 def kutu(mrk, en, boy, der, yaw, kare, w, yan='bez', ust=1., n=12, col=1., ex=.35, egim=0.):
     """Köşeleri yuvarlak cep: ön yüzünde kare resmi, yanları bez. yaw 0: -z'ye bakar."""
     a = (np.arange(n) + .5) * 2 * math.pi / n; cx, cz = np.sign(np.cos(a)) * np.abs(np.cos(a)) ** ex, np.sign(np.sin(a)) * np.abs(np.sin(a)) ** ex; q = math.radians(yaw); M = np.array([[math.cos(q), 0, math.sin(q)], [0, 1, 0], [-math.sin(q), 0, math.cos(q)]]); L = []
