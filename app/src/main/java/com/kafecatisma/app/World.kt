@@ -776,10 +776,16 @@ class World {
         if (len < 1e-3f) return true
         val px = -dz / len * 0.32f
         val pz = dx / len * 0.32f
-        for (h in floatArrayOf(0.32f, 0.6f, 0.95f, 1.3f, 1.65f)) {
+        for (h in floatArrayOf(0.45f, 0.95f)) {
             if (!clear(ax, h, az, bx, h, bz)) return false
             if (!clear(ax + px, h, az + pz, bx + px, h, bz + pz)) return false
             if (!clear(ax - px, h, az - pz, bx - px, h, bz - pz)) return false
+        }
+        // İnce direk ve baş hizasındaki raflar ışınların arasından kaçar: yol boyunca gövdeyi de dene
+        val n = (len / 0.35f).toInt() + 1
+        for (i in 1..n) {
+            val k = i.toFloat() / n
+            if (blocked(ax + dx * k, az + dz * k, 0.33f, 0f, 1.75f)) return false
         }
         return true
     }
