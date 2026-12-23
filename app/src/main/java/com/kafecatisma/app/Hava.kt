@@ -72,6 +72,7 @@ object Hava {
     const val SHORE = 73f
     /** Uçaktan bu yarıçapın içinde atlanır; öbür kenarına gelen atılır. */
     const val JUMP_R = 57f
+    const val EJECT_R = 50f
     const val PLANE_Y = 90f
     const val PLANE_V = 11f
     const val GOAL = 20

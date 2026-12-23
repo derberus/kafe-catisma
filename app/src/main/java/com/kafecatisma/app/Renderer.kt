@@ -1450,7 +1450,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform4f(uTint, 0.8f * bright, 0.6f * bright, 0.25f * bright, 1f)
             } else {
                 GLES20.glUniform1f(uMatU, bodyMat)
-                if (gold) GLES20.glUniform4f(uTint, 3.4f * bright, 2.35f * bright, 0.75f * bright, 1f)
+                if (gold) GLES20.glUniform4f(uTint, 2.3f * bright, 1.55f * bright, 0.48f * bright, 1f)
                 else GLES20.glUniform4f(uTint, bright, bright, bright, 1f)
             }
             drawModelPart(p, lod)
@@ -1829,7 +1829,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.translateM(model, 0, m.x, m.y + 0.10f + 0.04f * sin(t * 2.2f + m.x), m.z)
             Matrix.rotateM(model, 0, t * 50f + m.z * 40f, 0f, 1f, 0f)
             Matrix.scaleM(model, 0, 1.45f, 1.45f, 1.45f)
-            drawGun(medModels[m.kind], vp, 1.2f + 0.2f * sin(t * 3f), bodyMat = 14f)
+            drawGun(medModels[m.kind], vp, 0.92f + 0.12f * sin(t * 3f), bodyMat = 14f)
         }
     }
 

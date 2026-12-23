@@ -2878,7 +2878,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.vz = lift.dz * 6f
             f.vy = 0f
             if (f === player) { sounds.wind(0.8f); windSound = 0.7f; showMsg("Yönünü yürüme düğmesiyle ver") }
-        } else if (f.air == Hava.FALLING && f.y < 78f) openChute(f)
+        } else if (f.air == Hava.FALLING && f.y < 85f) openChute(f)
     }
 
     private fun openChute(f: Fighter) {
@@ -2898,7 +2898,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.vx = 0f
             f.vz = 0f
             // Adanın öbür kenarına gelindi: hâlâ uçakta olan atılır
-            if (lift.run > Hava.JUMP_R || !lift.on) { leap(f); if (f === player) showMsg("Süre bitti, uçaktan atıldın!") }
+            if (lift.run > Hava.EJECT_R || !lift.on) { leap(f); if (f === player) showMsg("Süre bitti, uçaktan atıldın!") }
             return
         }
         val chute = f.air == Hava.CHUTE
@@ -2990,7 +2990,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val dx = sin(p.yaw) * cp
         val dy = sin(p.pitch)
         val dz = -cos(p.yaw) * cp
-        val ty = p.y + (if (p.air == Hava.CHUTE) 2.3f else 0.9f)
+        val ty = p.y + (if (p.air == Hava.IN_PLANE) -4f else if (p.air == Hava.CHUTE) 2.3f else 0.9f)
         world.raycast(p.x, ty, p.z, -dx, -dy, -dz, camR + 0.3f, camHit)
         val d = max(0.5f, (if (camHit.hit) camHit.t else camR + 0.3f) - 0.3f)
         camX = p.x - dx * d
@@ -3210,7 +3210,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (v > 0.03f) sounds.crate(v)
         for (i in 0..5) { val a = i * 1.047f; fx.chip(c.x + sin(a) * 0.8f, c.floor + 0.05f, c.z + cos(a) * 0.8f, sin(a) * 0.6f, 0.6f, cos(a) * 0.6f, 0) }
         // Yakındaki birkaç bot peşine düşer
-        for (f in fighters.filter { it.ai != null && it.alive && it.air == 0 && it.ai!!.state != B_FIGHT && dist(it.x, it.z, c.x, c.z) < 55f }.sortedBy { dist(it.x, it.z, c.x, c.z) }.take(3)) {
+        for (f in fighters.filter { it.ai != null && it.alive && it.air == 0 && it.ai!!.state != B_FIGHT && dist(it.x, it.z, c.x, c.z) < 70f }.sortedBy { dist(it.x, it.z, c.x, c.z) }.take(3)) {
             f.ai!!.holdT = 0f
             f.ai!!.state = B_PATROL
             botGoTo(f, c.x, c.z)
@@ -3283,7 +3283,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             s.gunT = 1.2f + Random.nextFloat()
             val d = if (fight) dist(b.x, b.z, s.lastX, s.lastZ) else 15f
             val gold = if (b.primary?.gold == true) 1 else if (b.side.gold) 0 else -1
-            val far = b.primary?.scope == true && d > 24f
+            val far = b.primary?.scope == true && d > 28f
             val w = if (gold >= 0 && !(far && b.side.id == 3)) gold else if (far) 1 else if (b.primary?.scope == true) 0 else 1
             if (b.slot != w) select(b, w)
         }
@@ -3299,7 +3299,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun havaGoal(b: Fighter): Boolean {
         val s = b.ai ?: return false
         val c = crate
-        if (c != null && !c.opened && dist(b.x, b.z, c.x, c.z) in 2f..50f && Random.nextFloat() < 0.45f) {
+        if (c != null && !c.opened && dist(b.x, b.z, c.x, c.z) in 2f..75f && Random.nextFloat() < 0.75f) {
             s.state = B_PATROL
             val n = spotNear(b, c.x, c.z, 1.6f, 4.5f, false) ?: return false
             botGoTo(b, n[0], n[1])
