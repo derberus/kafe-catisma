@@ -737,7 +737,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (p.protT > 0f && game.phase == Game.LIVE && !game.buyOpen) {
                 small.textAlign = Paint.Align.CENTER
                 small.color = Color.rgb(150, 230, 255)
-                c.drawText("Koruma: ${kotlin.math.ceil(p.protT).toInt()} sn", vw / 2f, 747f, small)
+                c.drawText("Koruma: ${kotlin.math.ceil(p.protT).toInt()} sn", vw / 2f, 640f, small)
                 small.color = Color.argb(230, 255, 255, 255)
             }
             val an = game.aimName
