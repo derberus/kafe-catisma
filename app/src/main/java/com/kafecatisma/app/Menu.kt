@@ -410,11 +410,12 @@ class Menu(private val context: Context, private val game: Game, private val pre
             "SİLAH DEĞİŞTİR" to "Alttaki kutuya dokun; bıçak düğmesi bıçağı çıkarır, tekrar dokun: silah",
             "BOMBALAR" to "Bomba düğmesine her dokunuş türü değiştirir; ateşe basılı tut, bırak: atılır",
             "SATIN AL" to "Round başında paranla silah al; rakip vurdukça para kazanırsın",
-            "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı"
+            "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı",
+            "PARAŞÜT" to "Uçaktan ATLA, yürüme düğmesiyle süzül; gazdan uzak dur, dumanlı sandığı aç"
         )
         for ((i, q) in t.withIndex()) {
-            val y = 126f + i * 90f
-            r.set(70f, y, vw - 70f, y + 78f)
+            val y = 126f + i * 84f
+            r.set(70f, y, vw - 70f, y + 74f)
             slab(c, r, DARK, ORANGE, (ease((pageT - i * 0.04f) / 0.3f) - 1f) * 300f)
             say(c, q.first, 104f, y + 51f, 32f, Color.rgb(255, 176, 92))
             fit(c, q.second, 440f, y + 50f, 29f, vw - 560f, Color.rgb(236, 240, 246))
