@@ -127,6 +127,17 @@ class Fx {
         }
     }
 
+    /** Yardım sandığının uzaktan görünen kızıl işaret dumanı. */
+    fun signal(x: Float, y: Float, z: Float, ground: Boolean) {
+        add().let {
+            it.x = x + rn(-0.15f, 0.15f); it.y = y + 0.15f; it.z = z + rn(-0.15f, 0.15f)
+            it.vx = rn(0.25f, 0.55f); it.vy = if (ground) rn(1.9f, 2.5f) else 0.4f; it.vz = rn(-0.15f, 0.15f)
+            it.drag = 0.10f; it.max = if (ground) rn(3.6f, 4.6f) else 2.2f; it.s0 = 0.28f; it.s1 = if (ground) 1.5f else 0.9f
+            it.tile = Random.nextInt(2); it.rot = rn(0f, 6.28f); it.spin = rn(-0.4f, 0.4f)
+            it.r = 0.95f; it.g = 0.30f; it.b = 0.16f; it.a = 0.62f
+        }
+    }
+
     /** Flaş bombası: bembeyaz parlama, birkaç kıvılcım ve ince duman. */
     fun flashPop(x: Float, y: Float, z: Float) {
         for (k in 0..1) add().let {

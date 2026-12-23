@@ -45,6 +45,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val nadeModels: Array<TexModel> = arrayOf(ModelLoader.loadMdl(ctx, "grenade"), ModelLoader.loadMdl(ctx, "sis"), ModelLoader.loadMdl(ctx, "flas"))
     /** Kurulan bomba (kendi modelimiz: araclar/build_bomb.py): gövde, kablolar, lamba ve ekran rakamları ayrı parçalar. */
     private val bombModel: TexModel = ModelLoader.loadMdl(ctx, "bomb")
+    // Paraşüt türü (kendi modellerimiz: araclar/build_hava.py)
+    private val planeModel = ModelLoader.loadMdl(ctx, "ucak")
+    private val propeller = ModelLoader.loadMdl(ctx, "pervane")
+    private val chuteModel = ModelLoader.loadMdl(ctx, "parasut")
+    private val crateChute = ModelLoader.loadMdl(ctx, "parasut2")
+    private val crateModel = ModelLoader.loadMdl(ctx, "yardim")
+    private val medModels = Array(3) { ModelLoader.loadMdl(ctx, "saglik$it") }
+    private val airModels: List<TexModel> = listOf(planeModel, propeller, chuteModel, crateChute, crateModel) + medModels
     private val bombDigits = Array(10) { n -> bombModel.parts.firstOrNull { it.mat == 100 + n } }
     private val fxBmp: Bitmap = ctx.assets.open("tex/fx.png").use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().also { o -> o.inPremultiplied = false })!!
@@ -76,6 +84,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var mapWorld: World? = null
     private val mapTex = ArrayList<Int>()
     private val mapBuf = ArrayList<Int>()
+    private val small20 = FloatArray(16).also { Matrix.setIdentityM(it, 0); Matrix.scaleM(it, 0, 0.05f, 0.05f, 0.05f) }
     private val small200 = FloatArray(16).also { Matrix.setIdentityM(it, 0); Matrix.scaleM(it, 0, 0.005f, 0.005f, 0.005f) }
 
     private fun picture(path: String): Bitmap {
@@ -196,6 +205,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uniform vec4 uBlob;
         uniform vec4 uFl;
         uniform vec3 uFlC;
+        // Sis: başlangıç, bitiş, en çok; rengi; zehirli gazın ortası, yarıçapı ve koyuluğu
+        uniform vec3 uFog;
+        uniform vec3 uFogC;
+        uniform vec4 uGaz;
         varying vec3 vW;
         varying vec3 vN;
         varying vec3 vC;
@@ -263,6 +276,19 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (t.a < 0.4) discard;
                 base = t.rgb * vC * uTint.rgb * 1.25;
                 leaf = 1.0;
+            } else if (m == 20.0) {
+                // Ada zemini: resmin üç kanalı çimen, toprak ve kum ayrıntısı; köşe rengi (toprak, kum, parlaklık)
+                vec3 t = texture2D(uTex, vUV).rgb;
+                vec3 t2 = texture2D(uTex, vUV * 0.21 + 0.37).rgb;
+                vec3 q = vC * uTint.rgb;
+                float g = t.r * 0.72 + t2.r * 0.28;
+                vec3 cim = mix(vec3(0.115, 0.165, 0.055), vec3(0.43, 0.47, 0.20), smoothstep(0.12, 0.92, g)) * (0.78 + 0.44 * t2.g);
+                vec3 top = vec3(0.44, 0.35, 0.25) * (0.42 + 0.95 * t.g + 0.25 * t2.g);
+                vec3 kum = vec3(0.72, 0.62, 0.45) * (0.50 + 0.70 * t.b + 0.28 * t2.b);
+                base = mix(cim, top, smoothstep(0.36, 0.64, q.r + (t.g - g) * 0.55));
+                base = mix(base, kum, smoothstep(0.34, 0.66, q.g + (t.b - g) * 0.45)) * q.b;
+                // Suyun kıyıda bıraktığı ıslak kum
+                base *= mix(0.55, 1.0, smoothstep(-1.05, -0.55, vW.y));
             } else if (m == 13.0) {
                 // Harita dokusu: yüzeyin yönüne göre dünya koordinatından doku koordinatı
                 vec3 an = abs(n);
@@ -353,8 +379,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 }
                 float sp = pow(max(dot(n, normalize(uSun + V)), 0.0), 48.0);
                 col += vec3(1.0, 0.95, 0.85) * sp * spec * sh;
-                float fog = smoothstep(20.0, 130.0, length(uCam - vW));
-                col = mix(col, vec3(0.74, 0.81, 0.90), fog * 0.75);
+                float gd = length(vW.xz - uGaz.xy) - uGaz.z;
+                col = mix(col, vec3(0.36, 0.44, 0.14) * (0.6 + 0.6 * dot(col, vec3(0.333))), smoothstep(-0.5, 7.0, gd) * uGaz.w * smoothstep(400.0, 90.0, gd));
+                col = mix(col, uFogC, smoothstep(uFog.x, uFog.y, length(uCam - vW)) * uFog.z);
             }
             // Namlu ateşi ve patlamanın çevreyi aydınlatması
             vec3 fl = uFl.xyz - vW;
@@ -477,7 +504,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var sMat = 0
     private val soldierTex = IntArray(2)
     private var sB = 0
-    private val frameLoc = Array(2) { IntArray(5) }
+    private val frameLoc = Array(2) { IntArray(8) }
     private var skyProg = 0
     private var skyR = 0
     private var skyU = 0
@@ -561,7 +588,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         sMat = GLES20.glGetUniformLocation(skinProg, "uMat")
         sB = GLES20.glGetUniformLocation(skinProg, "uB")
         armKey = null
-        val fn = arrayOf("uL", "uIn", "uCam", "uFl", "uFlC")
+        val fn = arrayOf("uL", "uIn", "uCam", "uFl", "uFlC", "uFog", "uFogC", "uGaz")
         for ((k, pr) in intArrayOf(prog, skinProg).withIndex()) for (i in fn.indices) frameLoc[k][i] = GLES20.glGetUniformLocation(pr, fn[i])
         skyProg = link(SKY_VS, SKY_FS)
         skyR = GLES20.glGetUniformLocation(skyProg, "uR")
@@ -576,7 +603,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         cube.box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f, 0xFFFFFF, -1f)
         cubeVbo = upload(cube.buffer())
         // Silah modelleri ve dokuları
-        for (m in gunModels.toList() + propModels.toList() + nadeModels + bombModel) {
+        for (m in gunModels.toList() + propModels.toList() + nadeModels + bombModel + airModels) {
             if (m == null) continue
             for (part in m.parts) {
                 part.vbo = upload(part.data)
@@ -968,7 +995,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.multiplyMM(mvp, 0, shMat, 0, small200, 0)
             GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0)
             for (c in cityParts) {
-                if (c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22) continue // ince teller ve uzak cepheler
+                if (c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22 || c.flag in 5..7) continue // ince teller ve uzak cepheler
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
                 GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_SHORT, false, 24, 0)
                 if (c.flag == 1) {
@@ -1030,7 +1057,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val b = c.box!!
             val dx = max(0f, max(b[0] - eye[0], eye[0] - b[3]))
             val dz = max(0f, max(b[2] - eye[2], eye[2] - b[5]))
-            val d2 = dx * dx + dz * dz
+            val dy = max(0f, eye[1] - b[4])
+            val d2 = dx * dx + dz * dz + dy * dy
             // Uzaktaki cephelerin kabartması yerine tek düz resim çizilir (üçgen sayısı yarıya iner)
             // Eşyalar üç kademe: yakın, orta, uzak. Dürbünle bakınca kademeler uzağa kayar.
             val skip = when (c.flag) {
@@ -1050,22 +1078,26 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             while (j >= 0 && a[j].key > c.key) { a[j + 1] = a[j]; j-- }
             a[j + 1] = c
         }
+        var wide = false
         for (c in a) {
             if (c.key >= 1e9f) break
+            // Uzak dağlar ve açık deniz 1/20 m ölçüsünde saklanır
+            val far = c.flag == 5 || c.flag == 6
+            if (far != wide) { wide = far; setModel(if (far) small20 else small200, vp) }
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, c.texId)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
             GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_SHORT, false, 24, 0)
             GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_BYTE, true, 24, 8)
             GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 24, 12)
             GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_UNSIGNED_BYTE, true, 24, 20)
-            GLES20.glUniform1f(uMatU, when (c.flag) { 1 -> 15f; 2 -> 16f; 4 -> 19f; else -> 14f })
+            GLES20.glUniform1f(uMatU, when (c.flag) { 1 -> 15f; 2 -> 16f; 4, 6 -> 19f; 7 -> 20f; else -> 14f })
             drawPart(c)
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         bindVbo(cubeVbo)
     }
 
-    private val CITY = arrayOf("city", "city2", "city3", "city4")
+    private val CITY = arrayOf("city", "city2", "city3", "city4", "city5")
     private var seaT = 0f
     private val NEAR2 = 24f * 24f
     private val ITEM_NEAR2 = 7f * 7f
@@ -1222,7 +1254,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val p = game.player
         val w = p.weapon
         val fov = if (game.aiming) w.zoomFov else 72f
-        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.08f, if (game.world.id >= World.LIMAN) 320f else 150f)
+        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, if (p.air > 0) 0.3f else 0.08f, if (wd.id == World.ADA) 1400f else if (wd.id >= World.LIMAN) 320f else 150f)
         Matrix.perspectiveM(projVm, 0, 52f, aspect, 0.01f, 10f)
 
         // Kamera: ölünce yere çöker
@@ -1264,6 +1296,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform3f(l[2], ex, eyeY, ez)
             GLES20.glUniform4f(l[3], fl[0], fl[1], fl[2], fl[3])
             GLES20.glUniform3f(l[4], fl[4], fl[4] * 0.68f, fl[4] * 0.36f)
+            // Yükseldikçe sis seyrelir: uçaktan adanın tamamı görünür
+            val hy = if (wd.id == World.ADA) ((eyeY - 8f) / 40f).coerceIn(0f, 1f) else 0f
+            if (wd.id == World.ADA) GLES20.glUniform3f(l[5], 20f + 60f * hy, 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 130f, 0.75f)
+            GLES20.glUniform3f(l[6], 0.74f, 0.81f, 0.90f)
+            if (wd.id == World.ADA) GLES20.glUniform4f(l[7], Hava.CX, Hava.CZ, Hava.GAS_R, 0.55f) else GLES20.glUniform4f(l[7], 0f, 0f, 1e5f, 0f)
         }
 
         // Harita (büyük haritada binalar önce: arkalarındaki yer boyanmaz)
@@ -1306,6 +1343,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 // Kendi bedenin yalnızca dışarıdan bakarken görünür
                 if (f === p && spec == null) continue
                 if (f === spec && game.specInside) continue
+                if (f.air == Hava.IN_PLANE) continue
+                if (f.open > 0f && inView(f.x, f.y + 3f, f.z, 5f)) drawChute(f)
                 if (!inView(f.x, f.y + 0.9f, f.z, 1.5f)) continue
                 drawBlob(f)
                 drawFighter(f, dt)
@@ -1316,6 +1355,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             drawTracers()
             drawCasings()
             drawGrenades()
+            if (game.mode == Game.DROP) drawHava()
             drawBomb()
             fxBegin(ex, eyeY, ez)
             game.fx.writeParts()
@@ -1332,7 +1372,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
 
         // Eldeki silah: kendi derinliğiyle, duvara girmesin
-        if (game.phase != Game.MENU && p.alive && !(game.aiming && w.scope) && game.useFrac <= 0f) {
+        if (game.phase != Game.MENU && p.alive && spec == null && p.air == 0 && !(game.aiming && w.scope) && game.useFrac <= 0f) {
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
             Matrix.invertM(camWorld, 0, view, 0)
             if (game.nadeOut || game.throwT > 0f) { game.gunDrawn = false; drawNadeView() }
@@ -1391,7 +1431,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Geçerli model matrisinde dokulu silahı çizer; sonra küp tamponuna döner. */
-    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, mag: FloatArray? = null, bolt: FloatArray? = null, hideMag: Boolean = false, bodyMat: Float = 12f, lod: Int = 0) {
+    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, mag: FloatArray? = null, bolt: FloatArray? = null, hideMag: Boolean = false, bodyMat: Float = 12f, lod: Int = 0, gold: Boolean = false) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
         for (p in m.parts) {
@@ -1410,7 +1450,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 GLES20.glUniform4f(uTint, 0.8f * bright, 0.6f * bright, 0.25f * bright, 1f)
             } else {
                 GLES20.glUniform1f(uMatU, bodyMat)
-                GLES20.glUniform4f(uTint, bright, bright, bright, 1f)
+                if (gold) GLES20.glUniform4f(uTint, 3.4f * bright, 2.35f * bright, 0.75f * bright, 1f)
+                else GLES20.glUniform4f(uTint, bright, bright, bright, 1f)
             }
             drawModelPart(p, lod)
         }
@@ -1430,7 +1471,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun lodAt(x: Float, z: Float, near: Float, mid: Float): Int {
         val dx = x - eye[0]
         val dz = z - eye[2]
-        val d2 = (dx * dx + dz * dz) * lodK
+        // Havadan bakınca yükseklik de sayılır
+        val h = if (eye[1] > 12f) eye[1] - 2f else 0f
+        val d2 = (dx * dx + dz * dz + h * h) * lodK
         return if (d2 < near * near) 0 else if (d2 < mid * mid) 1 else 2
     }
 
@@ -1474,10 +1517,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** İskeletli asker: hıza göre yürür/koşar, eğilir, ölünce yere yığılır; elinde gerçek silah modeli. */
     private fun drawFighter(f: Fighter, dt: Float) {
         val using = f.alive && game.bomb.user === f
-        val moving = f.speedNow > 0.4f && !using
+        val moving = f.speedNow > 0.4f && !using && f.air == 0
         val hold = when (f.weapon.id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; else -> "" }
         val clipName = when {
             !f.alive -> f.deathClip
+            f.air == Hava.FALLING -> "fall"
+            f.air == Hava.CHUTE -> "chute"
             f.crouch > 0.5f -> (if (moving) "crouchwalk" else "crouch") + hold
             f.speedNow > 3.4f -> "run$hold"
             f.speedNow > 2.0f -> "jog$hold"
@@ -1533,6 +1578,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Bacağından vurulan biraz çöker
         Matrix.translateM(model, 0, f.x, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f), f.z)
         Matrix.rotateM(model, 0, -Math.toDegrees(f.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+        if (f.air == Hava.CHUTE) Matrix.rotateM(model, 0, chuteLean(f), 0f, 0f, 1f)
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
         val ally = f.team == game.player.team
         val kit = min(f.team, 1)
@@ -1580,7 +1626,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
 
         // Elindeki silah (ölünce yere düşer: Game.drops)
-        if (f.alive) {
+        if (f.alive && f.air == 0) {
             soldier.gun(clip, f.animT, loop, gunMat)
             val fc = soldier.fadeClip
             if (fc != null && soldier.fadeK > 0f && f.prevClip.substringAfter('_', "") == clipName.substringAfter('_', "")) {
@@ -1598,7 +1644,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 // kabza elin içinde
                 if (w.id == 10) Matrix.rotateM(model, 0, -62f, 1f, 0f, 0f) // bıçağın ucu ileri bakar
                 Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-                drawGun(gm, vp, lod = lodAt(f.x, f.z, 3.5f, 14f))
+                drawGun(gm, vp, lod = lodAt(f.x, f.z, 3.5f, 14f), gold = w.gold)
                 if (f.flash > 0f) {
                     addFlash(w, gm, f)
                 }
@@ -1712,6 +1758,81 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Paraşütle süzülürken yana yatma (derece): dönüşe ve hafif salınıma göre. */
+    private fun chuteLean(f: Fighter): Float {
+        val rt = f.vx * cos(f.yaw) + f.vz * sin(f.yaw)
+        return -rt * 1.6f + 3f * sin(System.nanoTime() / 1000000L % 100000L * 0.0016f + f.team)
+    }
+
+    /** Açılan, açık duran ya da yere inince sönen paraşüt. o: açıklık. */
+    private fun canopy(m: TexModel, x: Float, y: Float, z: Float, yaw: Float, lean: Float, o: Float, down: Boolean, s: Float) {
+        Matrix.setIdentityM(model, 0)
+        if (down) {
+            // Sönerken arkaya yığılır
+            Matrix.translateM(model, 0, x, y * o - 0.4f * (1f - o), z)
+            Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+            Matrix.translateM(model, 0, 0f, 0f, 2.6f * (1f - o))
+            Matrix.scaleM(model, 0, s, s * (0.06f + 0.94f * o * o), s)
+        } else {
+            Matrix.translateM(model, 0, x, y, z)
+            Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, lean, 0f, 0f, 1f)
+            val k = 0.18f + 0.82f * smooth(o)
+            Matrix.scaleM(model, 0, s * k, s * (0.7f + 0.3f * o), s * k)
+        }
+        drawGun(m, vp, 1f, bodyMat = 14f)
+    }
+
+    private fun drawChute(f: Fighter) = canopy(chuteModel, f.x, f.y + 1.40f, f.z, -Math.toDegrees(f.yaw.toDouble()).toFloat(), if (f.air > 0) chuteLean(f) else 0f, f.open, f.air == 0, 1f)
+
+    private fun drawPlane(a: Plane) {
+        if (!a.on || !inView(a.x, a.y, a.z, 14f)) return
+        val yaw = -Math.toDegrees(a.yaw.toDouble()).toFloat()
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, a.x, a.y, a.z)
+        Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+        drawGun(planeModel, vp, 1f, bodyMat = 18f)
+        for (k in -1..1 step 2) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, a.x, a.y, a.z)
+            Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+            Matrix.translateM(model, 0, 3.6f * k, 1.35f, -4.3f)
+            Matrix.rotateM(model, 0, a.spin * k, 0f, 0f, 1f)
+            drawGun(propeller, vp, 1f, bodyMat = 14f)
+        }
+    }
+
+    /** Uçaklar, yardım sandığı ve yerdeki sağlık malzemeleri. */
+    private fun drawHava() {
+        drawPlane(game.lift)
+        drawPlane(game.cargo)
+        val c = game.crate
+        if (c != null && inView(c.x, c.y + 2.5f, c.z, 5f)) {
+            if (c.landed || c.y < 25f) drawDisc(c.x, c.floor + 0.012f, c.z, if (c.landed) 1.15f else 0.9f, if (c.landed) 0.55f else 0.4f)
+            val lean = if (c.landed) 0f else 5f * sin(c.sway * 1.3f)
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, c.x, c.y, c.z)
+            Matrix.rotateM(model, 0, lean, 0f, 0f, 1f)
+            // Açılan sandık boşalır, son saniyede yere gömülür
+            if (c.opened && c.life < 1f) Matrix.scaleM(model, 0, 1f, max(0.02f, c.life), 1f)
+            drawGun(crateModel, vp, if (c.opened) 0.6f else 1.05f, bodyMat = 14f)
+            if (c.chute > 0f) canopy(crateChute, c.x, c.y + Crate.TALL, c.z, 0f, lean, c.chute, c.landed, 0.85f)
+        }
+        val t = System.nanoTime() / 1000000L % 100000L * 0.001f
+        for (m in game.meds) {
+            if (m.wait > 0f || !inView(m.x, m.y + 0.2f, m.z, 0.5f)) continue
+            val dx = m.x - eye[0]
+            val dz = m.z - eye[2]
+            if (dx * dx + dz * dz > 45f * 45f || eye[1] > 25f) continue
+            drawDisc(m.x, m.y + 0.012f, m.z, 0.28f, 0.45f)
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, m.x, m.y + 0.10f + 0.04f * sin(t * 2.2f + m.x), m.z)
+            Matrix.rotateM(model, 0, t * 50f + m.z * 40f, 0f, 1f, 0f)
+            Matrix.scaleM(model, 0, 1.45f, 1.45f, 1.45f)
+            drawGun(medModels[m.kind], vp, 1.2f + 0.2f * sin(t * 3f), bodyMat = 14f)
+        }
+    }
+
     private fun drawGrenades() {
         for (g in game.grenades) {
             Matrix.setIdentityM(model, 0)
@@ -1731,7 +1852,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.rotateM(model, 0, g.roll, 0f, 0f, 1f)
             Matrix.translateM(model, 0, 0f, -gripY(g.w.id) - 0.04f, -gripZ(g.w.id) * 0.5f)
             // Alınabilecek silah hafifçe parlar
-            drawGun(gm, vp, if (g === game.pick) 1.7f + 0.5f * sin(System.nanoTime() / 1000000L % 100000L * 0.007f) else 1f, lod = lodAt(g.x, g.z, 3f, 9f))
+            drawGun(gm, vp, if (g === game.pick) 1.7f + 0.5f * sin(System.nanoTime() / 1000000L % 100000L * 0.007f) else 1f, lod = lodAt(g.x, g.z, 3f, 9f), gold = g.w.gold)
         }
         // Tüten sis kutusu yerde yatar
         for (g in game.clouds) {
@@ -2071,7 +2192,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val gm = gunModels[w.id]
         if (gm != null) {
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-            drawGun(gm, vv, 1.1f, magMat, boltMat)
+            drawGun(gm, vv, 1.1f, magMat, boltMat, gold = w.gold)
             // Kırmızı nokta yalnızca göz nişangâhın arkasındayken görünür
             if (w.id == 8 && adsK > 0.75f) part(0f, DOT_Y, DOT_Z, 0.0017f, 0.0017f, 0.0004f, rgb(255, 36, 24), 10f, vv)
             if (relF >= 0f && (w.id == 3 || w.id == 0)) {

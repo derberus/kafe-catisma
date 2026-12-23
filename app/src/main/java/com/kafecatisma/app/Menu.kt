@@ -160,14 +160,22 @@ class Menu(private val context: Context, private val game: Game, private val pre
         }
     }
 
+    /** Büyük ada iki üç kişiyle boş kalır: kişi sayısı da yükselir (oyuncu yine değiştirebilir). */
+    private fun toDrop() {
+        if (game.wantMode != Game.DROP && game.teamSize < 3) game.teamSize = 4
+        game.wantMode = Game.DROP
+    }
+
     private fun tapPlay(x: Float, y: Float) {
         for (i in cards.indices) if (cards[i].contains(x, y)) {
             game.wantMap = i
+            // Zehirli Ada yalnız paraşüt türünde oynanır, o tür de yalnız orada
+            if (i == World.ADA) toDrop() else if (game.wantMode == Game.DROP) game.wantMode = Game.NORMAL
             // İlk haritada bomba bölgesi yok: seçilirse tür takım savaşına döner
             if (i == World.CARSI && game.wantMode == Game.BOMB) game.wantMode = Game.NORMAL
             chosen()
         }
-        for (i in modes.indices) if (modes[i].contains(x, y)) { game.wantMode = i; game.wantMap = game.nextMap; chosen() }
+        for (i in modes.indices) if (modes[i].contains(x, y)) { if (i == Game.DROP) toDrop() else game.wantMode = i; game.wantMap = game.nextMap; chosen() }
         for (i in 0..3) if (teams[i].contains(x, y)) { game.teamSize = i + 1; chosen() }
         for (i in 0..2) if (diffs[i].contains(x, y)) { diff = i; chosen() }
         if (bStart.contains(x, y)) {
@@ -332,7 +340,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             line.color = if (on) ORANGE else Color.argb(90, 255, 255, 255)
             c.drawRect(q.left, q.top, q.right, q.bottom, line)
             // Köşe etiketi
-            val tag = if (i == World.CARSI && bomb) "BOMBA MODU YOK" else World.SIZES[i]
+            val tag = if (i == World.CARSI && bomb) "BOMBA MODU YOK" else if (i == World.ADA) "PARAŞÜT MODU" else World.SIZES[i]
             font.textSize = 22f
             val tw = font.measureText(tag) + 28f
             fill.color = Color.argb(200, 10, 12, 18)
@@ -350,6 +358,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             Game.BOMB -> arrayOf("10 round oynanır: 5'inde sen kurarsın, 5'inde rakip kurar.", "Kuran takım bombayı patlatırsa, savunan takım imha ederse roundu alır.")
             Game.FFA -> arrayOf("Takım yok, herkes birbirine rakip. Ölen birkaç saniye sonra yeniden doğar.", "Bütün silahlar bedava. İlk ${5 + game.teamSize * 5} öldürmeye ulaşan kazanır.")
             Game.PISTOL -> arrayOf("Takım savaşı, ama yalnız tabanca ve bomba var.", "5 roundu ilk alan takım maçı kazanır.")
+            Game.DROP -> arrayOf("Uçaktan atla, paraşütle istediğin yere in. Adanın çevresi zehirli gaz!", "Gökten altın silahlı sandık iner. İlk ${Hava.GOAL} öldürme ya da 10 dakikanın lideri kazanır.")
             Game.RACE -> arrayOf("Herkes birbirine rakip. Her öldürmede eline sıradaki silah gelir.", "${Game.LADDER.size} silahın hepsini bitiren kazanır; sonuncusu bıçak!")
             else -> arrayOf("Rakip takımın hepsini vuran roundu alır.", "5 roundu ilk alan takım maçı kazanır.")
         }

@@ -44,6 +44,12 @@ class Sounds(context: Context) {
     private val rifleId: Int
     private val shotgunId: Int
     private val lmgId: Int
+    // Paraşüt türü
+    private val planeId: Int
+    private val windId: Int
+    private val chuteId: Int
+    private val crateId: Int
+    private val healIds: IntArray
     private val stepIds: IntArray
     private val tickId: Int
     private val dingId: Int
@@ -166,7 +172,20 @@ class Sounds(context: Context) {
         boomId = load(dir, "boom.wav", synthExplosion())
         clinkId = load(dir, "clink.wav", synthClink())
         lmgId = load(dir, "lmg.wav", synthShot(61, 1.2f, 200f, 10f, 4.5f, 32.0, 130.0, 5.0, 1.0f, 1.0f, 0.95f, 1.2f, 2.7f))
+        planeId = load(dir, "ucak.wav", synthPlane())
+        windId = load(dir, "ruzgar.wav", synthWind())
+        chuteId = load(dir, "parasut.wav", synthChute())
+        crateId = load(dir, "sandik.wav", synthCrate())
+        healIds = IntArray(3) { load(dir, "ilac_$it.wav", synthHeal(it)) }
     }
+
+    /** Uçak ve rüzgâr kısa parçalar hâlinde art arda çalınır; uçları yumuşaktır, birbirine karışır. */
+    fun plane(volume: Float) { pool.play(planeId, volume, volume, 1, 0, 1f) }
+    fun wind(volume: Float) { pool.play(windId, volume, volume, 1, 0, 0.92f + Random.nextFloat() * 0.16f) }
+    fun chute(volume: Float) { pool.play(chuteId, volume, volume, 2, 0, 1f) }
+    fun crate(volume: Float) { pool.play(crateId, volume, volume, 2, 0, 1f) }
+    /** Sağlık malzemesi: 0 hap, 1 sargı, 2 çanta. */
+    fun heal(kind: Int, volume: Float) { pool.play(healIds[kind.coerceIn(0, 2)], volume, volume, 2, 0, 1f) }
 
     fun shot() { pool.play(shotId, 1f, 1f, 3, 0, 0.9f + Random.nextFloat() * 0.08f) }
     fun click(volume: Float = 1f) { pool.play(clickId, volume, volume, 1, 0, 1f) }
@@ -708,6 +727,88 @@ class Sounds(context: Context) {
             idx = (idx + 1) % delay
         }
         return out
+    }
+
+    /** Başı ve sonu yumuşak: üst üste binen parçalar kesintisiz duyulur. */
+    private fun soften(a: FloatArray, t: Float) {
+        val n = (t * sr).toInt()
+        for (i in 0 until n) { val k = i.toFloat() / n; a[i] *= k; a[a.size - 1 - i] *= k }
+    }
+
+    /** Pervaneli uçak: iki motorun homurtusu ve pervane çırpması. */
+    private fun synthPlane(): FloatArray {
+        val out = FloatArray((1.2f * sr).toInt())
+        val rnd = Random(71)
+        val w = (2 * PI).toFloat()
+        var lp = 0f
+        for (i in out.indices) {
+            val t = i.toFloat() / sr
+            var v = 0f
+            for (h in 1..7) v += (sin(w * 75f * h * t) + sin(w * 77.5f * h * t + h)) / (h + 0.6f)
+            lp += (rnd.nextFloat() * 2f - 1f - lp) * 0.12f
+            out[i] = v * (0.75f + 0.25f * sin(w * 25f * t)) + lp * 1.4f
+        }
+        normalize(out, 1.2f)
+        soften(out, 0.4f)
+        return out
+    }
+
+    private fun synthWind(): FloatArray {
+        val out = FloatArray((1.2f * sr).toInt())
+        val rnd = Random(72)
+        var lp = 0f
+        var lp2 = 0f
+        for (i in out.indices) {
+            lp += (rnd.nextFloat() * 2f - 1f - lp) * 0.09f
+            lp2 += (lp - lp2) * 0.2f
+            out[i] = lp2 * (0.8f + 0.2f * sin(i.toFloat() / sr * 9f))
+        }
+        normalize(out, 1f)
+        soften(out, 0.45f)
+        return out
+    }
+
+    /** Kumaşın hışırdayıp gerilmesi. */
+    private fun synthChute(): FloatArray {
+        val out = FloatArray((0.95f * sr).toInt())
+        val rnd = Random(73)
+        for (k in 0..4) swish(out, k * 0.07f, 0.13f, 0.5f + k * 0.12f, rnd)
+        hit(out, 0.40f, floatArrayOf(62f, 95f, 140f), 11f, 1.1f, 1.5f, rnd)
+        swish(out, 0.44f, 0.45f, 0.8f, rnd)
+        return normalize(out, 1.6f)
+    }
+
+    /** Ağır tahta sandığın yere oturması. */
+    private fun synthCrate(): FloatArray {
+        val out = FloatArray((0.8f * sr).toInt())
+        val rnd = Random(74)
+        hit(out, 0f, floatArrayOf(58f, 92f, 171f), 10f, 0.8f, 1.6f, rnd)
+        hit(out, 0.01f, floatArrayOf(310f, 455f, 720f), 26f, 0.6f, 0.6f, rnd)
+        hit(out, 0.17f, floatArrayOf(75f, 240f, 390f), 20f, 0.5f, 0.5f, rnd)
+        return normalize(out, 1.8f)
+    }
+
+    private fun synthHeal(kind: Int): FloatArray {
+        val out = FloatArray(((if (kind == 0) 0.9f else 1.6f) * sr).toInt())
+        val rnd = Random(75 + kind)
+        when (kind) {
+            // Hap kutusunun tıkırtısı ve kapağı
+            0 -> {
+                for (k in 0..8) hit(out, 0.03f + k * 0.045f + rnd.nextFloat() * 0.02f, floatArrayOf(1900f + rnd.nextFloat() * 900f, 3100f), 90f, 0.6f, 0.35f + rnd.nextFloat() * 0.3f, rnd)
+                hit(out, 0.62f, floatArrayOf(850f, 1500f), 60f, 0.9f, 0.9f, rnd)
+            }
+            // Bezin sarılışı
+            1 -> for (k in 0..4) swish(out, 0.02f + k * 0.3f, 0.24f, 0.7f + (k % 2) * 0.25f, rnd)
+            // Çantanın mandalı, fermuar
+            else -> {
+                hit(out, 0f, floatArrayOf(1200f, 2300f), 70f, 0.8f, 0.9f, rnd)
+                hit(out, 0.12f, floatArrayOf(1050f, 2050f), 70f, 0.8f, 0.8f, rnd)
+                for (k in 0..15) swish(out, 0.3f + k * 0.03f, 0.028f, 0.8f, rnd)
+                swish(out, 0.95f, 0.3f, 0.8f, rnd)
+                swish(out, 1.25f, 0.3f, 0.7f, rnd)
+            }
+        }
+        return normalize(out, 1.3f)
     }
 
     /** Metal parçaların çarpması: sönümlenen sinüsler + kısa gürültü. */

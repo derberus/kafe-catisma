@@ -32,6 +32,11 @@ class Sounds {
     fun casing(volume: Float, rate: Float) {}
     fun hurt() {}
     fun say(what: Int, volume: Float, rate: Float) { said.merge(what, 1, Int::plus) }
+    fun plane(volume: Float) { said.merge(70, 1, Int::plus) }
+    fun wind(volume: Float) { said.merge(71, 1, Int::plus) }
+    fun chute(volume: Float) { said.merge(72, 1, Int::plus) }
+    fun crate(volume: Float) { said.merge(73, 1, Int::plus) }
+    fun heal(kind: Int, volume: Float) { said.merge(74 + kind, 1, Int::plus) }
     fun mission(what: Int) { said.merge(20 + what, 1, Int::plus) }
     fun beep(volume: Float, rate: Float) { said.merge(30, 1, Int::plus) }
     fun announce(winner: Int) { said.merge(10 + winner, 1, Int::plus) }
@@ -43,6 +48,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { modKurallari(); modMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
@@ -161,7 +167,7 @@ private fun bombaKurallari() {
             g.update(dt); t += dt
         }
     }
-    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2) }
+    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2, false) }
     fun go(g: Game, s: Int) { val a = g.world.sites[s]; val n = g.world.nodes.first { it[0] > a[0] + 0.5f && it[1] > a[1] + 0.5f && it[0] < a[2] - 0.5f && it[1] < a[3] - 0.5f }; g.player.x = n[0]; g.player.z = n[1]; g.player.y = 0f }
     fun plant(g: Game, s: Int) { go(g, s); freeze(g, 0.1f); g.input.use = true; freeze(g, 3.8f); g.input.use = false }
     var g = fresh(1)
@@ -396,7 +402,7 @@ private fun his() {
     fell = g.drops.count { it.rest && it.y < 1.2f }; ok(g.drops.size == 4 && fell == 4, "dusen silah ${g.drops.size}/$fell")
     println("DBG his sesler=${snd.said}")
     // Kapalı alan: her haritada çatı altında ve açıkta örnek
-    for (h in 0 until World.COUNT) { val q = Game(Sounds(), h); val r = q.world.indoor; q.input.commands.add(Input.START_MED); q.wantMap = h; if (h != 0) q.wantMode = Game.BOMB; q.update(dt); q.input.commands.add(Input.READY); q.update(dt)
+    for (h in 0 until World.ADA) { val q = Game(Sounds(), h); val r = q.world.indoor; q.input.commands.add(Input.START_MED); q.wantMap = h; if (h != 0) q.wantMode = Game.BOMB; q.update(dt); q.input.commands.add(Input.READY); q.update(dt)
         var ic = 0; var dis = 0; for (n in q.world.nodes) { q.player.x = n[0]; q.player.z = n[1]; q.player.y = 0f; val m = Game::class.java.getDeclaredMethod("feelRoom"); m.isAccessible = true; m.invoke(q); if (q.indoorK > 0.5f) ic++ else dis++ }; println("DBG his harita $h kapali=$ic acik=$dis alan=${r.toList()}") }
 }
 
@@ -444,7 +450,7 @@ private fun yerden() {
     lay(6, 0.9f, 9, 30); step(40); g.input.commands.add(Input.GRENADE); step(5); ok(g.nadeOut && g.pick == null, "bomba eldeyken dugme yok"); g.input.commands.add(Input.CANCEL_NADE); step(5)
     take(); ok(p.side.id == 6 && p.primary?.id == 4 && p.weapon.id == 6 && p.mag[0] == 9 && g.drops.any { it.w.id == 0 }, "tabanca yerine TK-9")
     g.drops.clear(); val e = g.fighters.first { it.team == 1 }; e.give(Weapons.byId(8)!!); e.mag[1] = 4; e.slot = 2
-    val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, e, 500f, p, false, false, 1f, 0f, 2)
+    val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, e, 500f, p, false, false, 1f, 0f, 2, false)
     ok(g.drops.size == 1 && g.drops[0].w.id == 8 && g.drops[0].mag == 4, "bicakla olenin tufegi duser")
     // Duvarın arkasındaki alınmaz
     var walls = 0; var bad = 0
@@ -549,7 +555,7 @@ private fun modKurallari() {
         if (live) { g.input.commands.add(Input.READY); g.update(dt) }
         return g
     }
-    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2) }
+    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2, false) }
     /** Botlar kör ve uzakta bekler. */
     fun calm(g: Game, sec: Float) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; if (f.alive) f.hp = 100f }; g.update(dt); t += dt } }
 
@@ -595,10 +601,105 @@ private fun modKurallari() {
     calm(g, 9f); ok(g.round == 2 && g.fighters.none { it.primary != null }, "ikinci roundda da yalniz tabanca")
 }
 
+/** Paraşüt türünün kuralları: uçak, atlayış, iniş, gaz, sağlık, sandık, kazanma. */
+private fun havaKurallari() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG hava ${if (b) "tamam" else "HATA"}: $n")
+    fun start(size: Int, seed: Int = 0): Game {
+        val g = Game(Sounds()); g.teamSize = size
+        g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+        return g
+    }
+    fun hurt(g: Game, f: Fighter, d: Float, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, d, by, false, false, 1f, 0f, 2, false) }
+    fun rad(f: Fighter) = hypot(f.x - Hava.CX, f.z - Hava.CZ)
+    fun calm(g: Game, sec: Float, each: () -> Unit = {}) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f } }; g.update(dt); each(); t += dt } }
+    // Oyuncu hiç atlamaz: alanın sonunda atılır, kendi paraşütüyle iner
+    var g = start(4); var p = g.player
+    ok(g.world.id == World.ADA && g.phase == Game.LIVE && g.fighters.size == 8 && g.fighters.all { it.air == Hava.IN_PLANE }, "herkes ucakta basladi")
+    ok(g.fighters.all { it.side.id == 1 && it.primary?.id == 4 && it.meds.sum() == 6 && it.nades[0] == 1 }, "herkeste ayni silah ve saglik")
+    ok(!g.canBuy && g.goal == 20 && g.spec === p, "magaza yok, hedef 20, kamera disarida")
+    val r0 = hypot(g.lift.x - Hava.CX, g.lift.z - Hava.CZ); ok(r0 > Hava.GAS_R, "ucak alanin disindan girer %.0f m".format(r0))
+    g.input.commands.add(Input.LEAP); g.update(dt); ok(p.air == Hava.IN_PLANE, "alan disinda atlanmaz")
+    var inPlane = 0f; val seen = java.util.TreeSet<Int>(); calm(g, 18f) { if (p.air == Hava.IN_PLANE) inPlane += dt; seen.add(p.air) }
+    ok(p.air > Hava.IN_PLANE && rad(p) < Hava.GAS_R, "atlamayan alanin icinde atildi (%.1f sn, r=%.0f)".format(inPlane, rad(p)))
+    var fall = 0f; calm(g, 25f) { if (p.air > 0) fall += dt; seen.add(p.air) }
+    ok(p.air == 0 && p.y < 0.2f && p.alive && p.hp == 100f && seen.toList() == listOf(0, 1, 2, 3), "yere sag salim indi (%.1f sn) $seen".format(fall))
+    ok(g.fighters.all { it.air == 0 && rad(it) < Hava.GAS_R && !g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }, "botlar da alanin icine indi"); ok(g.spec == null && p.open == 0f, "kamera goze dondu")
+    var near = 99f; for (a in g.fighters) for (b in g.fighters) if (a !== b) near = minOf(near, hypot(a.x - b.x, a.z - b.z)); println("DBG hava en yakin iki kisi %.0f m".format(near))
+    // İstediği yerde atlar ve yön verir: her çatının, ağacın üstüne inmeyi dene
+    var bad = 0; var worst = ""; val tops = ArrayList<Float>(); val rnd = java.util.Random(5)
+    (0 until 220).forEach { _ ->
+        p.x = 20f + rnd.nextFloat() * 120f; p.z = 20f + rnd.nextFloat() * 120f; p.y = 16f; p.vx = 0f; p.vz = 0f; p.vy = -5f; p.air = Hava.CHUTE; p.open = 1f
+        if (rad(p) > Hava.SHORE) return@forEach
+        val x0 = p.x; val z0 = p.z; var n = 0; while (p.air > 0 && n++ < 600) { g.fighters.forEach { it.blindT = 1f }; p.hp = 100f; g.update(dt) }
+        tops.add(p.y); if (p.air > 0 || g.world.blocked(p.x, p.z, 0.33f, p.y, p.y + 1.75f)) { bad++; worst = "%.1f,%.1f -> %.1f,%.1f,%.1f".format(x0, z0, p.x, p.y, p.z) }
+    }
+    ok(bad == 0, "her yere inilir (${tops.size} deneme, cati ${tops.count { it > 1f }}, sikisan $bad $worst)")
+    // Çatıdan düşünce ölünmez, gaz can alır
+    fun put(x: Float, z: Float) { p.x = x; p.z = z; p.y = 0f; p.vx = 0f; p.vz = 0f; p.hp = 100f; p.protT = 0f; p.gasT = 0f }
+    put(80f, 80f + 66f); calm(g, 5.05f) { p.z = 146f; p.x = 80f }; val h5 = p.hp; ok(h5 in 50f..90f && g.gasIn > 3f, "gaz 5 saniyede can %.0f".format(h5))
+    var td = 5f; calm(g, 25f) { if (p.alive) { p.z = 146f; p.x = 80f; td += dt } }; ok(p.deaths == 1 && td in 8f..25f && g.fighters.none { it.kills > 0 }, "gazda %.0f sn sonra oldu, kimseye yazilmadi".format(td)); ok(g.feed.any { it.icon == Game.I_GAS } || g.diedInGas, "gaz mesaji")
+    calm(g, 1f); ok(p.alive, "yeniden dogdu"); calm(g, 16f); ok(p.air == 0 && rad(p) < Hava.GAS_R && p.hp == 100f, "parasutle geri indi")
+    // Sağlık malzemeleri
+    p.protT = 0f; g.meds.forEach { it.wait = 999f }; put(80f, 98f); p.hp = 40f; g.input.commands.add(Input.HEAL + 1); calm(g, Hava.MED_TIME[1] + 0.1f); ok(p.hp == 70f && p.meds[1] == 2, "sargi +30 (${p.hp})")
+    g.input.commands.add(Input.HEAL); calm(g, Hava.MED_TIME[0] + 0.1f); val h1 = p.hp; calm(g, 4f); ok(h1 < 73f && p.hp > h1 + 12f && p.meds[0] == 1, "agri kesici yavas yavas (${h1.toInt()} -> ${p.hp.toInt()})")
+    p.regen = 0f; p.hp = 20f; g.input.commands.add(Input.HEAL + 2); calm(g, 1f); ok(p.healT > 0f && p.hp == 20f, "kit zaman alir"); g.input.fire = true; calm(g, 0.1f); g.input.fire = false; calm(g, 0.1f); ok(p.healT <= 0f && p.meds[2] == 1, "atese basinca iptal, malzeme durur")
+    g.input.commands.add(Input.HEAL + 2); calm(g, Hava.MED_TIME[2] + 0.1f); ok(p.hp == 100f && p.meds[2] == 0, "kit cani doldurur"); g.input.commands.add(Input.HEAL + 1); calm(g, 0.1f); ok(p.healT <= 0f && g.medNote == "Canın dolu", "dolu canda kullanilmaz")
+    val md = g.meds.first(); md.wait = 0f; md.x = p.x; md.z = p.z; md.y = p.y; val k0 = p.meds[md.kind]; calm(g, 0.1f); ok(p.meds[md.kind] == k0 + 1 && md.wait > 0f, "yerden malzeme alindi")
+    // Yardım sandığı
+    var wait = 0f; var hi = 0f; while (g.crate == null && wait < 120f) { calm(g, 0.5f) { p.hp = 100f }; wait += 0.5f }; val c = g.crate!!; ok(c.y > 40f && g.marks[3].dist >= 0f, "sandik ucaktan atildi (%.0f sn bekledi)".format(wait))
+    var ft = 0f; while (!c.landed && ft < 30f) { calm(g, 0.1f) { p.hp = 100f }; hi = maxOf(hi, c.y); ft += 0.1f }; ok(c.landed && c.y < 0.3f && g.world.blocked(c.x, c.z, 0.3f, 0f, 1f), "sandik indi (%.0f sn), icinden gecilmez".format(ft))
+    val side = listOf(0f to 1.3f, 1.3f to 0f, 0f to -1.3f, -1.3f to 0f).first { !g.world.blocked(c.x + it.first, c.z + it.second, 0.34f, 0f, 1.75f) }
+    if (!c.opened) { put(c.x + side.first, c.z + side.second); g.input.commands.add(Input.SLOT_PISTOL); calm(g, 0.05f); ok(g.nearCrate, "yaninda AC dugmesi"); g.input.commands.add(Input.PICK); calm(g, 0.05f)
+        ok(c.opened && p.side.gold && p.slot == 0 && p.mag[0] == p.side.mag && p.primary?.id == 4, "altin silah: ${p.side.name}"); ok(p.meds.sum() >= 4 && p.nades[0] == 2 && g.drops.any { it.w.id == 1 }, "malzeme verildi, eski silah yere dustu") }
+    p.protT = 0f; val gw = p.side; calm(g, 11f) { p.hp = 100f }; ok(g.crate == null && !g.world.blocked(c.x, c.z, 0.3f, 0f, 1f) && g.world.shut == -1, "sandik kayboldu, yer acildi"); ok(p.side === gw, "altin silah kalir")
+    // Yere düşen silahı alma: makineli yedek yuvaya
+    g.drops.clear(); p.protT = 0f; g.input.fire = true; val m0 = p.mag[0]; calm(g, 0.6f) { p.hp = 100f }; g.input.fire = false; ok(p.mag[0] < m0, "altin silah ates eder")
+    // Kazanma
+    p.kills = 19; val v = g.fighters.first { it !== p && it.alive && it.air == 0 }; v.protT = 0f; hurt(g, v, 500f, p); ok(p.kills == 20 && g.champion === p && g.phase == Game.ROUND_END, "20 oldurme kazandirir")
+    calm(g, 6f); ok(g.phase == Game.MATCH_END, "mac sonu"); g.input.commands.add(Input.TO_MENU); g.update(dt); ok(g.phase == Game.MENU && p.air == 0 && !g.lift.on && g.crate == null, "menude temiz")
+    g = start(1); g.fighters[1].kills = 3; g.phaseT = 1f; calm(g, 1.2f); ok(g.champion === g.fighters[1] && g.phase == Game.ROUND_END, "sure dolunca en cok vuran kazanir")
+    g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 50f, "parasut elle acildi"); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; calm(g, 3f); ok(p.z < z0 - 12f, "ileri suzuldu %.0f m".format(z0 - p.z)); println("DBG hava sesler=${g.sounds()} y0=$a0")
+}
+private fun Game.sounds(): Any { val f = Game::class.java.getDeclaredField("sounds"); f.isAccessible = true; return (f.get(this) as Sounds).said }
+
+/** Botlar paraşüt türünü kendi başına oynar: süre, kazanan, gaz, malzeme, sandık, takılma. */
+private fun havaMaclari() {
+    val dt = 1f / 30f
+    val jobs = ArrayList<IntArray>(); for (s in 1..4) for (d in 0..2) jobs.add(intArrayOf(s, d))
+    jobs.parallelStream().forEach { (size, diff) ->
+        val g = Game(Sounds()); g.teamSize = size
+        g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY + diff); repeat(4) { g.update(dt) }
+        var t = 0f; var guard = 0; var stuck = 0; var samples = 0; var gas = 0f; var gasDead = 0; var heals = 0; var opened = 0; var crates = 0; var goldT = 0f; var far = 0f; var all = 0f; var roof = 0f; var first = -1f; var last: Crate? = null; var wasOpen = false; val heal = HashMap<Fighter, Boolean>(); val dead = HashMap<Fighter, Boolean>()
+        val pos = HashMap<Fighter, FloatArray>(); val still = HashMap<String, Int>(); var contact = 0f; var maxQuiet = 0f; var quiet = 0f
+        while (g.phase != Game.MATCH_END && guard++ < 30000) {
+            g.update(dt); if (g.phase != Game.LIVE) continue
+            t += dt
+            val c = g.crate; if (c !== last) { if (c != null) crates++; last = c; wasOpen = false }; if (c != null && c.opened && !wasOpen) { opened++; wasOpen = true }
+            if (g.fighters.any { it.ai?.state == Game.B_FIGHT }) { contact += dt; quiet = 0f } else { quiet += dt; maxQuiet = maxOf(maxQuiet, quiet) }
+            if (first < 0f && g.fighters.any { it.deaths > 0 }) first = t
+            for (f in g.fighters) {
+                if (heal[f] != true && f.healT > 0f) heals++; heal[f] = f.healT > 0f
+                if (dead[f] != true && !f.alive && f.gasT > 0f) gasDead++; dead[f] = !f.alive
+                if (!f.alive || f.air > 0 || f.ai == null) continue
+                all += dt; if (f.gasT > 0f) gas += dt; if (f.weapon.gold) goldT += dt; if (f.weapon.scope) far += dt; if (f.y > 1.9f) roof += dt
+            }
+            if (guard % 180 == 0) for (f in g.fighters) {
+                val s = f.ai ?: continue; if (!f.alive || f.air > 0) { pos.remove(f); continue }
+                val o = pos[f]; if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f && f.healT <= 0f) { stuck++; still.merge("${(f.x / 2).toInt() * 2},${(f.z / 2).toInt() * 2}", 1, Int::plus) } }
+                pos[f] = floatArrayOf(f.x, f.z)
+            }
+        }
+        val rank = g.ranking()
+        println("DBG havamac kisi=${size * 2} zorluk=$diff sure=%.0f ilk olum=%.0f birinci=${rank[0].name}:${rank[0].kills} toplam=${g.fighters.sumOf { it.kills }} temas=%%%.0f sessiz=%.0f takilma=$stuck/$samples gaz=%%%.1f gazolum=$gasDead sarma=$heals sandik=$opened/$crates altin=%%%.0f durbun=%%%.0f cati=%%%.1f yer=${still.entries.sortedByDescending { it.value }.take(3)}".format(t, first, contact / t * 100, maxQuiet, gas / all * 100, goldT / all * 100, far / all * 100, roof / all * 100))
+        if (t < 60f || rank[0].kills == 0 && size > 1 || stuck > samples / 12 + 3 || gas / all > 0.05f) println("DBG havamac HATA kisi=${size * 2} zorluk=$diff")
+    }
+}
+
 /** Botlar takımsız türleri kendi başına oynar: süre, kazanan, takılma, doğar doğmaz görülme. Oyuncu yerinde durur. */
 private fun modMaclari() {
     val dt = 1f / 30f
-    val jobs = ArrayList<IntArray>(); for (m in intArrayOf(Game.FFA, Game.RACE)) for (map in 0 until World.COUNT) for (s in intArrayOf(2, 4)) jobs.add(intArrayOf(m, map, s)); jobs.add(intArrayOf(Game.PISTOL, World.KARLI, 3))
+    val jobs = ArrayList<IntArray>(); for (m in intArrayOf(Game.FFA, Game.RACE)) for (map in 0 until World.ADA) for (s in intArrayOf(2, 4)) jobs.add(intArrayOf(m, map, s)); jobs.add(intArrayOf(Game.PISTOL, World.KARLI, 3))
     jobs.parallelStream().forEach { (m, map, size) ->
         val g = Game(Sounds()); g.teamSize = size
         g.input.commands.add(Input.MAP + map); g.input.commands.add(Input.MODE + m); g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }

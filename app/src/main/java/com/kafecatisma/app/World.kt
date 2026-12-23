@@ -44,6 +44,8 @@ interface MapData {
     val SITES: String
     val LIGHTS: String
     val INDOOR: FloatArray
+    /** Kapı ağızlarındaki ek yürüme noktaları (x z). */
+    val NODES: String get() = ""
 }
 
 /** Haritaya yerleşik 3B model (araba vb.): model sırası Renderer.propModels ile aynı. yaw derece. */
@@ -82,14 +84,16 @@ class World(val id: Int = 0) {
         const val MEYDAN = 1
         const val LIMAN = 2
         const val KARLI = 3
-        const val COUNT = 4
-        val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN", "KARLI ÜS")
+        /** Yalnız paraşüt türünde oynanır. */
+        const val ADA = 4
+        const val COUNT = 5
+        val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN", "KARLI ÜS", "ZEHİRLİ ADA")
         /** Menüdeki köşe etiketi. */
-        val SIZES = arrayOf("KÜÇÜK", "BÜYÜK", "BÜYÜK", "ORTA")
-        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi", "Dağ başında kışla, hangar, radar")
+        val SIZES = arrayOf("KÜÇÜK", "BÜYÜK", "BÜYÜK", "ORTA", "ÇOK BÜYÜK")
+        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi", "Dağ başında kışla, hangar, radar", "Köy, orman, karakol; çevresi zehirli gaz")
     }
     /** Büyük haritaların verisi (Map2.kt, Map3.kt); ilk harita kodla kurulur. */
-    val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; KARLI -> Map4; else -> null }
+    val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; KARLI -> Map4; ADA -> Map5; else -> null }
     val big = data != null
     val boxes = ArrayList<Box>()
     val solids = ArrayList<Box>()
@@ -596,6 +600,36 @@ class World(val id: Int = 0) {
         outer = solids.filter { it.x0 < 0f || it.z0 < 0f || it.x1 > W || it.z1 > D }.toTypedArray()
     }
 
+    /** Oyun sırasında konan ya da kaldırılan kutu (yardım sandığı). */
+    fun put(b: Box, on: Boolean) {
+        for (j in cellZ(b.z0 - 0.06f)..cellZ(b.z1 + 0.06f)) for (i in cellX(b.x0 - 0.06f)..cellX(b.x1 + 0.06f)) {
+            val k = j * gw + i
+            cells[k] = if (on) cells[k] + b else cells[k].filter { it !== b }.toTypedArray()
+        }
+    }
+
+    /** Sandığın altında kalan yürüme noktası: yol oradan geçirilmez. */
+    var shut = -1
+
+    /** Havadan inenin değeceği yükseklik: direk ve ağaç gövdesi gibi ince şeylerin tepesine konulmaz. */
+    fun landAt(x: Float, z: Float, r: Float, feetY: Float): Float {
+        var g = 0f
+        for (j in cellZ(z - r)..cellZ(z + r)) for (i in cellX(x - r)..cellX(x + r)) for (b in cells[j * gw + i]) {
+            if (b.y1 > feetY + 0.45f || b.x1 - b.x0 < 0.9f && b.z1 - b.z0 < 0.9f) continue
+            if (x + r <= b.x0 || x - r >= b.x1 || z + r <= b.z0 || z - r >= b.z1) continue
+            g = max(g, b.y1)
+        }
+        return g
+    }
+
+    /** Bu noktanın üstü göğe kadar açık mı? */
+    fun openSky(x: Float, z: Float, r: Float): Boolean {
+        for (j in cellZ(z - r)..cellZ(z + r)) for (i in cellX(x - r)..cellX(x + r)) for (b in cells[j * gw + i]) {
+            if (b.y1 > 0.3f && x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) return false
+        }
+        return true
+    }
+
     /** Bu noktanın karesindeki kutular (6 cm payla). */
     fun near(x: Float, z: Float) = cells[cellZ(z) * gw + cellX(x)]
 
@@ -791,11 +825,15 @@ class World(val id: Int = 0) {
     private fun buildBigNodes() {
         nodes.clear()
         nodes.add(floatArrayOf(attackSpawns[0][0], attackSpawns[0][1]))
+        val doors = data!!.NODES
+        if (doors.isNotEmpty()) for (d in rows(doors)) if (!blocked(d[0], d[1], 0.34f, 0f, 1.7f)) nodes.add(d)
         var gz = 7.4f
         while (gz < D - 6.4f) {
             var gx = 7.4f
             while (gx < W - 6.4f) {
-                if (!blocked(gx, gz, 0.55f, 0f, 1.7f) && !blocked(gx, gz, 0.55f, 0.15f, 1.7f) && groundAt(gx, gz, 0.3f, 0.2f) < 0.3f) nodes.add(floatArrayOf(gx, gz))
+                // Adada botlar gazın içinde dolaşmaz
+                val safe = id != ADA || (gx - Hava.CX) * (gx - Hava.CX) + (gz - Hava.CZ) * (gz - Hava.CZ) < (Hava.GAS_R - 3f) * (Hava.GAS_R - 3f)
+                if (safe && !blocked(gx, gz, 0.55f, 0f, 1.7f) && !blocked(gx, gz, 0.55f, 0.15f, 1.7f) && groundAt(gx, gz, 0.3f, 0.2f) < 0.3f) nodes.add(floatArrayOf(gx, gz))
                 gx += 2.4f
             }
             gz += 2.4f
@@ -926,7 +964,7 @@ class World(val id: Int = 0) {
             val ux = nodes[u][0]
             val uz = nodes[u][1]
             for (v in links[u]) {
-                if (pDone[v]) continue
+                if (pDone[v] || v == shut && v != to) continue
                 val vx = nodes[v][0]
                 val vz = nodes[v][1]
                 var c = sqrt((ux - vx) * (ux - vx) + (uz - vz) * (uz - vz))

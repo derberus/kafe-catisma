@@ -45,7 +45,7 @@ jobs:
       - name: Harita dökümü (önizleme için)
         continue-on-error: true
         run: |
-          kotlinc app/src/main/java/com/kafecatisma/app/World.kt app/src/main/java/com/kafecatisma/app/Map2.kt app/src/main/java/com/kafecatisma/app/Map3.kt app/src/main/java/com/kafecatisma/app/Map4.kt araclar/WorldDump.kt -include-runtime -d wd.jar
+          kotlinc app/src/main/java/com/kafecatisma/app/World.kt app/src/main/java/com/kafecatisma/app/Map2.kt app/src/main/java/com/kafecatisma/app/Map3.kt app/src/main/java/com/kafecatisma/app/Map4.kt app/src/main/java/com/kafecatisma/app/Map5.kt app/src/main/java/com/kafecatisma/app/Hava.kt araclar/WorldDump.kt -include-runtime -d wd.jar
           java -cp wd.jar com.kafecatisma.app.WorldDumpKt > world_dump.txt
 
       - uses: actions/upload-artifact@v4
@@ -76,7 +76,7 @@ jobs:
       - name: Bot denemesi
         run: |
           K=app/src/main/java/com/kafecatisma/app
-          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Weapons.kt $K/Effects.kt $K/SoundQueue.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
+          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Map5.kt $K/Hava.kt $K/Weapons.kt $K/Effects.kt $K/SoundQueue.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
           timeout 240 java -cp sim.jar com.kafecatisma.app.BotSimKt
 
   # Bomba kurma modunun kuralları, büyük harita ve botların bu modda oynayışı
@@ -85,13 +85,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harita: [1, 2, 3, mod]
+        harita: [1, 2, 3, mod, hava]
     steps:
       - uses: actions/checkout@v5
       - name: Bomba denemesi
         run: |
           K=app/src/main/java/com/kafecatisma/app
-          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Weapons.kt $K/Effects.kt $K/SoundQueue.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
+          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Map5.kt $K/Hava.kt $K/Weapons.kt $K/Effects.kt $K/SoundQueue.kt $K/Game.kt araclar/sim/BotSim.kt -include-runtime -d sim.jar
           timeout 240 java -cp sim.jar com.kafecatisma.app.BotSimKt ${{ matrix.harita }}
 
   # Arayüzü sahte Android üstünde çalıştırıp ekranları resme çizer
@@ -102,7 +102,7 @@ jobs:
       - name: Arayüz denemesi
         run: |
           K=app/src/main/java/com/kafecatisma/app
-          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Weapons.kt $K/Effects.kt $K/SoundQueue.kt $K/Game.kt $K/HudView.kt $K/Menu.kt $K/Models.kt $K/Surface.kt araclar/sim/BotSim.kt araclar/sim/hud -include-runtime -d hud.jar
+          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Map5.kt $K/Hava.kt $K/Weapons.kt $K/Effects.kt $K/SoundQueue.kt $K/Game.kt $K/HudView.kt $K/Menu.kt $K/Models.kt $K/Surface.kt araclar/sim/BotSim.kt araclar/sim/hud -include-runtime -d hud.jar
           timeout 160 java -Djava.awt.headless=true -cp hud.jar com.kafecatisma.app.HudSimKt
       - uses: actions/upload-artifact@v4
         if: always()

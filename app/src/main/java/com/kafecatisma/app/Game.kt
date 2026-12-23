@@ -68,6 +68,22 @@ class Fighter {
     var pumping = false
     /** Taşınan bombalar: el bombası, sis, flaş. */
     val nades = IntArray(3)
+    // Paraşüt türü
+    /** Hava.GROUND yerde, IN_PLANE uçakta, FALLING serbest düşüşte, CHUTE paraşütle iniyor. */
+    @Volatile var air = 0
+    /** Paraşütün açıklığı (0..1); yere inince yeniden söner. */
+    var open = 0f
+    /** Paraşütün kendiliğinden açılacağı yükseklik. */
+    var openAt = 32f
+    var tilt = 0f
+    /** Sağlık malzemeleri: ağrı kesici, sargı bezi, sağlık kiti. */
+    val meds = IntArray(3)
+    /** Kullanılan malzeme (-1 yok) ve bitmesine kalan süre. */
+    @Volatile var healKind = -1
+    @Volatile var healT = 0f
+    /** Ağrı kesicinin henüz vermediği can. */
+    var regen = 0f
+    var gasT = 0f
     var grenades: Int
         get() = nades[0]
         set(v) { nades[0] = v }
@@ -100,8 +116,9 @@ class Fighter {
     val eyeY get() = y + height - 0.12f
     val speedNow get() = sqrt(vx * vx + vz * vz)
 
-    fun give(w: Weapon) {
-        if (w.slot == 0) {
+    /** s: silahın konacağı yuva (paraşüt türünde makineli de yedek yuvaya konur). */
+    fun give(w: Weapon, s: Int = w.slot) {
+        if (s == 0) {
             sidearm = if (w === Weapons.pistol) null else w
             mag[0] = w.mag
             reserve[0] = w.reserve
@@ -161,6 +178,10 @@ class Brain {
     var useT = 0f
     var route = 0
     var site = 0
+    /** Paraşütle ineceği yer ve uçaktan atlamadan önce beklediği süre. */
+    var dropX = 0f
+    var dropZ = 0f
+    var gunT = 0f
 }
 
 /** Ekrandan gelen dokunuşlar (arayüz iş parçacığı yazar, oyun döngüsü okur). */
@@ -193,6 +214,10 @@ class Input {
         const val SLOT_KNIFE = 41
         /** Yerdeki silahı al. */
         const val PICK = 42
+        /** Uçaktan atla / paraşütü aç. */
+        const val LEAP = 43
+        /** Sağlık malzemesi kullan: + tür (0 ağrı kesici, 1 sargı, 2 kit). */
+        const val HEAL = 60
         /** Bombalar: 97 el, 98 sis, 99 flaş. */
         const val BUY_NADE = 97
         const val CANCEL_NADE = 40
@@ -340,7 +365,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             floatArrayOf(13.4f, 11.4f, 2.4f, 14.38f, 14.17f, 5.992f, 0f, 0.03f),
             floatArrayOf(42f, 40f, -2.2f, 39.29f, 40.86f, 1.392f, 0f, 0.03f),
             floatArrayOf(16f, 9.6f, 1.3f, 18.91f, 9.99f, 4.892f, 0f, 0.03f),
-            floatArrayOf(31.6f, 37.2f, 0.95f, 34.47f, 36.56f, 4.54f, 0f, 0.03f)
+            floatArrayOf(31.6f, 37.2f, 0.95f, 34.47f, 36.56f, 4.54f, 0f, 0.03f),
+            floatArrayOf(80f, 96f, 0.35f, 81.77f, 93.77f, 3.942f, 0f, 0.03f)
         )
 
         // Bomba modu
@@ -352,8 +378,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val PISTOL = 3
         /** Silah yarışı: herkes tek; her öldürmede sıradaki silaha geçilir, son silahla vuran kazanır. */
         const val RACE = 4
-        const val MODES = 5
-        val MODE_NAMES = arrayOf("Takım savaşı", "Bomba kurma", "Herkes tek", "Sadece tabanca", "Silah yarışı")
+        /** Paraşüt: herkes tek; uçaktan atlanır, çevre zehirli gaz, gökten yardım sandığı iner. Yalnız adada oynanır. */
+        const val DROP = 5
+        const val MODES = 6
+        val MODE_NAMES = arrayOf("Takım savaşı", "Bomba kurma", "Herkes tek", "Sadece tabanca", "Silah yarışı", "Paraşüt")
         /** Yarıştaki silahların sırası (Weapon.id); sonuncusu bıçak. */
         val LADDER = intArrayOf(7, 1, 8, 2, 3, 9, 4, 6, 0, 10)
         const val RESPAWN = 3.5f
@@ -361,7 +389,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val FFA_TIME = 360f
         const val RACE_TIME = 600f
         const val FFA_MONEY = 16000
-        fun isSolo(m: Int) = m == FFA || m == RACE
+        fun isSolo(m: Int) = m == FFA || m == RACE || m == DROP
+        /** Gazda ölenin öldürme satırındaki simgesi. */
+        const val I_GAS = 13
         const val ROUNDS = 10
         const val HALF = 5
         const val BOMB_ROUND = 120f
@@ -430,7 +460,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         private set
     /** Menüde seçilen harita; bomba modu yalnız büyük haritalarda oynanır. */
     @Volatile var wantMap = map
-    val nextMap get() = if (wantMode == BOMB && wantMap == World.CARSI) World.MEYDAN else wantMap
+    val nextMap get() = if (wantMode == DROP) World.ADA else if (wantMap == World.ADA || wantMode == BOMB && wantMap == World.CARSI) World.MEYDAN else wantMap
     /** Ana menüde kameranın önünde duran asker. */
     val menuMan = Fighter().also { it.primary = Weapons.byId(2); it.slot = 1 }
     /** Seçili oyun türü (menüde) ve oynanan maçınki. */
@@ -455,19 +485,19 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private var missionId = 0
     /** Çizici yeni haritayı ekran kartına yükleyene kadar false. */
     @Volatile var mapReady = true
-    val marks = arrayOf(Mark("A"), Mark("B"), Mark("BOMBA"))
+    val marks = arrayOf(Mark("A"), Mark("B"), Mark("BOMBA"), Mark("SANDIK"))
     val attacking get() = player.team == atkTeam
     /** Takımsız türler. */
     val ffa get() = isSolo(mode)
     /** Herkes tek: kazanmak için gereken öldürme. */
-    val goal get() = 5 + teamSize * 5
+    val goal get() = if (mode == DROP) Hava.GOAL else 5 + teamSize * 5
     /** Şu an silah satın alınabilir mi? Herkes tek türünde ölüyken ve doğunca korunurken de. */
-    val canBuy get() = mode != RACE && (phase == BUY || mode == FFA && phase == LIVE && (!player.alive || player.protT > 0f))
+    val canBuy get() = mode != RACE && mode != DROP && (phase == BUY || mode == FFA && phase == LIVE && (!player.alive || player.protT > 0f))
     /** Takımsız türde sıralama: en iyiden kötüye. */
     fun ranking(): List<Fighter> = fighters.sortedWith(compareByDescending<Fighter> { if (mode == RACE) it.level else it.kills }.thenBy { it.deaths })
     /** Takımsız maçın birincisi. */
     @Volatile var champion: Fighter? = null
-    val roundTime get() = if (mode == BOMB) BOMB_ROUND else if (mode == FFA) FFA_TIME else if (mode == RACE) RACE_TIME else if (world.big) 150f else ROUND_TIME
+    val roundTime get() = if (mode == BOMB) BOMB_ROUND else if (mode == FFA) FFA_TIME else if (mode == RACE) RACE_TIME else if (mode == DROP) Hava.TIME else if (world.big) 150f else ROUND_TIME
     val input = Input()
     val player = Fighter()
     /** Oyuncu dahil sahadaki herkes. */
@@ -660,7 +690,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         bloods.clear()
         dmgTexts.clear()
         // Her round en az bir el bombası
-        for (f in fighters) f.grenades = if (mode == RACE) 0 else max(f.grenades, 1)
+        for (f in fighters) { f.grenades = if (mode == RACE) 0 else max(f.grenades, 1); f.air = 0; f.open = 0f }
+        clearDrop()
         // Doğma: oyuncunun takımı batı caddesinde, rakipler depoda ya da arka sokakta
         atkTeam = if (round <= HALF) 0 else 1
         val enemySet = if (mode == BOMB || ffa) emptyList() else world.enemySpawns[Random.nextInt(world.enemySpawns.size)].toList().shuffled()
@@ -692,6 +723,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         resetPlayerState()
         startBomb()
+        if (mode == DROP) { startDrop(); return }
         phase = BUY
         phaseT = if (mode == RACE) 5f else BUY_TIME
         buyOpen = mode != RACE && (round == 1 || (if (mode == PISTOL) player.money >= 500 && player.sidearm == null else player.money >= 1250 && player.primary == null))
@@ -759,6 +791,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun respawn(f: Fighter) {
+        if (mode == DROP) { redrop(f); return }
         val sp = freeSpot(fighters.filter { it !== f && it.alive })
         place(f, sp[0], sp[1], 0f)
         f.yaw = openYaw(f)
@@ -780,11 +813,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (!f.alive) { f.respT -= dt; if (f.respT <= 0f) respawn(f) }
         }
         if (buyOpen && !canBuy) buyOpen = false
+        if (mode == DROP) updateHava(dt)
     }
 
     private fun soloDeath(f: Fighter, from: Fighter) {
-        f.respT = RESPAWN
-        if (f === player) killT = if (killer != null) RESPAWN else 0f
+        f.respT = if (mode == DROP) Hava.RESPAWN else RESPAWN
+        if (f === player) killT = if (killer != null) f.respT else 0f
+        if (mode == DROP) medFrom(f)
         if (phase != LIVE || from === f) return
         if (mode == RACE) {
             from.level++
@@ -867,10 +902,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.deadT = 0f
         f.hitT = 0f
         f.spreadHeat = 0f
+        f.air = 0
+        f.open = 0f
+        f.healKind = -1
+        f.healT = 0f
+        f.regen = 0f
+        f.gasT = 0f
     }
 
     private fun botBuy(bot: Fighter) {
-        if (mode == RACE) return
+        if (mode == RACE || mode == DROP) return
         if (mode == PISTOL) {
             if (bot.sidearm == null && bot.money >= 500 && Random.nextFloat() < 0.6f) Weapons.byId(6)?.let { bot.money -= it.price; bot.give(it) }
         } else
@@ -1077,7 +1118,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     // ================= Ölüm kamerası ve izleme =================
 
     private fun updateSpec(dt: Float) {
-        if (player.alive) { spec = null; return }
+        if (player.alive) { if (player.air > 0) airCam(dt) else spec = null; return }
+        camR = 0f
         val before = spec
         if (killT > 0f) killT -= dt
         val k = killer
@@ -1145,7 +1187,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun updateAimName() {
         var name = ""
         for (f in fighters) {
-            if (f.team == player.team || !f.alive) continue
+            if (f.team == player.team || !f.alive || f.air > 0) continue
             val d = dist(player.x, player.z, f.x, f.z)
             if (d > 45f) continue
             val yaw = atan2(f.x - player.x, -(f.z - player.z))
@@ -1186,7 +1228,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         for (i in fighters.indices) for (j in i + 1 until fighters.size) {
             val a = fighters[i]
             val b = fighters[j]
-            if (!a.alive || !b.alive) continue
+            if (!a.alive || !b.alive || a.air > 0 || b.air > 0) continue
             val dx = b.x - a.x
             val dz = b.z - a.z
             val d = sqrt(dx * dx + dz * dz)
@@ -1229,16 +1271,19 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c in Input.MODE until Input.MODE + MODES -> wantMode = c - Input.MODE
             c in Input.MAP until Input.MAP + World.COUNT -> wantMap = c - Input.MAP
             c in Input.TEAM..Input.TEAM + 3 -> teamSize = c - Input.TEAM + 1
-            c == Input.TO_MENU -> { phase = MENU; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
+            c == Input.TO_MENU -> { phase = MENU; clearDrop(); player.air = 0; player.open = 0f; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
             c == Input.SPEC_NEXT -> specStep(1)
             c == Input.SPEC_PREV -> specStep(-1)
             c == Input.READY -> { buyOpen = false; if (phase == BUY) goLive() }
             c in Input.BUY_NADE until Input.BUY -> buyNade(c - Input.BUY_NADE)
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
+            player.air > 0 -> if (c == Input.LEAP || c == Input.JUMP) leap(player)
+            c == Input.LEAP -> {}
+            c in Input.HEAL..Input.HEAL + 2 -> { if (player.healT > 0f) stopHeal(player) else startHeal(player, c - Input.HEAL) }
             c == Input.CANCEL_NADE -> cancelNade()
-            c == Input.PICK -> takeDrop()
-            c == Input.RELOAD -> if (!nadeOut) startReload(player)
+            c == Input.PICK -> if (nearCrate) openCrate(player) else takeDrop()
+            c == Input.RELOAD -> if (!nadeOut && player.healT <= 0f) startReload(player)
             c == Input.JUMP -> if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false }
             c == Input.SWAP -> { cancelNade(); swap(player) }
             c == Input.SLOT_PRIMARY -> { cancelNade(); select(player, 1) }
@@ -1259,6 +1304,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (f.slot == n || n == 1 && f.primary == null) return
         // Yarışta yalnız sıradaki silah ve bıçak vardır
         if (mode == RACE && n != 2 && n != Weapons.byId(LADDER[min(f.level, LADDER.size - 1)])!!.slot) return
+        stopHeal(f)
         f.slot = n
         f.reloadT = 0f
         f.shellPend = false
@@ -1655,6 +1701,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             return
         }
         applyLook()
+        if (p.air > 0) { aimName = ""; airPlayer(dt); return }
         updateAimName()
         if (mode == BOMB && usePlayer(dt)) return
         // Nişandan sonra yavaşça geri gelen tepme
@@ -1667,7 +1714,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Kartal'da kurma kolu çekilirken dürbüne bakılmaz; basılıysa kurma bitince açılır
         if (p.slot == 2) input.aim = false
         aiming = input.aim && p.reloadT <= 0f && !(p.pumping && p.weapon.scope)
-        move(p, input.moveX, input.moveY, dt, p.weapon.speed * (if (aiming) 0.6f else 1f))
+        move(p, input.moveX, input.moveY, dt, p.weapon.speed * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
         // Ayak sesi
         if (p.onGround && p.speedNow > 2.2f && p.crouch < 0.5f) {
             p.stepDist += p.speedNow * dt
@@ -1682,6 +1729,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (throwT > 0f) throwT -= dt
         if (nadeOut) { updateNade(dt); return }
         val w = p.weapon
+        // Ateşe basmak sargıyı yarıda bırakır; o basış ateş etmez
+        if (p.healT > 0f) { if (input.fire && !triggerHeld) stopHeal(p); triggerHeld = input.fire; input.aim = false; return }
         // Bomba iptal edilince basılı kalan parmak silahı ateşlemesin
         if (nadeFinger) { if (input.fire) { triggerHeld = true; return } else nadeFinger = false }
         if (p.slot == 2) { updateKnife(p, dt); return }
@@ -1726,7 +1775,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var best: Fighter? = null
         var bd = w.range
         for (f in fighters) {
-            if (f.team == p.team || !f.alive || abs(f.y - p.y) > 1.3f) continue
+            if (f.team == p.team || !f.alive || f.air > 0 || abs(f.y - p.y) > 1.3f) continue
             val d = dist(p.x, p.z, f.x, f.z)
             if (d >= bd || d > 0.7f && abs(angDiff(atan2(f.x - p.x, -(f.z - p.z)), p.yaw)) > 0.65f) continue
             if (!world.clear(p.x, p.eyeY - 0.2f, p.z, f.x, f.y + f.height * 0.65f, f.z)) continue
@@ -1843,6 +1892,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (!world.blocked(nx, f.z, R, f.y, head)) f.x = nx else f.vx = 0f
         val nz = f.z + f.vz * dt
         if (!world.blocked(f.x, nz, R, f.y, head)) f.z = nz else f.vz = 0f
+        if (world.id == World.ADA) shore(f)
         // Yerçekimi ve basamak
         val g = world.groundAt(f.x, f.z, R * 0.9f, f.y)
         f.vy -= 13f * dt
@@ -1907,7 +1957,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             var part = 0
             var bestT = wallT
             for (o in fighters) {
-                if (o.team == f.team || !o.alive) continue
+                if (o.team == f.team || !o.alive || o.air > 0) continue
                 val pp = hitBody(o, ox, oy, oz, dx, dy, dz, bestT)
                 if (pp > 0) { part = pp; bestT = lastBodyT; other = o; hitWhere = pp }
             }
@@ -2015,8 +2065,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     /** part: 1 bacak, 2 gövde, 3 kafa. (px, pz): patlamada itme yönü; mermide vurandan vurulana doğrudur. */
-    private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean, nade: Boolean = false, px: Float = f.x - from.x, pz: Float = f.z - from.z, part: Int = 2) {
-        if (!f.alive || f.protT > 0f) return
+    private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean, nade: Boolean = false, px: Float = f.x - from.x, pz: Float = f.z - from.z, part: Int = 2, gas: Boolean = false) {
+        if (!f.alive || f.protT > 0f || f.air > 0) return
         // Merminin gittiği yön, vurulanın gövdesine göre
         val pl = max(0.01f, sqrt(px * px + pz * pz))
         val rt = (px * cos(f.yaw) + pz * sin(f.yaw)) / pl
@@ -2059,7 +2109,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             viewRoll = (viewRoll + rt * (0.035f + dmg * 0.0012f)).coerceIn(-0.12f, 0.12f)
             buzz(if (f.alive) 55 else 260, if (f.alive) 170 else 255)
             if (from !== f) hurtAngle = atan2(from.x - f.x, -(from.z - f.z)) - f.yaw
-            player.pitch += 0.03f
+            if (!gas) player.pitch += 0.03f
         }
         if (f.alive && f.team == player.team) {
             if (f.hp < 35f && !f.helpSaid && teamAlive(f.team) > 1) {
@@ -2076,8 +2126,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         if (!f.alive) {
             f.deaths++
-            val how = if (nade) "El bombası" else from.weapon.name + if (head) " • kafa" else ""
-            feed.add(Feed(if (from === f) "" else from.name, from.team, how, f.name, f.team, if (nade) 5 else from.weapon.id, head && !nade))
+            val how = if (gas) "Zehirli gaz" else if (nade) "El bombası" else from.weapon.name + if (head) " • kafa" else ""
+            feed.add(Feed(if (from === f) "" else from.name, from.team, how, f.name, f.team, if (gas) I_GAS else if (nade) 5 else from.weapon.id, head && !nade))
             if (feed.size > 5) feed.removeAt(0)
             if (f === player) {
                 aiming = false
@@ -2088,6 +2138,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 killerHp = kotlin.math.ceil(from.hp).toInt()
                 killerHow = how
                 killT = if (from === f) 0f else KILLCAM
+                diedInGas = gas
                 putAwayNade()
             }
             f.deathClip = when {
@@ -2183,7 +2234,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val l = dist(d.x, d.z, p.x, p.z)
             if (l > PICK_R) continue
             // Aynı silah varsa yalnızca eksik mermi alınır
-            if (has(d.w) && (d.mag + d.reserve <= 0 || p.reserve[d.w.slot] >= d.w.reserve)) continue
+            val q = slotFor(d.w)
+            if (has(d.w) && (d.mag + d.reserve <= 0 || p.reserve[q] >= d.w.reserve)) continue
             val s = l + 0.5f * abs(angDiff(atan2(d.x - p.x, -(d.z - p.z)), p.yaw))
             if (s < bestS && world.clear(p.x, p.eyeY, p.z, d.x, d.y + 0.12f, d.z)) { bestS = s; best = d }
         }
@@ -2191,14 +2243,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         pick = best
     }
 
-    private fun has(w: Weapon) = if (w.slot == 1) player.primary === w else player.side === w
+    /** Alınan silahın konacağı yuva: paraşüt türünde eldekinin yerine geçer. */
+    private fun slotFor(w: Weapon) = if (mode != DROP) w.slot else if (player.primary === w || player.side !== w && player.slot == 1) 1 else 0
+
+    private fun has(w: Weapon) = if (mode == DROP) player.primary === w || player.side === w else if (w.slot == 1) player.primary === w else player.side === w
 
     /** Yerdeki silahı alır; aynı yerdeki eski silahı yere bırakır. */
     private fun takeDrop() {
         val d = pick ?: return
         val p = player
         if (phase != LIVE || !p.alive || nadeOut || d !in drops) return
-        val s = d.w.slot
+        val s = slotFor(d.w)
         pick = null
         if (has(d.w)) {
             val n = min(d.w.reserve - p.reserve[s], d.mag + d.reserve)
@@ -2212,7 +2267,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         drops.remove(d)
         if (s == 0 || p.primary != null) dropGun(p, 0f, 0f, s)
-        p.give(d.w)
+        p.give(d.w, s)
         p.mag[s] = d.mag
         p.reserve[s] = d.reserve
         p.singleMode = false
@@ -2280,7 +2335,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Kulak kameradadır: ölünce izlenen kişinin yanındaki sesler duyulur. */
     private fun earDist(x: Float, z: Float): Float {
         val s = spec
-        return if (s != null) dist(s.x, s.z, x, z) else dist(player.x, player.z, x, z)
+        // Havadan yerdeki sesler uzaktan gelir
+        val h = if (player.air > 0) player.y else 0f
+        val d = if (s != null) dist(s.x, s.z, x, z) else dist(player.x, player.z, x, z)
+        return if (h > 0f) sqrt(d * d + h * h) else d
     }
 
     private fun dist(ax: Float, az: Float, bx: Float, bz: Float): Float {
@@ -2313,6 +2371,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Bomba düğmesi: ilk basışta eldeki ilk tür, sonraki basışta sıradaki tür, bitince silaha dönülür. Pim çekildiyse vazgeçer. */
     private fun nextNade() {
         if (phase != LIVE) return
+        stopHeal(player)
         val from = if (nadeOut) nadeKind + 1 else 0
         val k = (from..2).firstOrNull { player.nades[it] > 0 }
         when {
@@ -2692,9 +2751,573 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
     }
 
+    // ================= Paraşüt türü: uçak, gaz, sağlık, yardım sandığı =================
+
+    val lift = Plane(Hava.PLANE_Y, Hava.PLANE_V)
+    val cargo = Plane(72f, 27f)
+    @Volatile var crate: Crate? = null
+    /** Sandığı atacak uçağın hedefi. */
+    private var cargoNode = -1
+    private var cargoDone = false
+    private var supplyT = 0f
+    val meds = java.util.concurrent.CopyOnWriteArrayList<Med>()
+    /** Oyuncu inmiş sandığın yanında: AÇ düğmesi çıkar. */
+    @Volatile var nearCrate = false
+    /** Son ölüm gazdan mı? */
+    var diedInGas = false
+    /** Oyuncunun gazın içinde olduğu derinlik (metre, dışarıda 0). */
+    @Volatile var gasIn = 0f
+    /** Alınan / kullanılan malzemenin kısa yazısı. */
+    @Volatile var medNote = ""
+    @Volatile var medNoteT = 0f
+    private var camR = 0f
+    private var windSound = 0f
+
+    private fun shore(f: Fighter) {
+        val dx = f.x - Hava.CX
+        val dz = f.z - Hava.CZ
+        val r = sqrt(dx * dx + dz * dz)
+        if (r <= Hava.SHORE) return
+        f.x = Hava.CX + dx / r * Hava.SHORE
+        f.z = Hava.CZ + dz / r * Hava.SHORE
+    }
+
+    private fun clearDrop() {
+        lift.on = false
+        cargo.on = false
+        crate?.box?.let { world.put(it, false) }
+        crate = null
+        world.shut = -1
+        meds.clear()
+        nearCrate = false
+        gasIn = 0f
+        medNoteT = 0f
+        marks[3].show = false
+    }
+
+    /** Herkese aynı takım: hafif makineli, keskin nişancı, bıçak, bir el bombası ve sağlık malzemesi. */
+    private fun kit(f: Fighter) {
+        f.sidearm = Weapons.byId(1)
+        f.primary = Weapons.byId(4)
+        f.refill()
+        f.slot = 0
+        f.nades.fill(0)
+        f.grenades = 1
+        for (k in 0..2) f.meds[k] = Hava.MED_START[k]
+    }
+
+    private fun startDrop() {
+        lift.launch(Hava.CX, Hava.CZ, Random.nextFloat() * 6.2832f, Hava.GAS_R + 8f, Hava.GAS_R + 160f)
+        val taken = ArrayList<FloatArray>()
+        for (f in fighters) {
+            place(f, lift.x, lift.z, lift.yaw)
+            f.y = lift.y
+            f.air = Hava.IN_PLANE
+            f.openAt = 32f
+            f.protT = 1f
+            kit(f)
+            val s = f.ai ?: continue
+            freshBrain(f)
+            // Botlar adanın her yanına dağılır
+            var best = world.nodes[0]
+            var bs = -1e9f
+            repeat(24) {
+                val n = world.nodes[Random.nextInt(world.nodes.size)]
+                if (!world.openSky(n[0], n[1], 0.8f)) return@repeat
+                val near = taken.minOfOrNull { dist(it[0], it[1], n[0], n[1]) } ?: 30f
+                val sc = min(near, 30f) + Random.nextFloat() * 8f
+                if (sc > bs) { bs = sc; best = n }
+            }
+            taken.add(best)
+            s.dropX = best[0]
+            s.dropZ = best[1]
+        }
+        player.pitch = -0.5f
+        camR = 0f
+        input.aim = false
+        repeat(Hava.MED_SPOTS) { i -> meds.add(Med(if (i % 8 < 4) Hava.BANDAGE else if (i % 8 < 7) Hava.PAIN else Hava.KIT, 0f, 0f, 0f).also { moveMed(it) }) }
+        supplyT = 42f
+        phase = LIVE
+        phaseT = roundTime
+        buyOpen = false
+        showMsg("İstediğin yerin üstünde ATLA!  •  İlk ${Hava.GOAL} öldürme kazanır")
+    }
+
+    /** Ölen, boş bir yerin üstünden paraşütle yeniden iner. */
+    private fun redrop(f: Fighter) {
+        val sp = freeSpot(fighters.filter { it !== f && it.alive && it.air == 0 })
+        var x = sp[0]
+        var z = sp[1]
+        val a = Random.nextFloat() * 6.2832f
+        x += sin(a) * 12f
+        z -= cos(a) * 12f
+        place(f, x, z, atan2(sp[0] - x, -(sp[1] - z)))
+        shore(f)
+        f.y = 46f
+        f.vy = -8f
+        f.air = Hava.FALLING
+        f.openAt = 24f
+        f.protT = 1f
+        kit(f)
+        f.seenT = 0f
+        f.clip = ""
+        if (f === player) { resetPlayerState(); f.pitch = -0.5f; camR = 6f }
+        else {
+            freshBrain(f)
+            f.ai!!.dropX = sp[0]
+            f.ai!!.dropZ = sp[1]
+        }
+    }
+
+    /** Uçaktaysa atlar, düşüyorsa paraşütü açar. */
+    private fun leap(f: Fighter) {
+        if (f.air == Hava.IN_PLANE) {
+            if (dist(f.x, f.z, Hava.CX, Hava.CZ) > Hava.JUMP_R + 3f) { if (f === player) showMsg("Adanın üstüne gelince atlayabilirsin"); return }
+            f.air = Hava.FALLING
+            f.vx = lift.dx * 6f
+            f.vz = lift.dz * 6f
+            f.vy = 0f
+            if (f === player) { sounds.wind(0.8f); windSound = 0.7f; showMsg("Yönünü yürüme düğmesiyle ver") }
+        } else if (f.air == Hava.FALLING && f.y < 78f) openChute(f)
+    }
+
+    private fun openChute(f: Fighter) {
+        f.air = Hava.CHUTE
+        f.open = 0f
+        val v = if (f === player) 1f else 0.7f * (1f - earDist(f.x, f.z) / 40f)
+        if (v > 0.03f) sounds.chute(v)
+        if (f === player) { shake = max(shake, 0.45f); buzz(60, 150) }
+    }
+
+    /** Havadaki hareket: (wx, wz) istenen yön, boyu en çok 1. */
+    private fun airMove(f: Fighter, wx: Float, wz: Float, dt: Float) {
+        if (f.air == Hava.IN_PLANE) {
+            f.x = lift.x
+            f.z = lift.z
+            f.y = lift.y - 0.6f
+            f.vx = 0f
+            f.vz = 0f
+            // Adanın öbür kenarına gelindi: hâlâ uçakta olan atılır
+            if (lift.run > Hava.JUMP_R || !lift.on) { leap(f); if (f === player) showMsg("Süre bitti, uçaktan atıldın!") }
+            return
+        }
+        val chute = f.air == Hava.CHUTE
+        val top = if (chute) 8.5f else 14f
+        val k = min(1f, (if (chute) 1.7f else 1.5f) * dt)
+        f.vx += (wx * top - f.vx) * k
+        f.vz += (wz * top - f.vz) * k
+        if (chute) {
+            f.open = min(1f, f.open + dt / 0.7f)
+            f.vy += (-5.4f - f.vy) * min(1f, 3.2f * dt)
+        } else f.vy = max(-20f, f.vy - 9.8f * dt)
+        val nx = f.x + f.vx * dt
+        if (!world.blocked(nx, f.z, R, f.y, f.y + 1.8f)) f.x = nx else f.vx = 0f
+        val nz = f.z + f.vz * dt
+        if (!world.blocked(f.x, nz, R, f.y, f.y + 1.8f)) f.z = nz else f.vz = 0f
+        shore(f)
+        val g = world.landAt(f.x, f.z, R, f.y)
+        f.y += f.vy * dt
+        if (!chute && f.y - g < f.openAt) openChute(f)
+        if (f.y <= g) { f.y = g; land(f) }
+    }
+
+    private fun land(f: Fighter) {
+        f.air = Hava.GROUND
+        f.vy = 0f
+        f.vx *= 0.4f
+        f.vz *= 0.4f
+        f.onGround = true
+        f.protT = Hava.LAND_PROTECT
+        f.clip = ""
+        // Gövdenin sığmadığı yere indiyse en yakın boşluğa
+        if (world.blocked(f.x, f.z, R, f.y, f.y + 1.75f)) unstick(f)
+        val v = if (f === player) 0.5f else 0.4f * (1f - earDist(f.x, f.z) / 20f)
+        if (v > 0.03f) sounds.step(v)
+        for (i in 0..2) fx.chip(f.x + (i - 1) * 0.3f, f.y + 0.05f, f.z, 0f, 1f, 0f, 0)
+        if (f === player) {
+            f.pitch = f.pitch.coerceIn(-0.12f, 0.3f)
+            triggerHeld = true
+            input.aim = false
+            input.crouch = false
+            f.cooldown = 0.5f
+            f.pumping = false
+            buzz(35, 140)
+        } else {
+            freshBrain(f)
+            f.ai!!.nadeT = 8f + Random.nextFloat() * 6f
+            botPickPatrol(f)
+        }
+    }
+
+    private fun unstick(f: Fighter) {
+        for (r in 1..12) for (i in 0 until 12) {
+            val a = i * 0.5236f + r
+            val x = f.x + sin(a) * r * 0.35f
+            val z = f.z + cos(a) * r * 0.35f
+            if (dist(x, z, Hava.CX, Hava.CZ) > Hava.SHORE || world.blocked(x, z, R + 0.03f, f.y, f.y + 1.75f)) continue
+            f.x = x
+            f.z = z
+            return
+        }
+    }
+
+    private fun airPlayer(dt: Float) {
+        val p = player
+        val mx = input.moveX
+        val my = input.moveY
+        val fx0 = sin(p.yaw)
+        val fz0 = -cos(p.yaw)
+        airMove(p, cos(p.yaw) * mx - fx0 * my, sin(p.yaw) * mx - fz0 * my, dt)
+        p.tilt += (mx - p.tilt) * min(1f, dt * 4f)
+        input.fire = false
+        input.aim = false
+        aiming = false
+        windSound -= dt
+        if (p.air != Hava.IN_PLANE && p.air != Hava.GROUND && windSound <= 0f) {
+            windSound = 0.75f
+            sounds.wind(if (p.air == Hava.FALLING) 0.35f + min(0.6f, -p.vy / 33f) else 0.18f)
+        }
+    }
+
+    /** Havadayken kamera dışarıdadır; parmakla çevresinde döner. */
+    private fun airCam(dt: Float) {
+        val p = player
+        spec = p
+        specInside = false
+        val want = if (p.air == Hava.IN_PLANE) 25f else if (p.air == Hava.CHUTE) 8.5f else 5.5f
+        camR = if (camR == 0f) want else camR + (want - camR) * min(1f, dt * 3f)
+        val cp = cos(p.pitch)
+        val dx = sin(p.yaw) * cp
+        val dy = sin(p.pitch)
+        val dz = -cos(p.yaw) * cp
+        val ty = p.y + (if (p.air == Hava.CHUTE) 2.3f else 0.9f)
+        world.raycast(p.x, ty, p.z, -dx, -dy, -dz, camR + 0.3f, camHit)
+        val d = max(0.5f, (if (camHit.hit) camHit.t else camR + 0.3f) - 0.3f)
+        camX = p.x - dx * d
+        camY = max(0.35f, ty - dy * d)
+        camZ = p.z - dz * d
+        camDX = dx
+        camDY = dy
+        camDZ = dz
+    }
+
+    // ---- Sağlık malzemesi ----
+
+    private fun startHeal(f: Fighter, k: Int) {
+        if (mode != DROP || phase != LIVE || !f.alive || f.air > 0 || f.healT > 0f || f === player && windT >= 0f) return
+        val note = when {
+            f.meds[k] <= 0 -> Hava.MED_NAMES[k] + " kalmadı"
+            f.hp >= 100f -> "Canın dolu"
+            k == Hava.PAIN && f.regen > 0f -> "Ağrı kesici hâlâ etkili"
+            else -> ""
+        }
+        if (note.isNotEmpty()) { if (f === player) noteMed(note); return }
+        if (f === player) { cancelNade(); aiming = false; input.aim = false; triggerHeld = true }
+        f.reloadT = 0f
+        f.healKind = k
+        f.healT = Hava.MED_TIME[k]
+        val v = healVol(f)
+        if (v > 0.03f) sounds.heal(k, v)
+    }
+
+    private fun healVol(f: Fighter) = if (f === player) 0.8f else 0.35f * (1f - earDist(f.x, f.z) / 9f)
+
+    private fun stopHeal(f: Fighter) {
+        f.healKind = -1
+        f.healT = 0f
+    }
+
+    private fun noteMed(s: String) {
+        medNote = s
+        medNoteT = 1.8f
+    }
+
+    private fun tickHeal(f: Fighter, dt: Float) {
+        if (f.regen > 0f) {
+            val a = min(f.regen, Hava.REGEN_V * dt)
+            f.regen -= a
+            f.hp = min(100f, f.hp + a)
+            if (f.hp >= 100f) f.regen = 0f
+        }
+        if (f.healT <= 0f) return
+        f.healT -= dt
+        if (f.healT > 0f) return
+        val k = f.healKind
+        stopHeal(f)
+        if (k !in 0..2 || f.meds[k] <= 0) return
+        f.meds[k]--
+        when (k) {
+            Hava.PAIN -> f.regen = Hava.REGEN
+            Hava.BANDAGE -> f.hp = min(100f, f.hp + Hava.BANDAGE_HP)
+            else -> { f.hp = 100f; f.regen = 0f }
+        }
+        f.helpSaid = false
+        if (f === player) { noteMed(when (k) { Hava.PAIN -> "Canın yavaş yavaş dolacak"; Hava.BANDAGE -> "+${Hava.BANDAGE_HP.toInt()} can"; else -> "Can tamamen doldu" }); buzz(30, 90) }
+    }
+
+    private fun moveMed(m: Med) {
+        repeat(30) {
+            val n = world.nodes[Random.nextInt(world.nodes.size)]
+            if (meds.any { it !== m && dist(it.x, it.z, n[0], n[1]) < 11f }) return@repeat
+            m.x = n[0]
+            m.z = n[1]
+            m.y = world.groundAt(n[0], n[1], 0.1f, 0.2f)
+            return
+        }
+    }
+
+    /** Ölenin üstünden bir malzeme düşer. */
+    private fun medFrom(f: Fighter) {
+        val k = if (Random.nextFloat() < 0.15f) Hava.KIT else if (Random.nextFloat() < 0.6f) Hava.BANDAGE else Hava.PAIN
+        val a = Random.nextFloat() * 6.2832f
+        val x = f.x + sin(a) * 0.8f
+        val z = f.z + cos(a) * 0.8f
+        val free = !world.blocked(x, z, 0.2f, f.y, f.y + 0.5f)
+        meds.add(Med(k, if (free) x else f.x, world.groundAt(if (free) x else f.x, if (free) z else f.z, 0.1f, f.y), if (free) z else f.z, true))
+    }
+
+    private fun updateMeds(dt: Float) {
+        for (m in meds) {
+            if (m.once) { m.life -= dt; if (m.life <= 0f) { meds.remove(m); continue } }
+            if (m.wait > 0f) { m.wait -= dt; if (m.wait <= 0f) moveMed(m); continue }
+            for (f in fighters) {
+                if (!f.alive || f.air > 0 || f.meds[m.kind] >= Hava.MED_MAX[m.kind] || abs(f.y - m.y) > 1.2f || dist(f.x, f.z, m.x, m.z) > Hava.MED_R) continue
+                f.meds[m.kind]++
+                if (f === player) { noteMed("+1 " + Hava.MED_NAMES[m.kind]); sounds.magIn(1.35f); buzz(18, 80) }
+                if (m.once) meds.remove(m) else m.wait = Hava.MED_WAIT
+                break
+            }
+        }
+    }
+
+    // ---- Gaz ----
+
+    private fun updateGas(f: Fighter, dt: Float) {
+        val deep = if (f.alive && f.air == 0) dist(f.x, f.z, Hava.CX, Hava.CZ) - Hava.GAS_R else 0f
+        if (f === player) gasIn = max(0f, deep)
+        if (deep <= 0f) { f.gasT = 0f; return }
+        if (f.gasT == 0f && f === player) showMsg("ZEHİRLİ GAZ! Adanın içine dön")
+        val before = f.gasT.toInt()
+        f.gasT += dt
+        // Her saniye biraz can gider; derine gittikçe ve kaldıkça artar
+        if (f.gasT.toInt() == before) return
+        damage(f, 3f + min(5f, deep * 0.6f) + min(6f, f.gasT * 0.35f), f, false, gas = true)
+    }
+
+    // ---- Yardım sandığı ----
+
+    private fun updateHava(dt: Float) {
+        lift.update(dt)
+        cargo.update(dt)
+        planeSound(lift, dt)
+        planeSound(cargo, dt)
+        if (medNoteT > 0f) medNoteT -= dt
+        for (f in fighters) {
+            if (f.air == 0 && f.open > 0f) f.open = max(0f, f.open - dt / 1.1f)
+            if (f.air > 0) f.protT = max(f.protT, 0.5f)
+            updateGas(f, dt)
+            if (f.alive) tickHeal(f, dt)
+        }
+        updateMeds(dt)
+        updateCrate(dt)
+    }
+
+    private fun planeSound(a: Plane, dt: Float) {
+        if (!a.on) return
+        a.soundT -= dt
+        if (a.soundT > 0f) return
+        a.soundT = 0.8f
+        val s = spec
+        val ex = if (s != null) s.x else player.x
+        val ez = if (s != null) s.z else player.z
+        val ey = if (s != null) s.y else player.y
+        val d = sqrt((a.x - ex) * (a.x - ex) + (a.z - ez) * (a.z - ez) + (a.y - ey) * (a.y - ey))
+        val v = (1f - d / 190f).coerceIn(0f, 1f) * 0.6f
+        if (v > 0.03f) sounds.plane(v)
+    }
+
+    private fun updateCrate(dt: Float) {
+        val c = crate
+        if (c == null) {
+            nearCrate = false
+            if (!cargo.on) {
+                supplyT -= dt
+                if (supplyT <= 0f && phaseT > 25f) callCargo()
+            } else if (!cargoDone && cargo.run >= 0f) {
+                cargoDone = true
+                val n = world.nodes[cargoNode]
+                crate = Crate(n[0], n[1], world.groundAt(n[0], n[1], 0.3f, 0.2f), cargo.y - 4f, cargoNode)
+                showMsg("Yardım sandığı atıldı! Dumanı takip et")
+            }
+            return
+        }
+        c.sway += dt
+        c.puffT -= dt
+        if (c.puffT <= 0f) { c.puffT = 0.22f; fx.signal(c.x, c.y + (if (c.landed) Crate.TALL else 0f), c.z, c.landed) }
+        val m = marks[3]
+        m.show = !c.opened
+        m.x = c.x
+        m.y = c.y + 2.2f
+        m.z = c.z
+        if (!c.landed) {
+            c.y -= Crate.FALL * dt
+            if (c.y <= c.floor) landCrate(c)
+            return
+        }
+        c.chute = max(0f, c.chute - dt / 1.2f)
+        c.life -= dt
+        val p = player
+        nearCrate = !c.opened && p.alive && p.air == 0 && dist(p.x, p.z, c.x, c.z) < Hava.OPEN_R && abs(p.y - c.y) < 1.5f
+        if (c.life > 0f) return
+        c.box?.let { world.put(it, false) }
+        world.shut = -1
+        m.show = false
+        nearCrate = false
+        crate = null
+        supplyT = 48f + Random.nextFloat() * 14f
+    }
+
+    private fun callCargo() {
+        // Üstü açık, çevresi boş ve adanın ortasına yakın bir yer
+        var pickN = -1
+        var bs = -1e9f
+        repeat(60) {
+            val i = Random.nextInt(world.nodes.size)
+            val n = world.nodes[i]
+            if (dist(n[0], n[1], Hava.CX, Hava.CZ) > 46f || !world.openSky(n[0], n[1], 1.7f)) return@repeat
+            val sc = Random.nextFloat()
+            if (sc > bs) { bs = sc; pickN = i }
+        }
+        if (pickN < 0) { supplyT = 5f; return }
+        cargoNode = pickN
+        cargoDone = false
+        val n = world.nodes[pickN]
+        cargo.launch(n[0], n[1], Random.nextFloat() * 6.2832f, 150f, 190f)
+        showMsg("Yardım uçağı geliyor!")
+    }
+
+    private fun landCrate(c: Crate) {
+        c.y = c.floor
+        c.landed = true
+        val h = Crate.HALF
+        val b = Box(c.x - h, c.floor, c.z - h, c.x + h, c.floor + Crate.TALL, c.z + h, 0, Mat.WOOD)
+        c.box = b
+        world.put(b, true)
+        world.shut = c.node
+        // Altında kalan kenara çekilir
+        for (f in fighters) if (f.alive && f.air == 0 && f.y < c.floor + 1f && world.blocked(f.x, f.z, R, f.y, f.y + f.height)) unstick(f)
+        val v = 1f - earDist(c.x, c.z) / 45f
+        if (v > 0.03f) sounds.crate(v)
+        for (i in 0..5) { val a = i * 1.047f; fx.chip(c.x + sin(a) * 0.8f, c.floor + 0.05f, c.z + cos(a) * 0.8f, sin(a) * 0.6f, 0.6f, cos(a) * 0.6f, 0) }
+        // Yakındaki birkaç bot peşine düşer
+        for (f in fighters.filter { it.ai != null && it.alive && it.air == 0 && it.ai!!.state != B_FIGHT && dist(it.x, it.z, c.x, c.z) < 55f }.sortedBy { dist(it.x, it.z, c.x, c.z) }.take(3)) {
+            f.ai!!.holdT = 0f
+            f.ai!!.state = B_PATROL
+            botGoTo(f, c.x, c.z)
+        }
+    }
+
+    /** Sandıktan altın silah ve sağlık malzemesi çıkar; silah eldekinin yerine geçer. */
+    private fun openCrate(f: Fighter) {
+        val c = crate ?: return
+        if (!c.landed || c.opened || !f.alive || phase != LIVE) return
+        c.opened = true
+        c.life = 9f
+        nearCrate = false
+        if (f === player) cancelNade()
+        val s = if (f.slot == 1) 1 else 0
+        val w = Weapons.gold.filter { it !== f.primary && it !== f.side }.random()
+        dropGun(f, 0f, 0f, s)
+        f.give(w, s)
+        f.reloadT = 0f
+        f.reloadStage = 0
+        f.shellPend = false
+        f.pumping = false
+        f.cooldown = 0.5f
+        stopHeal(f)
+        f.meds[Hava.KIT] = min(Hava.MED_MAX[Hava.KIT], f.meds[Hava.KIT] + 1)
+        f.meds[Hava.BANDAGE] = min(Hava.MED_MAX[Hava.BANDAGE], f.meds[Hava.BANDAGE] + 2)
+        f.meds[Hava.PAIN] = min(Hava.MED_MAX[Hava.PAIN], f.meds[Hava.PAIN] + 1)
+        f.grenades = 2
+        if (f === player) {
+            f.singleMode = false
+            stabT = 0f
+            aiming = false
+            input.aim = false
+            triggerHeld = true
+            sounds.medal(2)
+            buzz(80, 200)
+            award = w.name.uppercase(java.util.Locale("tr")) + "!"
+            awardSub = "Sağlık malzemesi ve el bombası da aldın"
+            awardT = 2.4f
+        } else showMsg("${f.name} yardım sandığını açtı: ${w.name}")
+        val v = if (f === player) 1f else 0.8f * (1f - earDist(c.x, c.z) / 20f)
+        if (v > 0.03f) { sounds.rackBack(0.8f, v); sounds.magIn(0.9f, v) }
+    }
+
+    // ---- Botlar ----
+
+    private fun botAir(b: Fighter, dt: Float) {
+        val s = b.ai ?: return
+        if (b.air == Hava.IN_PLANE) {
+            // Hedefine en yaklaştığı yerde atlar
+            val d = (s.dropX - lift.x) * lift.dx + (s.dropZ - lift.z) * lift.dz
+            if (d < 9f) leap(b)
+            airMove(b, 0f, 0f, dt)
+            return
+        }
+        val dx = s.dropX - b.x
+        val dz = s.dropZ - b.z
+        val l = sqrt(dx * dx + dz * dz)
+        val k = if (l < 0.05f) 0f else min(1f, l / 6f) / l
+        airMove(b, dx * k, dz * k, dt)
+        if (b.air > 0 && l > 1.5f) b.yaw = turn(b.yaw, atan2(dx, -dz), 2.5f * dt)
+    }
+
+    /** Botun kendine bakması: uzaklığa göre silah seçer, canı azsa ve kimse yokken sarar, sandığı açar. */
+    private fun botCare(b: Fighter, s: Brain, dt: Float, sees: Boolean) {
+        if (b.healT > 0f) { if (sees) stopHeal(b) else return }
+        s.gunT -= dt
+        val fight = s.state == B_FIGHT
+        if (s.gunT <= 0f && b.reloadT <= 0f && !b.pumping) {
+            s.gunT = 1.2f + Random.nextFloat()
+            val d = if (fight) dist(b.x, b.z, s.lastX, s.lastZ) else 15f
+            val gold = if (b.primary?.gold == true) 1 else if (b.side.gold) 0 else -1
+            val far = b.primary?.scope == true && d > 24f
+            val w = if (gold >= 0 && !(far && b.side.id == 3)) gold else if (far) 1 else if (b.primary?.scope == true) 0 else 1
+            if (b.slot != w) select(b, w)
+        }
+        if (!sees && b.hp < 62f && s.lostT > 0.4f || !fight && b.hp < 75f) {
+            val k = if (b.hp < 40f && b.meds[Hava.KIT] > 0) Hava.KIT else if (b.hp < 70f && b.meds[Hava.BANDAGE] > 0) Hava.BANDAGE else if (b.regen <= 0f && b.meds[Hava.PAIN] > 0) Hava.PAIN else -1
+            if (k >= 0 && (!fight || s.lostT > 0.4f)) { startHeal(b, k); b.vx = 0f; b.vz = 0f; s.stuckT = 0f }
+        }
+        val c = crate
+        if (c != null && c.landed && !c.opened && !sees && dist(b.x, b.z, c.x, c.z) < Hava.OPEN_R - 0.2f && Random.nextFloat() < dt * 1.5f) { openCrate(b); botPickPatrol(b) }
+    }
+
+    /** Gidilecek özel yer varsa (yardım sandığı, sağlık malzemesi) oraya yollar. */
+    private fun havaGoal(b: Fighter): Boolean {
+        val s = b.ai ?: return false
+        val c = crate
+        if (c != null && !c.opened && dist(b.x, b.z, c.x, c.z) in 2f..50f && Random.nextFloat() < 0.45f) {
+            s.state = B_PATROL
+            val n = spotNear(b, c.x, c.z, 1.6f, 4.5f, false) ?: return false
+            botGoTo(b, n[0], n[1])
+            return true
+        }
+        if (b.hp < 60f && b.meds.sum() == 0) {
+            val m = meds.filter { it.wait <= 0f }.minByOrNull { dist(b.x, b.z, it.x, it.z) } ?: return false
+            if (dist(b.x, b.z, m.x, m.z) !in 1.2f..45f) return false
+            s.state = B_PATROL
+            botGoTo(b, m.x, m.z)
+            return true
+        }
+        return false
+    }
+
     // ================= Botlar (takım arkadaşları ve rakipler) =================
 
-    private fun enemiesOf(b: Fighter) = fighters.filter { it.team != b.team && it.alive }
+    private fun enemiesOf(b: Fighter) = fighters.filter { it.team != b.team && it.alive && it.air == 0 }
 
     /**
      * Devriye hedefi: takım arkadaşlarının gittiği yerlerden ve kendi bulunduğu yerden uzak,
@@ -2703,6 +3326,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun botPickPatrol(b: Fighter) {
         val s = b.ai ?: return
         if (mode == BOMB) { botTask(b); return }
+        if (mode == DROP && havaGoal(b)) return
         val t = roundTime - phaseT
         val foes = enemiesOf(b)
         val chase = foes.isNotEmpty() && phase == LIVE && t > (if (world.big) 28f else 45f) && Random.nextFloat() < 0.6f || ffa && foes.isNotEmpty() && Random.nextFloat() < 0.75f
@@ -2857,6 +3481,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             updateDeath(b, dt)
             return
         }
+        if (b.air > 0) { botAir(b, dt); return }
         tickWeapon(b, dt)
         if (b.blindT > 0f) { b.blindT -= dt; s.seenY = -1f }
         val diff = difficulty
@@ -2869,7 +3494,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             var bestY = -1f
             // Gözü kamaşan bot kimseyi göremez
             if (b.blindT <= 0f) for (e in fighters) {
-                if (e.team == b.team || !e.alive) continue
+                if (e.team == b.team || !e.alive || e.air > 0) continue
                 val d = dist(b.x, b.z, e.x, e.z)
                 if (d > 45f || d >= bestD) continue
                 val ang = atan2(e.x - b.x, -(e.z - b.z))
@@ -2904,7 +3529,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var mx = 0f
         var mz = 0f
         var spd = 3.6f
-        val bombing = mode == BOMB && botUse(b, dt, sees)
+        if (mode == DROP) botCare(b, s, dt, sees)
+        val bombing = mode == BOMB && botUse(b, dt, sees) || b.healT > 0f
         if (!bombing) when (s.state) {
             B_FIGHT -> {
                 s.engageT += dt
@@ -3028,6 +3654,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val sp = spd * b.weapon.speed * (1f - 0.55f * b.crouch) * (if (b.blindT > 0f) 0.35f else 1f)
         b.vx += (mx * sp - b.vx) * min(1f, 10f * dt)
         b.vz += (mz * sp - b.vz) * min(1f, 10f * dt)
+        if (mode == DROP) {
+            // Çatışırken gaza doğru kaymaz
+            val rr = dist(b.x, b.z, Hava.CX, Hava.CZ)
+            if (rr > Hava.GAS_R - 2.5f) { b.vx += (Hava.CX - b.x) / rr * 9f * dt * sp; b.vz += (Hava.CZ - b.z) / rr * 9f * dt * sp }
+        }
         val px = b.x
         val pz = b.z
         moveBody(b, dt)

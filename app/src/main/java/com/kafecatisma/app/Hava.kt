@@ -1,0 +1,104 @@
+package com.kafecatisma.app
+
+/** Uçak: düz bir çizgide uçar. Oyuncuları taşıyan ve sandığı atan aynı sınıftır. */
+class Plane(val y: Float, val speed: Float) {
+    @Volatile var on = false
+    @Volatile var x = 0f
+    @Volatile var z = 0f
+    var dx = 0f
+    var dz = -1f
+    /** Merkezin üstünden geçen çizgide gidilen yol; end: uçağın kaybolduğu yer. */
+    var run = 0f
+    var end = 0f
+    var spin = 0f
+    var soundT = 0f
+    val yaw get() = kotlin.math.atan2(dx, -dz)
+
+    /** (tx, tz) noktasının üstünden geçecek biçimde yola çıkar. */
+    fun launch(tx: Float, tz: Float, angle: Float, before: Float, after: Float) {
+        dx = kotlin.math.sin(angle)
+        dz = -kotlin.math.cos(angle)
+        run = -before
+        end = after
+        x = tx + dx * run
+        z = tz + dz * run
+        soundT = 0f
+        on = true
+    }
+
+    fun update(dt: Float) {
+        if (!on) return
+        run += speed * dt
+        x += dx * speed * dt
+        z += dz * speed * dt
+        spin = (spin + dt * 1500f) % 360f
+        if (run > end) on = false
+    }
+}
+
+/** Uçaktan paraşütle inen yardım sandığı. */
+class Crate(val x: Float, val z: Float, val floor: Float, var y: Float, val node: Int) {
+    var landed = false
+    var opened = false
+    /** İndikten sonra kalan ömrü. */
+    var life = 75f
+    var puffT = 0f
+    /** İndikten sonra paraşütün sönmesi (1 → 0). */
+    var chute = 1f
+    var box: Box? = null
+    var sway = 0f
+
+    companion object {
+        const val HALF = 0.74f
+        const val TALL = 1.27f
+        const val FALL = 6.5f
+    }
+}
+
+/** Yerde duran sağlık malzemesi: 0 ağrı kesici, 1 sargı bezi, 2 sağlık kiti. once: ölenin düşürdüğü, bir kez alınır. */
+class Med(val kind: Int, var x: Float, var y: Float, var z: Float, val once: Boolean = false) {
+    /** Alındıktan sonra başka yerde yeniden çıkana kadar geçecek süre. */
+    @Volatile var wait = 0f
+    var life = 45f
+}
+
+/** Paraşüt türünün sabitleri. */
+object Hava {
+    /** Adanın ortası ve gazın başladığı yarıçap (araclar/map5_yerlesim.py CX, CZ, RG). */
+    const val CX = 80f
+    const val CZ = 80f
+    const val GAS_R = 62f
+    /** Suya girilmesin: kıyı. */
+    const val SHORE = 73f
+    /** Uçaktan bu yarıçapın içinde atlanır; öbür kenarına gelen atılır. */
+    const val JUMP_R = 57f
+    const val PLANE_Y = 90f
+    const val PLANE_V = 11f
+    const val GOAL = 20
+    const val TIME = 600f
+    const val RESPAWN = 4f
+    /** Yere indikten sonraki koruma. */
+    const val LAND_PROTECT = 2f
+
+    // Fighter.air
+    const val GROUND = 0
+    const val IN_PLANE = 1
+    const val FALLING = 2
+    const val CHUTE = 3
+
+    const val PAIN = 0
+    const val BANDAGE = 1
+    const val KIT = 2
+    val MED_NAMES = arrayOf("Ağrı kesici", "Sargı bezi", "Sağlık kiti")
+    val MED_START = intArrayOf(2, 3, 1)
+    val MED_MAX = intArrayOf(4, 6, 2)
+    val MED_TIME = floatArrayOf(1.8f, 2.8f, 5f)
+    /** Ağrı kesicinin zamanla geri verdiği can ve saniyedeki hızı. */
+    const val REGEN = 45f
+    const val REGEN_V = 4f
+    const val BANDAGE_HP = 30f
+    const val MED_R = 1.15f
+    const val MED_SPOTS = 16
+    const val MED_WAIT = 35f
+    const val OPEN_R = 2.3f
+}

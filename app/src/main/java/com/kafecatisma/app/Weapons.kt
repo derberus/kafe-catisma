@@ -27,7 +27,9 @@ class Weapon(
     val scope: Boolean,
     val speed: Float,
     val slot: Int,
-    val range: Float
+    val range: Float,
+    /** Yardım sandığından çıkan altın silah. */
+    val gold: Boolean = false
 )
 
 object Weapons {
@@ -52,6 +54,17 @@ object Weapons {
             0.4f, 4.5f, 2.3f, 2.7f, 1, 34f, false, 0.9f, 1, 110f),
         Weapon(10, "Bıçak", "Sessiz ve hızlı. Arkadan tek vuruş.", 0, 0, 55f, 1f, 1, 0, 0.5f, true,
             0f, 0f, 0f, 1f, 1, 72f, false, 1.1f, 2, 2f)
+    )
+    /** Yardım sandığının silahları: aynı modelin altın kaplama ve daha güçlü hâli. */
+    val gold = arrayOf(
+        Weapon(2, "Altın OT-556", "Yardım sandığından çıkar.", 2, 0, 39f, 4f, 45, 90, 0.092f, true,
+            0.35f, 3f, 0.85f, 2.2f, 1, 45f, false, 0.96f, 1, 80f, true),
+        Weapon(8, "Altın KT-21", "Yardım sandığından çıkar.", 7, 0, 34f, 3.8f, 45, 90, 0.08f, true,
+            0.55f, 2.2f, 0.75f, 2.2f, 1, 40f, false, 0.98f, 1, 65f, true),
+        Weapon(9, "Altın MD-14", "Yardım sandığından çıkar.", 8, 0, 68f, 2.6f, 25, 50, 0.19f, false,
+            0.3f, 3.8f, 1.9f, 2.4f, 1, 34f, false, 0.95f, 1, 110f, true),
+        Weapon(3, "Altın PM-12", "Yardım sandığından çıkar.", 3, 0, 24f, 1.8f, 10, 30, 0.72f, false,
+            4f, 1.2f, 3.4f, 2.8f, 8, 55f, false, 0.98f, 1, 18f, true)
     )
     fun byId(id: Int) = all.firstOrNull { it.id == id }
     val pistol = all[0]
