@@ -559,7 +559,7 @@ private fun bomba() {
     // Mermi bitince her silah kendiliğinden dolar (parmak ateşte kalsa da, kalkmış olsa da); yedek yoksa dolmaz
     for (w in Weapons.all) for (hold in listOf(false, true)) {
         if (w.mag <= 0) continue
-        start(); val sl = w.slot.coerceIn(0, 1); if (sl == 0) p.side = w else p.primary = w
+        start(); val sl = w.slot.coerceIn(0, 1); p.give(w, sl)
         p.hp = 100f; p.slot = sl; p.mag[sl] = 1; p.reserve[sl] = w.mag * 2; p.cooldown = 0f; p.reloadT = 0f; g.input.aim = false; g.input.fire = false; step()
         g.input.fire = true; step(); val bos = p.mag[sl]; if (!hold) g.input.fire = false
         var t = 0f; while (p.reloadT <= 0f && t < 3f) { p.hp = 100f; step(); t += dt }

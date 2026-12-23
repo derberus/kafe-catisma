@@ -1145,7 +1145,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
      * Tek tür yüzeyi boyayan kısa program. Büyük programdan (FS) yalnız o türün satırları kalır; ekran kartı hem her pikselde
      * az iş yapar hem de önde duvar olan yeri hiç boyamaz (yaprak dışındakilerde delik yoktur).
      */
-    private class Shade(val prog: Int) {
+    private inner class Shade(val prog: Int) {
         val mvp = GLES20.glGetUniformLocation(prog, "uMVP")
         val model = GLES20.glGetUniformLocation(prog, "uModel")
         val mat = GLES20.glGetUniformLocation(prog, "uMat")
