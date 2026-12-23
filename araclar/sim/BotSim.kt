@@ -644,7 +644,6 @@ private fun havaKurallari() {
     put(80f, 80f + 66f); calm(g, 5.05f) { p.z = 146f; p.x = 80f }; val h5 = p.hp; ok(h5 in 50f..90f && g.gasIn > 3f, "gaz 5 saniyede can %.0f".format(h5))
     var td = 5f; calm(g, 25f) { if (p.alive) { p.z = 146f; p.x = 80f; td += dt } }; ok(p.deaths == 1 && td in 8f..32f && g.fighters.none { it.kills > 0 }, "gazda %.0f sn sonra oldu, kimseye yazilmadi".format(td)); ok(g.feed.any { it.icon == Game.I_GAS } || g.diedInGas, "gaz mesaji")
     calm(g, 1f); ok(p.alive, "yeniden dogdu"); calm(g, 16f); ok(p.air == 0 && rad(p) < Hava.GAS_R && p.hp == 100f, "parasutle geri indi (hava ${p.air}, r=${rad(p).toInt()}, can ${p.hp.toInt()})")
-    var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)"); calm(g, 12f)
     // Sağlık malzemeleri
     p.protT = 0f; g.meds.forEach { it.wait = 999f }; put(80f, 98f); p.hp = 40f; g.input.commands.add(Input.HEAL + 1); calm(g, Hava.MED_TIME[1] + 0.1f); ok(p.hp == 70f && p.meds[1] == 2, "sargi +30 (${p.hp})")
     g.input.commands.add(Input.HEAL); calm(g, Hava.MED_TIME[0] + 0.1f); val h1 = p.hp; calm(g, 4f); ok(h1 < 73f && p.hp > h1 + 12f && p.meds[0] == 1, "agri kesici yavas yavas (${h1.toInt()} -> ${p.hp.toInt()})")
@@ -665,6 +664,7 @@ private fun havaKurallari() {
     calm(g, 6f); ok(g.phase == Game.MATCH_END, "mac sonu"); g.input.commands.add(Input.TO_MENU); g.update(dt); ok(g.phase == Game.MENU && p.air == 0 && !g.lift.on && g.crate == null, "menude temiz")
     g = start(1); g.fighters[1].kills = 3; g.phaseT = 1f; calm(g, 1.2f); ok(g.champion === g.fighters[1] && g.phase == Game.ROUND_END, "sure dolunca en cok vuran kazanir")
     g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 50f, "parasut elle acildi"); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; calm(g, 3f); ok(p.z < z0 - 12f, "ileri suzuldu %.0f m".format(z0 - p.z)); println("DBG hava sesler=${g.sounds()} y0=$a0")
+    var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)")
 }
 private fun Game.sounds(): Any { val f = Game::class.java.getDeclaredField("sounds"); f.isAccessible = true; return (f.get(this) as Sounds).said }
 
