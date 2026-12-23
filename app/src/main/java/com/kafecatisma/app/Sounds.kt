@@ -78,35 +78,36 @@ class Sounds(context: Context) {
         pool.load(context, R.raw.s_shotgun_far, 1),
         pool.load(context, R.raw.s_sniper_far, 1)
     ).let { it + intArrayOf(it[0], it[1], it[2], it[4]) }
-    // Türkçe telsiz konuşmaları ve round anonsu (araclar/make_voices.ps1 + build_voices.py)
+    // Gerçek insan sesleri, İngilizce (Kenney, CC0; araclar/kenney_ses.py)
     private val voiceIds: Array<IntArray> = arrayOf(
-        intArrayOf(pool.load(context, R.raw.v_kill_1, 1), pool.load(context, R.raw.v_kill_2, 1), pool.load(context, R.raw.v_kill_3, 1), pool.load(context, R.raw.v_kill_4, 1)),
-        intArrayOf(pool.load(context, R.raw.v_hurt_1, 1), pool.load(context, R.raw.v_hurt_2, 1), pool.load(context, R.raw.v_hurt_3, 1)),
-        intArrayOf(pool.load(context, R.raw.v_help_1, 1), pool.load(context, R.raw.v_help_2, 1)),
-        intArrayOf(pool.load(context, R.raw.v_nade_1, 1), pool.load(context, R.raw.v_nade_2, 1)),
-        // 4 kafadan, 5 ikili, 6 üçlü, 7 dörtlü
-        intArrayOf(pool.load(context, R.raw.v_kafa, 1)), intArrayOf(pool.load(context, R.raw.v_seri_2, 1)),
-        intArrayOf(pool.load(context, R.raw.v_seri_3, 1)), intArrayOf(pool.load(context, R.raw.v_seri_4, 1))
-    )
+        // 0 vurdum, 1 vuruldum, 2 yardım, 3 bomba
+        intArrayOf(pool.load(context, R.raw.e_kill_1, 1)),
+        intArrayOf(pool.load(context, R.raw.e_hurt_1, 1), pool.load(context, R.raw.e_hurt_2, 1)),
+        intArrayOf(pool.load(context, R.raw.e_help_1, 1), pool.load(context, R.raw.e_help_2, 1)),
+        intArrayOf(pool.load(context, R.raw.e_nade_1, 1)),
+        // 4 kafadan (sözü yok, yalnız özel ses), 5-7 üst üste öldürme
+        IntArray(0)
+    ).let { a -> val m = intArrayOf(pool.load(context, R.raw.e_multi, 1)); a + arrayOf(m, m, m, intArrayOf(pool.load(context, R.raw.e_go_1, 1))) }
     // Atış yankısı: [hafif silah, ağır silah] (araclar/build_hissi.py)
     private val roomTail = intArrayOf(pool.load(context, R.raw.s_yanki_ic_1, 1), pool.load(context, R.raw.s_yanki_ic_2, 1))
     private val openTail = intArrayOf(pool.load(context, R.raw.s_yanki_dis_1, 1), pool.load(context, R.raw.s_yanki_dis_2, 1))
     private val medalIds = intArrayOf(pool.load(context, R.raw.s_madalya_1, 1), pool.load(context, R.raw.s_madalya_2, 1), pool.load(context, R.raw.s_madalya_3, 1))
     private var tailAt = 0L
     private var farAt = 0L
-    private val announceIds = intArrayOf(
-        pool.load(context, R.raw.v_draw, 1), pool.load(context, R.raw.v_win_blue, 1), pool.load(context, R.raw.v_win_red, 1)
-    )
+    /** Berabere, kazandın, kaybettin (oyuncunun takımı hep mavi). */
+    private val announceIds = intArrayOf(pool.load(context, R.raw.e_draw, 1), pool.load(context, R.raw.e_win, 1), pool.load(context, R.raw.e_lose, 1))
 
-    private val missionIds = intArrayOf(
-        pool.load(context, R.raw.v_task_plant, 1), pool.load(context, R.raw.v_task_defuse, 1), pool.load(context, R.raw.v_bomb_planted, 1),
-        pool.load(context, R.raw.v_bomb_defused, 1), pool.load(context, R.raw.v_bomb_boom, 1)
-    )
+    /** Game.M_* sırasıyla; 0 olanın sözü yok. */
+    private val missionIds = intArrayOf(pool.load(context, R.raw.e_ready, 1)).let { hazir ->
+        intArrayOf(hazir[0], hazir[0], pool.load(context, R.raw.e_hurry, 1), pool.load(context, R.raw.e_done, 1), 0,
+            pool.load(context, R.raw.e_goal, 1), pool.load(context, R.raw.e_fail, 1))
+    }
     private val beepId: Int
 
     /** Bomba modu anonsları (Game.M_*). */
     fun mission(what: Int) {
-        pool.voice(missionIds[what.coerceIn(0, missionIds.size - 1)], 1f, 1f, 6, 0, 1f)
+        val id = missionIds.getOrElse(what) { 0 }
+        if (id != 0) pool.voice(id, 1f, 1f, 6, 0, 1f)
     }
 
     /** Kurulu bombanın bip sesi. */
@@ -115,6 +116,7 @@ class Sounds(context: Context) {
     /** Telsiz konuşması (0 vurdum, 1 vuruldum, 2 yardım, 3 bomba): aynı anda tek ses. */
     fun say(what: Int, volume: Float, rate: Float) {
         val ids = voiceIds.getOrNull(what) ?: return
+        if (ids.isEmpty()) return
         pool.voice(ids[Random.nextInt(ids.size)], volume, volume, 5, 0, rate)
     }
 

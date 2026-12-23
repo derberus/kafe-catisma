@@ -41,8 +41,9 @@ araclar/build_sounds.py: audio.zip (CC0) içindeki M9, MP5, HK416, M14 atışlar
 dış yankı katmanları. Pompalı sesi M14'ün kalın perdeye çekilmesiyle üretildi.
 Adımlar: OpenGameArt, TinyWorlds "Different steps on wood, stone, leaves, gravel and mud" (CC0).
 
-## Türkçe konuşmalar (v_*.ogg)
-Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder; araclar/build_voices.py kırpar ve ses düzeyini eşitler (efekt yok, anlaşılır kalsın).
+## Konuşmalar (e_*.ogg)
+Kenney (www.kenney.nl) "Voiceover Pack" ve "Voiceover Pack: Fighter", CC0. Gerçek seslendirme kayıtları; araclar/kenney_ses.py kırpar ve düzeyi eşitler.
+Türkçe kayıtlar gelince yerlerine konacak (SESLENDIRME.md, araclar/kayit_sunucu.py).
 
 ## Kendi ürettiğimiz görseller
 - PM-12 pompalı: araclar/build_shotgun.py (Blender, kendi tasarımımız).
@@ -56,5 +57,4 @@ Windows'un Türkçe sesi (Microsoft Tolga) ile araclar/make_voices.ps1 kaydeder;
 ## Çatışma hissi
 
 - `s_yanki_*` (kapalı ve açık alan yankısı) ve `s_madalya_*`: `araclar/build_hissi.py` ile tamamen hesapla üretildi.
-- `v_kafa`, `v_seri_2..4`: Windows'un Türkçe sesi (Tolga), `araclar/make_voices.ps1` + `build_voices.py`.
 - Düşüş hareketleri (`death2`..`death7`): `araclar/olum_klipleri.py` ile üretildi; `asker_giysi.py` çalışınca yeniden çalıştırılmalı.

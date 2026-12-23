@@ -359,6 +359,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val M_PLANTED = 2
         const val M_DEFUSED = 3
         const val M_BOOM = 4
+        /** Bizim takım kurdu; rakip imha etti. */
+        const val M_GOAL = 5
+        const val M_FAILED = 6
 
         /** Seni öldüreni gösteren kameranın süresi. */
         const val KILLCAM = 5f
@@ -392,6 +395,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val V_HURT = 1
         const val V_HELP = 2
         const val V_NADE = 3
+        const val V_GO = 8
 
         private val OUR_NAMES = listOf("Murat", "Emre", "Kaan", "Serkan", "Barış", "Onur", "Tuna", "Yiğit")
         private val THEIR_NAMES = listOf("Kurt", "Çakal", "Duman", "Pençe", "Barut", "Poyraz", "Gölge", "Bozkır")
@@ -593,7 +597,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var nb = 0
         for (f in fighters) {
             f.name = if (f === player) "SEN" else if (f.team == 0) ours[na++] else theirs[nb++]
-            f.voice = if (f === player) 1f else 0.97f + Random.nextFloat() * 0.06f
+            f.voice = if (f === player) 1f else 0.93f + Random.nextFloat() * 0.13f
         }
         matchOver = false
         feed.clear()
@@ -997,6 +1001,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         aiming = false
         input.aim = false
         showMsg("BAŞLA!")
+        fighters.filter { it !== player && it.team == player.team }.randomOrNull()?.let { say(it, V_GO) }
         if (mode == BOMB) taskT = 4f
         // Rakipler hep birden koşmaz: her biri kısa, farklı bir süre bekleyip ayrı yöne çıkar
         for (f in fighters) {
@@ -1231,7 +1236,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         bomb.beepT = 0f
         phaseT = BOMB_FUSE
         f.money = min(f.money + 300, 16000)
-        voice(M_PLANTED, 0.15f)
+        voice(if (attacking) M_GOAL else M_PLANTED, 0.15f)
         showMsg("Bomba kuruldu! " + if (attacking) "Patlayana kadar koru" else "Bul ve imha et!")
         retask()
     }
@@ -1241,7 +1246,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         bomb.state = Bomb.DEFUSED
         bomb.user = null
         f.money = min(f.money + 300, 16000)
-        voice(M_DEFUSED, 0.15f)
+        voice(if (attacking) M_FAILED else M_DEFUSED, 0.15f)
         endRound(if (f.team == 0) 1 else 2, (if (f === player) "Bombayı imha ettin! " else "${f.name} bombayı imha etti! ") + if (f.team == 0) "Round sizin." else "Round rakibin.")
     }
 
