@@ -693,6 +693,12 @@ private fun havaKurallari() {
     var fall = 0f; calm(g, 25f) { if (p.air > 0) fall += dt; seen.add(p.air) }
     ok(p.air == 0 && !g.world.blocked(p.x, p.z, 0.299f, p.y, p.y + 1.7f) && p.alive && p.hp == 100f && seen.toList() == listOf(0, 1, 2, 3), "yere sag salim indi (%.1f sn) $seen y=%.1f can=%.0f hava=%d".format(fall + 18f - inPlane, p.y, p.hp, p.air)); ok(p.landT == 0f && (p.weapon.id == 4 || p.weapon.id == 1), "inince silah elde")
     ok(g.fighters.all { it.air == 0 && rad(it) < Hava.GAS_R && !g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }, "botlar da alanin icine indi " + g.fighters.filter { it.air != 0 || rad(it) >= Hava.GAS_R || g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }.map { "%s hava=%d canli=%s olum=%d r=%.0f (%.1f, %.1f, %.1f)".format(it.name, it.air, it.alive, it.deaths, rad(it), it.x, it.y, it.z) }); ok(g.spec == null && p.open == 0f, "kamera goze dondu")
+    // Alçak çıkıntının kenarından inince gövde kenara gömülmez, yürüyebilir
+    for (off in listOf(0.272f, 0.28f, 0.29f, 0.298f)) {
+        calm(g, 1f); p.x = 41.25f + off; p.z = 117.3f; p.y = 0.74f; p.vx = 0f; p.vz = 0f; p.vy = 0f; p.onGround = false; calm(g, 0.8f)
+        val bos = !g.world.blocked(p.x, p.z, 0.299f, p.y, p.y + 1.7f); val x0 = p.x; val z0 = p.z; p.yaw = 0f; g.input.moveY = -1f; calm(g, 0.3f); g.input.moveY = 0f
+        ok(p.y < 0.1f && bos && hypot(p.x - x0, p.z - z0) > 0.5f, "kenardan inen takilmaz ($off) y=%.2f bos=$bos yol=%.2f".format(p.y, hypot(p.x - x0, p.z - z0)))
+    }
     var near = 99f; for (a in g.fighters) for (b in g.fighters) if (a !== b) near = minOf(near, hypot(a.x - b.x, a.z - b.z)); println("DBG hava en yakin iki kisi %.0f m".format(near))
     // İstediği yerde atlar ve yön verir: her çatının, ağacın üstüne inmeyi dene
     var bad = 0; var worst = ""; val tops = ArrayList<Float>(); val rnd = java.util.Random(5)

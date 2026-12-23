@@ -1977,9 +1977,25 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (!f.onGround && f.vy < -3f && f === player) sounds.step(0.4f)
             f.y = g
             f.vy = 0f
+            if (!f.onGround) clearEdge(f)
             f.onGround = true
         } else if (f.y - g > 0.05f) {
             f.onGround = false
+        }
+    }
+
+    /** Çıkıntının tam kenarından inen gövde kenarın birkaç santim içinde kalabilir: en yakın boş yana ayrılır, takılıp kalmaz. */
+    private fun clearEdge(f: Fighter) {
+        val head = f.y + f.height
+        if (!world.blocked(f.x, f.z, R, f.y, head)) return
+        for (r in 1..5) for (i in 0 until 8) {
+            val a = i * 0.7854f
+            val x = f.x + sin(a) * r * 0.02f
+            val z = f.z + cos(a) * r * 0.02f
+            if (world.blocked(x, z, R + 0.003f, f.y, head)) continue
+            f.x = x
+            f.z = z
+            return
         }
     }
 
