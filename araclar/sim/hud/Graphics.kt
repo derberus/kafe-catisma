@@ -28,6 +28,8 @@ class Bitmap(val im: java.awt.image.BufferedImage) { val width get() = im.width;
     companion object { fun createBitmap(w: Int, h: Int, c: Config) = Bitmap(java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)) }
 }
 object BitmapFactory { fun decodeStream(s: java.io.InputStream) = Bitmap(javax.imageio.ImageIO.read(s)) }
+open class PathEffect
+class DashPathEffect(val a: FloatArray, val f: Float) : PathEffect()
 class Path {
     enum class FillType { WINDING, EVEN_ODD }
     enum class Direction { CW, CCW }
@@ -50,6 +52,8 @@ class Paint(flags: Int = 0) {
     companion object { const val ANTI_ALIAS_FLAG = 1; const val FILTER_BITMAP_FLAG = 2 }
     var style = Style.FILL
     var strokeWidth = 1f
+    var isFilterBitmap = false
+    var pathEffect: PathEffect? = null
     var strokeCap = Cap.BUTT
     var strokeJoin = Join.MITER
     var color = Color.BLACK
@@ -65,17 +69,19 @@ class Paint(flags: Int = 0) {
 }
 class Canvas(val g: Graphics2D, val w: Int, val h: Int) {
     constructor(b: Bitmap) : this(b.im.createGraphics(), b.width, b.height)
-    private val st = ArrayDeque<AffineTransform>()
+    private val st = ArrayDeque<Pair<AffineTransform, java.awt.Shape?>>()
     init { g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON) }
-    fun save(): Int { st.addLast(g.transform); return 0 }
-    fun restore() { g.transform = st.removeLast() }
+    fun save(): Int { val t = g.transform; g.transform = AffineTransform(); st.addLast(t to g.clip); g.transform = t; return 0 }
+    fun restore() { val (t, c) = st.removeLast(); g.transform = AffineTransform(); g.clip = c; g.transform = t }
+    fun clipRect(r: RectF): Boolean { g.clip(Rectangle2D.Float(r.left, r.top, r.width(), r.height())); return true }
     fun scale(x: Float, y: Float) = g.scale(x.toDouble(), y.toDouble())
     fun translate(x: Float, y: Float) = g.translate(x.toDouble(), y.toDouble())
     fun rotate(d: Float) = g.rotate(Math.toRadians(d.toDouble()))
     private fun s(sh: java.awt.Shape, p: Paint, line: Boolean = false) {
         g.color = java.awt.Color(p.color, true)
         if (line || p.style == Paint.Style.STROKE) {
-            g.stroke = BasicStroke(p.strokeWidth, if (p.strokeCap == Paint.Cap.ROUND) 1 else 0, if (p.strokeJoin == Paint.Join.ROUND) 1 else 0)
+            val e = p.pathEffect as? DashPathEffect
+            g.stroke = if (e != null) BasicStroke(p.strokeWidth, 0, 0, 10f, e.a, e.f) else BasicStroke(p.strokeWidth, if (p.strokeCap == Paint.Cap.ROUND) 1 else 0, if (p.strokeJoin == Paint.Join.ROUND) 1 else 0)
             g.draw(sh)
         } else g.fill(sh)
     }

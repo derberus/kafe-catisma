@@ -48,6 +48,10 @@ class Sounds(context: Context) {
     private val planeId: Int
     private val windId: Int
     private val chuteId: Int
+    private val punchIds: IntArray
+    private val punchHitId: Int
+    private val killId: Int
+    private val thudId: Int
     private val crateId: Int
     private val healIds: IntArray
     private val stepIds: IntArray
@@ -175,6 +179,10 @@ class Sounds(context: Context) {
         planeId = load(dir, "ucak.wav", synthPlane())
         windId = load(dir, "ruzgar.wav", synthWind())
         chuteId = load(dir, "parasut.wav", synthChute())
+        punchIds = IntArray(2) { load(dir, "yumruk_$it.wav", synthPunch(80 + it)) }
+        punchHitId = load(dir, "yumruk_et.wav", synthPunchHit())
+        killId = load(dir, "oldurdun.wav", synthKill())
+        thudId = load(dir, "yere_inis.wav", synthThud())
         crateId = load(dir, "sandik.wav", synthCrate())
         healIds = IntArray(3) { load(dir, "ilac_$it.wav", synthHeal(it)) }
     }
@@ -183,6 +191,15 @@ class Sounds(context: Context) {
     fun plane(volume: Float) { pool.play(planeId, volume, volume, 1, 0, 1f) }
     fun wind(volume: Float) { pool.play(windId, volume, volume, 1, 0, 0.92f + Random.nextFloat() * 0.16f) }
     fun chute(volume: Float) { pool.play(chuteId, volume, volume, 2, 0, 1f) }
+    /** Yumruk: kolun hışırtısı ya da tok darbe. */
+    fun punch(hit: Boolean) {
+        if (hit) pool.play(punchHitId, 1f, 1f, 3, 0, 0.94f + Random.nextFloat() * 0.12f)
+        else pool.play(punchIds[Random.nextInt(2)], 0.7f, 0.7f, 1, 0, 0.94f + Random.nextFloat() * 0.12f)
+    }
+    /** Rakibi düşürdün: isabet sesinden ayrı, kısa ve net. */
+    fun kill() { pool.play(killId, 1f, 1f, 4, 0, 1f) }
+    /** Paraşütle yere iniş: iki botun toprağa oturması, donanımın sallanması. */
+    fun thud(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(thudId, v, v, 3, 0, 0.96f + Random.nextFloat() * 0.08f) }
     fun crate(volume: Float) { pool.play(crateId, volume, volume, 2, 0, 1f) }
     /** Sağlık malzemesi: 0 hap, 1 sargı, 2 çanta. */
     fun heal(kind: Int, volume: Float) { pool.play(healIds[kind.coerceIn(0, 2)], volume, volume, 2, 0, 1f) }
@@ -769,6 +786,40 @@ class Sounds(context: Context) {
     }
 
     /** Kumaşın hışırdayıp gerilmesi. */
+    private fun synthPunch(seed: Int): FloatArray {
+        val out = FloatArray((0.24f * sr).toInt())
+        swish(out, 0.01f, 0.17f, 1f, Random(seed))
+        return normalize(out, 0.9f)
+    }
+
+    private fun synthPunchHit(): FloatArray {
+        val out = FloatArray((0.26f * sr).toInt())
+        val rnd = Random(83)
+        hit(out, 0f, floatArrayOf(78f, 118f, 190f), 26f, 0.9f, 1.4f, rnd)
+        hit(out, 0.012f, floatArrayOf(240f, 410f), 60f, 1.2f, 0.5f, rnd)
+        return normalize(out, 1.9f)
+    }
+
+    private fun synthKill(): FloatArray {
+        val out = FloatArray((0.42f * sr).toInt())
+        val rnd = Random(84)
+        hit(out, 0f, floatArrayOf(150f, 220f), 34f, 0.5f, 0.9f, rnd)
+        hit(out, 0.05f, floatArrayOf(1180f, 1770f, 2960f), 15f, 0.05f, 0.55f, rnd)
+        hit(out, 0.13f, floatArrayOf(1570f, 2355f, 3930f), 11f, 0.03f, 0.6f, rnd)
+        return normalize(out, 1.2f)
+    }
+
+    private fun synthThud(): FloatArray {
+        val out = FloatArray((0.62f * sr).toInt())
+        val rnd = Random(85)
+        hit(out, 0f, floatArrayOf(52f, 84f, 130f), 17f, 1.0f, 1.3f, rnd)
+        hit(out, 0.075f, floatArrayOf(60f, 98f), 20f, 0.9f, 1.0f, rnd)
+        swish(out, 0.05f, 0.30f, 0.28f, rnd)
+        hit(out, 0.20f, floatArrayOf(900f, 1450f), 55f, 0.5f, 0.16f, rnd)
+        hit(out, 0.29f, floatArrayOf(760f, 1300f), 55f, 0.5f, 0.12f, rnd)
+        return normalize(out, 1.6f)
+    }
+
     private fun synthChute(): FloatArray {
         val out = FloatArray((0.95f * sr).toInt())
         val rnd = Random(73)

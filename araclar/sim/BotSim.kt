@@ -35,6 +35,9 @@ class Sounds {
     fun plane(volume: Float) { said.merge(70, 1, Int::plus) }
     fun wind(volume: Float) { said.merge(71, 1, Int::plus) }
     fun chute(volume: Float) { said.merge(72, 1, Int::plus) }
+    fun punch(hit: Boolean) { said.merge(if (hit) 78 else 77, 1, Int::plus) }
+    fun kill() { said.merge(79, 1, Int::plus) }
+    fun thud(volume: Float) { said.merge(80, 1, Int::plus) }
     fun crate(volume: Float) { said.merge(73, 1, Int::plus) }
     fun heal(kind: Int, volume: Float) { said.merge(74 + kind, 1, Int::plus) }
     fun mission(what: Int) { said.merge(20 + what, 1, Int::plus) }
@@ -345,6 +348,14 @@ private fun yeniler() {
         repeat(14) { hold(); g.update(dt) }; g.input.fire = false
         ok(if (far) e.hp == 100f else if (back) !e.alive else e.hp == 45f, "bicak uzak=$far arkadan=$back can=${e.hp}")
     }
+    // Yumruk: 34 can, arkadan da aynı; uzaktan boş. Öldürünce simge ve ses gelir
+    for (far in listOf(false, true)) {
+        val e = start(); val (a, b) = line(3f, 4f); g.input.commands.add(Input.SLOT_HANDS); g.update(dt); ok(p.slot == 3 && p.weapon === Weapons.fist, "bos el")
+        val k = if (far) 1f else 1.3f / hypot(a[0] - b[0], a[1] - b[1])
+        fun hold() { put(p, a); e.x = a[0] + (b[0] - a[0]) * k; e.z = a[1] + (b[1] - a[1]) * k; e.y = 0f; e.vx = 0f; e.vz = 0f; p.yaw = yaw(p, e); p.pitch = 0f; e.yaw = p.yaw; e.blindT = 2f; p.hp = 100f }
+        repeat(50) { hold(); g.update(dt) }; e.hp = 100f; g.input.fire = true; var t = 0f; while (t < 0.3f) { hold(); g.update(dt); t += dt }
+        ok(e.hp == if (far) 100f else 66f, "yumruk uzak=$far can=${e.hp}"); if (!far) { while (t < 1.6f && e.alive) { hold(); g.update(dt); t += dt }; ok(!e.alive && g.killPopT > 0f && g.killPopName == e.name && g.feed.any { it.icon == 17 }, "yumrukla oldu (%.1f sn), oldurme simgesi".format(t)) }; g.input.fire = false
+    }
     // Sis görüşü keser
     for (sis in listOf(false, true)) {
         val e = start(); val (a, b) = line(9f, 12f); var saw = false
@@ -626,7 +637,7 @@ private fun havaKurallari() {
     var inPlane = 0f; val seen = java.util.TreeSet<Int>(); calm(g, 18f) { if (p.air == Hava.IN_PLANE) inPlane += dt; seen.add(p.air) }
     ok(p.air > Hava.IN_PLANE && rad(p) < Hava.GAS_R, "atlamayan alanin icinde atildi (%.1f sn, r=%.0f)".format(inPlane, rad(p)))
     var fall = 0f; calm(g, 25f) { if (p.air > 0) fall += dt; seen.add(p.air) }
-    ok(p.air == 0 && p.y < 0.2f && p.alive && p.hp == 100f && seen.toList() == listOf(0, 1, 2, 3), "yere sag salim indi (%.1f sn) $seen".format(fall))
+    ok(p.air == 0 && p.y < 0.2f && p.alive && p.hp == 100f && seen.toList() == listOf(0, 1, 2, 3), "yere sag salim indi (%.1f sn) $seen".format(fall)); ok(p.landT == 0f && (p.weapon.id == 4 || p.weapon.id == 1), "inince silah elde")
     ok(g.fighters.all { it.air == 0 && rad(it) < Hava.GAS_R && !g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }, "botlar da alanin icine indi " + g.fighters.filter { it.air != 0 || rad(it) >= Hava.GAS_R || g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }.map { "%s hava=%d canli=%s olum=%d r=%.0f (%.1f, %.1f, %.1f)".format(it.name, it.air, it.alive, it.deaths, rad(it), it.x, it.y, it.z) }); ok(g.spec == null && p.open == 0f, "kamera goze dondu")
     var near = 99f; for (a in g.fighters) for (b in g.fighters) if (a !== b) near = minOf(near, hypot(a.x - b.x, a.z - b.z)); println("DBG hava en yakin iki kisi %.0f m".format(near))
     // İstediği yerde atlar ve yön verir: her çatının, ağacın üstüne inmeyi dene
@@ -663,7 +674,7 @@ private fun havaKurallari() {
     p.kills = 19; val v = g.fighters.first { it !== p && it.alive && it.air == 0 }; v.protT = 0f; hurt(g, v, 500f, p); ok(p.kills == 20 && g.champion === p && g.phase == Game.ROUND_END, "20 oldurme kazandirir")
     calm(g, 6f); ok(g.phase == Game.MATCH_END, "mac sonu"); g.input.commands.add(Input.TO_MENU); g.update(dt); ok(g.phase == Game.MENU && p.air == 0 && !g.lift.on && g.crate == null, "menude temiz")
     g = start(1); g.fighters[1].kills = 3; g.phaseT = 1f; calm(g, 1.2f); ok(g.champion === g.fighters[1] && g.phase == Game.ROUND_END, "sure dolunca en cok vuran kazanir")
-    g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 50f, "parasut elle acildi"); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; calm(g, 3f); ok(p.z < z0 - 12f, "ileri suzuldu %.0f m".format(z0 - p.z)); println("DBG hava sesler=${g.sounds()} y0=$a0")
+    g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 200f, "parasut elle acildi (%.0f m)".format(p.y)); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; calm(g, 3f); ok(p.z < z0 - 12f, "ileri suzuldu %.0f m".format(z0 - p.z)); val lf = p.leanF; g.input.moveY = 0f; g.input.moveX = 1f; calm(g, 2.5f); val lr = p.leanR; g.input.moveX = 0f; calm(g, 6f); ok(lf > 8f && lr > 12f && kotlin.math.abs(p.leanF) < 4f && kotlin.math.abs(p.leanR) < 4f, "yatma: one %.0f, saga %.0f, birakinca %.0f/%.0f".format(lf, lr, p.leanF, p.leanR)); g.input.markX = 90f; g.input.markZ = 70f; g.input.commands.add(Input.MARK); calm(g, 0.1f); ok(g.marks[4].show, "yer isareti"); g.input.commands.add(Input.SLOT_KNIFE); calm(g, 0.1f); ok(p.slot != 2, "parasutte bicak yok"); println("DBG hava sesler=${g.sounds()} y0=$a0")
     var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)")
 }
 /** 40 ayrı başlangıçta her botun inişi: gazın dışında mı, bir şeyin içinde mi, sonra yürüyebiliyor mu? */

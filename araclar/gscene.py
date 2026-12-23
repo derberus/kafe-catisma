@@ -9,9 +9,10 @@ ARM = [8, 9, 12, 13]
 
 def load_skn(path):
     b = open(path, 'rb').read()
-    nv, nb, ni, nc = struct.unpack_from('<iiii', b, 4); off = 20
-    V = np.frombuffer(b, '<f4', nv * 17, off).reshape(nv, 17).astype(float); off += nv * 68
-    I = np.frombuffer(b, '<u2', ni, off).reshape(-1, 3).astype(int); off += ni * 2
+    # SKN2: doku koordinatlı, üç ayrıntı kademeli asker (ilk kademe çizilir)
+    nv, nb, ni, nc = struct.unpack_from('<iiii', b, 4); iki = b[:4] == b'SKN2'; off = 32 if iki else 20; w = 19 if iki else 17
+    V = np.frombuffer(b, '<f4', nv * w, off).reshape(nv, w).astype(float); off += nv * w * 4
+    I = np.frombuffer(b, '<u2', ni, off).astype(int); I = (I[:struct.unpack_from('<i', b, 20)[0]] if iki else I).reshape(-1, 3); off += ni * 2
     clips = {}
     for _ in range(nc):
         L = struct.unpack_from('<i', b, off)[0]; off += 4

@@ -67,6 +67,9 @@ object Weapons {
             4f, 1.2f, 3.4f, 2.8f, 8, 55f, false, 0.98f, 1, 18f, true)
     )
     fun byId(id: Int) = all.firstOrNull { it.id == id }
+    /** Boş el: silahın kutusuna yeniden dokununca silah bırakılır, ateş düğmesi yumruk atar. 17: ölüm mesajındaki simge. */
+    val fist = Weapon(17, "Yumruk", "Silahsız.", 0, 0, 34f, 1f, 1, 0, 0.44f, true,
+        0f, 0f, 0f, 1f, 1, 72f, false, 1.12f, 3, 1.75f)
     val pistol = all[0]
     val knife = byId(10)!!
     /** Satın alma ekranındaki sıra: ucuzdan pahalıya. */

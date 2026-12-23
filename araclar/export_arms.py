@@ -89,6 +89,7 @@ g4 = np.eye(4); g4[1, 3], g4[2, 3] = hp.GRIP[4]
 clips.append(('fp_bolt', [mats(hp.bolt_hands(H, i / 30), I4, hp.bolt_mat(i / 30), hp.bolt_hold(i / 30)) for i in range(int(hp.BOLT_T * 30) + 1)], g4, 30.))
 thr = [hp.throw_frame(i / 40) for i in range(int(hp.THROW_T * 40) + 1)]; clips.append(('fp_throw', [mats(q[1]) for q in thr], [q[0] for q in thr], 40.))   # "gun": bombanın yeri
 g3 = np.eye(4); g3[1, 3], g3[2, 3] = hp.GRIP[3]; clips.append(('fp_pump', [mats(*hp.pump_frame(i / 40)) for i in range(int(hp.PUMP_T * 40) + 2)], g3, 40.))
+for ad, sag in (('fp_fistr', True), ('fp_fistl', False)): clips.append((ad, [mats(hp.punch_frame(i / 50, sag)) for i in range(int(hp.PUNCH_T * 50) + 2)], np.eye(4), 50.))   # boş el (kamera uzayında)
 NR = 96   # doldurma: süreye oranlı, 0..1
 for wid in (0, 1, 2, 3, 4, 6, 7, 8, 9):
     T = hp.reload_track(H, wid); gm = np.eye(4); gm[1, 3], gm[2, 3] = hp.GRIP[wid]

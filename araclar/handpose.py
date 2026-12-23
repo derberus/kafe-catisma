@@ -295,3 +295,20 @@ def reload_frame(H, T, w, f):
         if any(a <= f < b for a, b in T['shell']):
             p = ps['l']; h_ = H.hand('l', p); F = H.fingers('l', p, h_); u = [(F[f'{b}_03_l'] @ np.append(H.rest[f'{b}_04_leaf_l'], 1))[:3] for b in ('thumb', 'index', 'middle')]; M[:3, 3] = .45 * u[0] + .35 * u[1] + .20 * u[2]
     return ps, M, B, h
+
+# ---------------- Boş el: iki yumruk gardda; ateşe basınca sırayla sağ ve sol yumruk ----------------
+# Kamera uzayında (x sağ, y yukarı, -z ileri). Süreler Game.kt PUNCH ve PUNCH_HIT ile aynı olmalı.
+PUNCH_T = .42; PUNCH_HIT = .13
+_K = dict(curl=(84, 98, 62), index=(82, 98, 62), thumb=(46, 44, 40))
+def _fist(at, n, f, elbow): return dict(at=np.array(at, float), n=nrm(n), f=nrm(f), elbow=nrm(elbow), spread=0, **{k: np.array(v, float) for k, v in _K.items()})
+def _mir(p):
+    r = dict(p)
+    for q in ('at', 'n', 'f', 'elbow'): r[q] = p[q] * np.array([-1, 1, 1])
+    return r
+GARD = _fist((.128, -.118, -.335), (-.84, -.52, .10), (-.26, .42, -.87), (.34, -.80, .50))
+GERI = _fist((.146, -.132, -.285), (-.84, -.52, .10), (-.26, .38, -.89), (.34, -.78, .52))
+VUR = _fist((.030, -.040, -.500), (-.30, -.94, .10), (-.12, .10, -.99), (.36, -.66, .66))
+def punch_frame(t, sag=True):
+    """t anında iki elin duruşu; sag: vuran el."""
+    k = ramp(t, .045, PUNCH_HIT) - ramp(t, .175, PUNCH_T); g = ramp(t, 0, .045) - ramp(t, .05, .12); a = mixp(mixp(GARD, GERI, g), VUR, k); b = mixp(GARD, GERI, .8 * (ramp(t, .02, .14) - ramp(t, .2, .4)))
+    return dict(r=a, l=_mir(b)) if sag else dict(r=b, l=_mir(a))
