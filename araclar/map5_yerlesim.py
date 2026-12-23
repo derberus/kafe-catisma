@@ -191,7 +191,7 @@ def kaya(x, z, r, h, y0=0., kati=True):
     """Taranmış gerçek kaya, istenen boya getirilir; çarpışması kutu."""
     i = int(r6.integers(len(KAYA5))); a = Y6(0, 6.283); C_, S_ = math.cos(a), math.sin(a); M = f3([(C_, 0, S_), (0, 1, 0), (-S_, 0, C_)]); g = Y6(.9, 1.12)
     for f, L in zip((20, 21, 22), (0, 1, 1)) if max(x, z) + r * 1.4 < 163 else ((5, 0),):   # açık denizdekiler uzak arazi ölçeğiyle
-        v = KAYA5[i][L]; P = v[:, :3] @ M.T; e = np.ptp(KAYA5[i][0][:, :3] @ M.T, 0); k = f3((r * 1.9 / e[0], h * 1.06 / e[1], r * 1.9 / e[2])); N = (v[:, 3:6] @ M.T) / k; N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; P = P * k + (x, y0 - h * .06, z)
+        v = KAYA5[i][L]; P = v[:, :3] @ M.T; e = np.ptp(KAYA5[i][0][:, :3] @ M.T, 0); k = f3((r * 1.9 / e[0], h * 1.20 / e[1], r * 1.9 / e[2])); N = (v[:, 3:6] @ M.T) / k; N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; P = P * k + (x, y0 - h * .20, z)
         C = np.repeat((g * (.66 + .34 * np.clip((P[:, 1] - y0) / .45, 0, 1)))[:, None], 3, 1); add('kaya5', f, P, N, v[:, 6:8], C, np.arange(len(P)))
     if kati: solid(x - r * .72, 0, z - r * .72, x + r * .72, h * .92, z + r * .72)
 def cam5(x, z, h=8., kati=True):

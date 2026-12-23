@@ -373,7 +373,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (us < 9.0 && (m == 13.0 || m == 20.0 || m == 22.0)) {
                 vec3 ad = abs(n);
                 vec2 du = ad.y > 0.6 ? vW.xz : (ad.x > ad.z ? vW.zy : vW.xy);
-                base *= 1.0 + (texture2D(uKum, du * 1.9).g * 1.715 - 1.0) * 0.75 * (1.0 - smoothstep(2.0, 9.0, us));
+                base *= 1.0 + (texture2D(uKum, du * 1.9).g * 1.715 - 1.0) * 0.5 * (1.0 - smoothstep(2.0, 9.0, us));
             }
             if (uGer > 0.5) base = min(base * base, vec3(1.0));
             vec3 V = normalize(uCam - vW);
