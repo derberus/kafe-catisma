@@ -16,9 +16,9 @@ def yama(n, a, b, tohum, e=.35): v = gurultu(n, a, b, tohum); return np.clip(v /
 cg, sg = ton(foto('leafy_grass', 1024), (.315, .335, .195), .75), ton(foto('sparse_grass', 1024, .7), (.255, .285, .150), .8); m_ = yama(1024, 60, 260, 401); yaz5(cg * m_ + sg * (1 - m_), 'zemin5', 86)
 tp1, tp2 = ton(foto('stony_dirt_path', 1024, .5), (.395, .335, .265), .55), ton(foto('farm_soil', 1024, .6), (.42, .345, .265), .7); m_ = yama(1024, 50, 240, 402); yaz5(tp1 * m_ + tp2 * (1 - m_), 'toprak5', 86)
 yaz5(ton(foto('coast_sand_01', 1024, .6), (.66, .585, .455), .8), 'kum5', 86)
-yaz5(ton(foto('bark_brown_02', 512, .5, False), (.40, .355, .30), .55), 'kabuk5'); yaz5(ton(foto('pine_bark', 512, .5, False), (.385, .30, .235), .75), 'camkabuk5')
+yaz5(ton(foto('bark_brown_02', 1024, .5, False), (.40, .355, .30), .55), 'kabuk5'); yaz5(ton(foto('pine_bark', 1024, .5, False), (.385, .30, .235), .75), 'camkabuk5')
 KR = 'kiremit5'; yaz5(ton(foto('clay_roof_tiles_02', 1024, .5, False), (.49, .315, .235), .68), KR)
-sm5 = ton(foto('sparse_grass', 512, .9), (.40, .40, .40), 0.); sm5 = np.clip((sm5 - .40) * 1.7 + .46, .08, 1); yaz5(sm5 * f3((1.30, 1.03, .58)), 'saman5')
+sm5 = ton(foto('sparse_grass', 1024, .9), (.40, .40, .40), 0.); sm5 = np.clip((sm5 - .40) * 1.7 + .46, .08, 1); yaz5(sm5 * f3((1.30, 1.03, .58)), 'saman5')
 for k_, v_ in ((KR, 2.7), ('kabuk5', 1.3), ('camkabuk5', 1.3), ('saman5', 1.2)): TS[k_] = v_
 # yaprak5: saydam kartların atlası (2048 x 2048)
 AT5 = {}; at5 = Image.new('RGBA', (2048, 2048), (0, 0, 0, 0))

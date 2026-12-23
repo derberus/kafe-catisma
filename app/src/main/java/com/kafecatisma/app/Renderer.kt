@@ -269,13 +269,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 return;
             }
             if (m == 12.0 || m == 18.0) {
-                base = texture2D(uTex, vUV).rgb * uTint.rgb * 1.25;
+                base = texture2D(uTex, vUV, -0.5).rgb * uTint.rgb * 1.25;
                 spec = 0.35;
                 if (m == 18.0) refl = 0.10;
             } else if (m == 14.0 || m == 22.0) {
-                base = texture2D(uTex, vUV).rgb * vC * uTint.rgb * (uGer > 0.5 ? 1.08 : 1.3);
+                base = texture2D(uTex, vUV, -0.5).rgb * vC * uTint.rgb * (uGer > 0.5 ? 1.08 : 1.3);
                 spec = 0.06;
-                if (m == 22.0) {
+                if (m == 22.0 && uGer > 0.5) {
                     // Yalnız yerinde duran parçalar (22). Düz boyalı yüzeylerde kir, pürüz ve leke: iki boyda fotoğraf ayrıntısı
                     vec3 an = abs(n);
                     vec2 uv = an.y > 0.6 ? vW.xz : (an.x > an.z ? vW.zy : vW.xy);
@@ -284,16 +284,16 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     base *= (0.76 + 0.41 * d1) * (0.80 + 0.59 * d2);
                 }
             } else if (m == 15.0) {
-                vec4 t = texture2D(uTex, vUV);
+                vec4 t = texture2D(uTex, vUV, -0.5);
                 if (t.a < 0.4) discard;
                 base = t.rgb * vC * uTint.rgb * (uGer > 0.5 ? 1.0 : 1.25);
                 leaf = 1.0;
             } else if (m == 20.0) {
                 // Ada zemini: çimen, toprak ve kum fotoğrafları; köşe rengi (toprak, kum, parlaklık). İkinci büyük örnek tekrarı gizler
                 vec3 q = vC * uTint.rgb;
-                vec3 c1 = texture2D(uTex, vUV * 1.37).rgb;
+                vec3 c1 = texture2D(uTex, vUV * 1.37, -0.4).rgb;
                 vec3 c2 = texture2D(uTex, vUV * 0.173 + 0.37).rgb;
-                vec3 t1 = texture2D(uTop, vUV * 1.21).rgb;
+                vec3 t1 = texture2D(uTop, vUV * 1.21, -0.4).rgb;
                 vec3 k1 = texture2D(uKum, vUV * 1.13).rgb;
                 float buyuk = c2.g * 1.9 + 0.36;
                 float cl = c1.g;
@@ -310,10 +310,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 vec3 an = abs(n);
                 vec2 uv = an.y > 0.5 ? vW.xz : (an.x > 0.5 ? vec2(vW.z, -vW.y) : vec2(vW.x, -vW.y));
                 uv /= uTS;
-                base = texture2D(uTex, uv).rgb;
+                base = texture2D(uTex, uv, -0.4).rgb;
                 if (uTS < 10.0) {
                     // Kabartma (ışık yönünde ikinci örnek) ve büyük ölçekli leke: döşeme tekrarı belli olmasın
-                    float e = dot(base - texture2D(uTex, uv + vec2(0.004, -0.003)).rgb, vec3(0.6));
+                    float e = dot(base - texture2D(uTex, uv + vec2(0.004, -0.003), -0.4).rgb, vec3(0.6));
                     float mac = dot(texture2D(uTex, uv * 0.137 + 0.31).rgb, vec3(0.333));
                     base *= (1.0 + 1.6 * e) * (0.72 + 0.62 * mac);
                 }
@@ -367,6 +367,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 refl = 0.35;
             } else if (m == 9.0) {
                 spec = 0.6;
+            }
+            // Yakından bakınca yüzeyde ince pürüz görünsün: doku büyüdükçe bulanıklaşmaz (yalnız yerinde duran parçalar)
+            float us = length(uCam - vW);
+            if (us < 9.0 && (m == 13.0 || m == 20.0 || m == 22.0)) {
+                vec3 ad = abs(n);
+                vec2 du = ad.y > 0.6 ? vW.xz : (ad.x > ad.z ? vW.zy : vW.xy);
+                base *= 1.0 + (texture2D(uKum, du * 1.9).g * 1.715 - 1.0) * 0.75 * (1.0 - smoothstep(2.0, 9.0, us));
             }
             if (uGer > 0.5) base = min(base * base, vec3(1.0));
             vec3 V = normalize(uCam - vW);
@@ -424,7 +431,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (uGer < 0.5) col = mix(col, uFogC, smoothstep(uFog.x, uFog.y, length(uCam - vW)) * uFog.z);
                 else {
                     // Film eğrisi: parlak yerler yumuşakça söner, koyular derin kalır; hava uzaklaştıkça mavileşir
-                    float us = length(uCam - vW);
                     vec3 fg = uFogC * uFogC;
                     col = mix(col, fg, (1.0 - exp(-max(us - uFog.x, 0.0) * vec3(1.0, 1.15, 1.35) * 0.95 / uFog.y)) * uFog.z);
                 }
@@ -749,7 +755,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val own = HashMap<String, Int>()
         fun load(name: String, file: String, mip: Boolean = true): Int {
             val b = picture("tex/$file")
-            val id = texture(b, mip, name in SHARP)
+            val id = texture(b, mip, mip)
             b.recycle()
             own[name] = id
             mapTex.add(id)
@@ -778,7 +784,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Zehirli Ada fotoğraf gibi ışıklanır: toprak ve kum dokuları 3. ve 4. birimde durur
         val real = world.id == World.ADA
         val topTex = if (real) load("toprak5", "toprak5.jpg") else 0
-        val kumTex = if (real) load("kum5", "kum5.jpg") else 0
+        val kumTex = load("kum5", "kum5.jpg")
         cityParts = ModelLoader.loadCity(app, CITY[world.id]) { give(it) }.toTypedArray()
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         aoTex = makeAo(world)
@@ -1157,14 +1163,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_BYTE, true, 24, 8)
             GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 24, 12)
             GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_UNSIGNED_BYTE, true, 24, 20)
-            GLES20.glUniform1f(uMatU, when (c.flag) { 1, 8 -> 15f; 2 -> 16f; 4 -> 19f; 6 -> 21f; 7 -> 20f; else -> if (game.world.id == World.ADA) 22f else 14f })
+            GLES20.glUniform1f(uMatU, when (c.flag) { 1, 8 -> 15f; 2 -> 16f; 4 -> 19f; 6 -> 21f; 7 -> 20f; else -> 22f })
             drawPart(c)
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         bindVbo(cubeVbo)
     }
 
-    private val SHARP = setOf("zemin5", "toprak5", "kum5", "kiremit5")
     private val CITY = arrayOf("city", "city2", "city3", "city4", "city5")
     private var seaT = 0f
     private val NEAR2 = 24f * 24f
@@ -1273,11 +1278,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         return abs(view[1] * dx + view[5] * dy + view[9] * dz) <= d * tanY + r * secY
     }
 
-    /** Oyun uzun süre yavaş kalırsa çağrılır (MainActivity çözünürlüğü düşürür). */
-    var onSlow: ((Float) -> Unit)? = null
+    /** Çatışmada her iki saniyede bir ölçülen hız (MainActivity çözünürlüğü buna göre ayarlar). */
+    var onSpeed: ((Float) -> Unit)? = null
     private var slowT = 0f
     private var slowN = 0
-    private var slowRow = 0
     private var fightT = 0f
     private var fightN = 0
     private var worst = 0f
@@ -1299,9 +1303,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             worst = if (worst == 0f) fps else min(worst, fps)
             game.fpsAvg = (fightN / fightT + 0.5f).toInt()
             game.fpsLow = (worst + 0.5f).toInt()
-            // Art arda iki yavaş ölçüm: çözünürlük bir kademe düşer
-            slowRow = if (fps < 50f) slowRow + 1 else 0
-            if (slowRow >= 2) { slowRow = 0; onSlow?.invoke(fps) }
+            onSpeed?.invoke(fps)
             slowT = 0f
             slowN = 0
         }

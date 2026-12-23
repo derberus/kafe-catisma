@@ -17,6 +17,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import javax.microedition.khronos.egl.EGL10
+import kotlin.math.max
 import kotlin.math.min
 
 class MainActivity : Activity() {
@@ -60,21 +61,21 @@ class MainActivity : Activity() {
             pick(24, 4) ?: pick(24, 2) ?: pick(24, 0) ?: pick(16, 4) ?: pick(16, 0) ?: throw RuntimeException("Uygun ekran ayarı bulunamadı")
         }
         val renderer = Renderer(game, this)
-        // Telefon zorlanırsa 3B görüntünün genişliği kademeli azalır: 1280 -> 1120 -> 960 -> 800, çok yavaşsa 640 (seçim hatırlanır)
-        var maxW = prefs.getFloat("genislik2", 1120f)
+        // Görüntü ekranın kendi çözünürlüğünde; telefon zorlanırsa kademeli iner, rahatlayınca geri çıkar
+        var net: Netlik? = null
         fun fit() {
             val w = glView.width
             val h = glView.height
-            if (w > 0 && h > 0) {
-                val k = min(1f, maxW / w)
-                if (k < 1f) glView.holder.setFixedSize((w * k).toInt(), (h * k).toInt())
-            }
+            if (w <= 0 || h <= 0) return
+            val q = net ?: Netlik(max(w, h), prefs.getFloat("netlik", 0f).toInt()).also { net = it }
+            val k = min(1f, q.width / max(w, h).toFloat())
+            glView.holder.setFixedSize((w * k).toInt(), (h * k).toInt())
         }
-        renderer.onSlow = { fps ->
+        renderer.onSpeed = { fps ->
             glView.post {
-                if (maxW > 810f || (maxW > 650f && fps < 35f)) {
-                    maxW -= 160f
-                    prefs.edit().putFloat("genislik2", maxW).apply()
+                val q = net
+                if (q != null && q.measure(fps)) {
+                    prefs.edit().putFloat("netlik", q.level.toFloat()).apply()
                     fit()
                 }
             }
@@ -90,7 +91,6 @@ class MainActivity : Activity() {
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
         root.addView(hud, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
-        // Çok yüksek çözünürlüklü ekranlarda daha akıcı olsun diye 3B görüntü biraz düşük çözünürlükte çizilir
         glView.post { fit() }
         hideSystemBars()
     }

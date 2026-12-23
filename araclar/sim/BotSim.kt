@@ -573,6 +573,16 @@ private fun modKurallari() {
     /** Botlar kör ve uzakta bekler. */
     fun calm(g: Game, sec: Float) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; if (f.alive) f.hp = 100f }; g.update(dt); t += dt } }
 
+    // ---- Görüntü çözünürlüğü ----
+    run {
+        // hiz(genişlik) = o çözünürlükte telefonun verdiği FPS
+        fun dene(start: Int, sec: Int, hiz: (Int, Int) -> Float): Pair<Netlik, Int> { val q = Netlik(1600, start); var ch = 0; for (i in 0 until sec / 2) if (q.measure(hiz(q.width, i))) ch++; return q to ch }
+        dene(0, 600) { _, _ -> 60f }.let { ok(it.first.width == 1600 && it.second == 0, "hizli telefonda tam netlik") }
+        dene(3, 600) { _, _ -> 60f }.let { ok(it.first.width == 1600, "dusuk kalmis netlik geri cikar (${it.first.width}, ${it.second} degisim)") }
+        dene(0, 600) { w, _ -> minOf(60f, 60f * 1200f * 1200f / (w * w)) }.let { ok(it.first.width in 1100..1400 && it.second <= 6, "zorlanan telefon uygun netlikte durur (${it.first.width}, ${it.second} degisim)") }
+        dene(0, 600) { _, _ -> 40f }.let { ok(it.first.width == 1600 && it.second == 2, "ise yaramayan dusurme geri alinir (${it.first.width}, ${it.second} degisim)") }
+        dene(0, 200) { w, _ -> 24f * 1600f * 1600f / (w * w) }.let { ok(it.first.width == 960, "cok yavas telefonda en alt kademe (${it.first.width})") }
+    }
     // ---- Herkes tek ----
     var g = start(Game.FFA, 4, live = false); var p = g.player
     ok(g.fighters.size == 8 && g.fighters.map { it.team }.toSet().size == 8 && p.team == 0, "8 kisi, herkes ayri takim")

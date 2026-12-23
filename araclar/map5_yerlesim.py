@@ -19,6 +19,7 @@ def quad(t, *a, **k):
     if t != 'kar': QUAD1(t, *a, **k)
 # ---------------- yazılar ----------------
 I3 = Image.new('RGBA', (1024, 1024), (255, 255, 255, 0)); I3U = {}
+ODA = []   # kapalı yerler: içinde ot bitmez
 yaz3('ZEHİRLİ ADA', 0, 1024); yaz3('NEXUS HAVA KARGO', 2, 1024)
 for i, n in enumerate(('AMBAR', 'KARAKOL', 'YAKIT', 'BAKKAL', 'İSKELE', 'DUR', 'NEXUS LINE', 'KARADENİZ', 'DENİZHAN', 'POYRAZ LOJİSTİK', 'NEXUS', 'ÇİFTLİK')): yaz3(n, 4 + i, 512)
 I3.save(A + '/tex/isaret5.png', optimize=True)
@@ -112,7 +113,7 @@ def duvar5(face, x0, z0, x1, z1, h, tex, c, ac, th=.24, etek=None):
             if t == 'p':
                 dc_(PK, u, v, 0, .48, .06, (.86, .84, .80))
                 for s0 in (u - .09 - w * .46, v + .09): dc_(etek, s0, s0 + w * .46, y0, y1, .05); [dc_('koyu', s0 + .06, s0 + w * .46 - .06, yy, yy + .035, .062) for yy in (y0 + .28, y1 - .3)]   # açık kepenkler
-            if t == 'k': dc_(TH, v + .1, v + 1.3, .06, y1, .06, (.66, .52, .42)); [dc_('koyu', v + .1, v + 1.2, yy, yy + .06, .075) for yy in (.45, 1.75)]; dc_(PK, u - .15, v + .15, 0, .06, .7, (.9, .88, .84))   # dışa açık kapı ve eşik
+            if t == 'k': dc_(TH, v + .1, v + 1.3, .06, y1, .085, (.66, .52, .42)); [dc_('koyu', v + .1, v + 1.2, yy, yy + .06, .105) for yy in (.45, 1.75)]; dc_(PK, u - .15, v + .15, 0, .06, .7, (.9, .88, .84))   # dışa açık kapı ve eşik
         if t:
             bx(u, v, 0, y0); bx(u, v, y1, h); cc = 'krem' if t == 'p' else 'tahta'
             if t != 'a': cb(cc, u - .07, u, y0, y1 + .07); cb(cc, v, v + .07, y0, y1 + .07); cb(cc, u - .07, v + .07, y1, y1 + .07)
@@ -124,12 +125,14 @@ def duvar5(face, x0, z0, x1, z1, h, tex, c, ac, th=.24, etek=None):
 EVN = [0]; KTR = [(1., 1., 1.), (.78, .74, .74), (1.12, 1.08, .98), (.74, .84, .90), (.92, .88, .82), (.58, .68, .74)]; KPR = ['yesil', 'mavi', 'bordo', 'tahta', 'yesil', 'koyu']
 def ev(x0, z0, x1, z1, kapi, pen, c=(214, 206, 190), cat=(.62, .28, .22), yon=None, h=2.9, tex=GP, g=.5):
     """İçine girilen köy evi. kapi / pen: (yüz, konum) listeleri."""
+    ODA.append((x0, z0, x1, z1))
     i_ = EVN[0] % 6; EVN[0] += 1; cat = KTR[i_]
     for f in 'nsew': duvar5(f, x0, z0, x1, z1, h, tex, c, [(p, 1.5, 0, 2.25, 'k') for q, p in kapi if q == f] + [(p, 1.3, 1.0, 2.1, 'p') for q, p in pen if q == f], etek=KPR[i_])
     B(TH, x0 + .02, -.1, z0 + .02, x1 - .02, .05, z1 - .02, (176, 160, 140)); B(TH, x0 + .1, h - .08, z0 + .1, x1 - .1, h - .001, z1 - .1, (150, 138, 122))
     t = cati5(x0, z0, x1, z1, h, yon or ('x' if x1 - x0 > z1 - z0 else 'z'), g, cat, tex, [v / 200 for v in c], ust=KR); xb, zb = x0 + (x1 - x0) * .25, z0 + (z1 - z0) * .3; vbox(BR, xb - .32, h + .2, zb - .32, xb + .32, t + .55, zb + .32); cbox('koyu', xb - .38, t + .55, zb - .38, xb + .38, t + .65, zb + .38, skip='')
 def depo5(x0, z0, x1, z1, h, kapi, c, cat, tex=FW, yon='x', ad=None, g=.36):
     """Büyük ambar: geniş kapılar, tavanı açık makas çatı."""
+    ODA.append((x0, z0, x1, z1))
     for f in 'nsew': duvar5(f, x0, z0, x1, z1, h, tex, c, [(p, w, 0, min(3.6, h - .4), 'a') for q, p, w in kapi if q == f], .26)
     for f, p, w in kapi:
         for s in (-1, 1): q = p + s * w / 2; k = {'n': (q - .1, z0 - .06, q + .1, z0 + .32), 's': (q - .1, z1 - .32, q + .1, z1 + .06), 'w': (x0 - .06, q - .1, x0 + .32, q + .1), 'e': (x1 - .32, q - .1, x1 + .06, q + .1)}[f]; cbox('sari', k[0], 0, k[1], k[2], min(3.6, h - .4), k[3], skip='')
@@ -322,17 +325,17 @@ def cicek(x, z):
     for a in (0, 1.05, 2.1): d = f3((math.cos(a) * .032, .006, math.sin(a) * .032)); e = f3((-math.sin(a) * .013, 0, math.cos(a) * .013)); p = f3((x, h, z)); quad('esya', p - d - e, p + d - e, p + d + e, p - d + e, uv=[SWU[c[0]]] * 4, col=c[1], flag=10, n=(0, 1, 0))
 def cakil(x, z):
     s = Y6(.018, .065); t = Y6(0, 6.28); R_ = [(x + math.cos(t + i * 1.5708) * s * Y6(.8, 1.3), 0, z + math.sin(t + i * 1.5708) * s * Y6(.8, 1.3)) for i in range(4)]; o = (x, s * Y6(.6, 1.), z); g = Y6(.7, 1.15); add('esya', 10, R_ + [o], [(math.cos(t + i * 1.5708), .7, math.sin(t + i * 1.5708)) for i in range(4)] + [(0, 1, 0)], [SWU['gri']] * 5, (g, g * .97, g * .92), [0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0])
-nt = 0
+nt = 0; ic = lambda x, z: any(a < x < c and b < z < d for a, b, c, d in ODA)
 for _ in range(24000):   # çimenlikte öbek öbek ot
     a, q = Y6(0, 6.283), 73.5 * math.sqrt(Y6(0, 1)); x, z = CX + q * math.cos(a), CZ + q * math.sin(a); t, k, _g = agirlik([(x, z)])[0]; y = float(lk(ns_, f3([(x, z)]))[0])
-    if t > .42 or k > .3 or y < -.35 or dolu(x, z, .02): continue
+    if t > .42 or k > .3 or y < -.35 or dolu(x, z, .02) or ic(x, z): continue
     tutam(x, z, Y6(.12, .27) * (1.15 if y > .9 else 1), Y6(.85, 1.1), float(np.clip(lk(nb_, f3([(x, z)]))[0] * .5, 0, 1))); nt += 1
     if y > 1.15 and r6.random() < .55: cicek(x + Y6(-.4, .4), z + Y6(-.4, .4))
 for b in list(SOL):   # duvar, kaya ve kasa diplerinde biten otlar
     if b[1] > .2 or b[3] - b[0] > 40 or b[4] < .4: continue
     for _ in range(int(min(26, ((b[3] - b[0]) + (b[5] - b[2])) * 2.2))):
         s = int(r6.integers(4)); x = Y6(b[0], b[3]) if s < 2 else (b[0] - .12 if s == 2 else b[3] + .12); z = Y6(b[2], b[5]) if s >= 2 else (b[2] - .12 if s == 0 else b[5] + .12); t, k, _g = agirlik([(x, z)])[0]
-        if t < .6 and k < .4 and not dolu(x, z, .03): tutam(x, z, Y6(.14, .30), .95); nt += 1
+        if t < .6 and k < .4 and not dolu(x, z, .03) and not ic(x, z): tutam(x, z, Y6(.14, .30), .95); nt += 1
 for _ in range(2600):
     a, q = Y6(0, 6.283), 74 * math.sqrt(Y6(0, 1)); x, z = CX + q * math.cos(a), CZ + q * math.sin(a); t, k, _g = agirlik([(x, z)])[0]
     if (t > .5 or k > .5) and not dolu(x, z, .02): cakil(x, z)
