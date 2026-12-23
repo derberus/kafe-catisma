@@ -1278,7 +1278,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             pic(c, (if (k == 0) "kask" else "yelek") + max(1, lv), x0 + 58f, 239f, 98f, if (lv > 0) 255 else 60)
             small.textAlign = Paint.Align.LEFT
             text.textAlign = Paint.Align.LEFT
-            text.textSize = 25f
+            text.textSize = 23f
             c.drawText((if (lv > 0) "$lv. seviye " else "") + (if (k == 0) "kask" else "yelek"), x0 + 112f, 217f, text)
             text.textSize = 34f
             small.textSize = 21f
