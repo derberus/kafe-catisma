@@ -164,8 +164,11 @@ private fun bombaKurallari() {
         var t = 0f
         while (t < sec && g.phase == Game.LIVE) {
             for (f in g.fighters) if (f !== g.player && f.alive) { val a = if (f.team == g.atkTeam) g.world.attackSpawns else g.world.defendSpawns; f.x = a[2][0]; f.z = a[2][1]; f.vx = 0f; f.vz = 0f; if (keep) f.hp = 100f }
+            // Kıpırdamadan bekleyen oyuncu vurulup denemeyi bozmasın
+            if (keep) g.player.protT = 1f
             g.update(dt); t += dt
         }
+        if (keep) g.player.protT = 0f
     }
     fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2, false) }
     fun go(g: Game, s: Int) { val a = g.world.sites[s]; val n = g.world.nodes.first { it[0] > a[0] + 0.5f && it[1] > a[1] + 0.5f && it[0] < a[2] - 0.5f && it[1] < a[3] - 0.5f }; g.player.x = n[0]; g.player.z = n[1]; g.player.y = 0f }
