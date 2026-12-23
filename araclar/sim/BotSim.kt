@@ -48,7 +48,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { modKurallari(); modMaclari(); return }
-    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); havaMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
@@ -627,7 +627,7 @@ private fun havaKurallari() {
     ok(p.air > Hava.IN_PLANE && rad(p) < Hava.GAS_R, "atlamayan alanin icinde atildi (%.1f sn, r=%.0f)".format(inPlane, rad(p)))
     var fall = 0f; calm(g, 25f) { if (p.air > 0) fall += dt; seen.add(p.air) }
     ok(p.air == 0 && p.y < 0.2f && p.alive && p.hp == 100f && seen.toList() == listOf(0, 1, 2, 3), "yere sag salim indi (%.1f sn) $seen".format(fall))
-    ok(g.fighters.all { it.air == 0 && rad(it) < Hava.GAS_R && !g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }, "botlar da alanin icine indi"); ok(g.spec == null && p.open == 0f, "kamera goze dondu")
+    ok(g.fighters.all { it.air == 0 && rad(it) < Hava.GAS_R && !g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }, "botlar da alanin icine indi " + g.fighters.filter { it.air != 0 || rad(it) >= Hava.GAS_R || g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }.map { "%s hava=%d canli=%s olum=%d r=%.0f (%.1f, %.1f, %.1f)".format(it.name, it.air, it.alive, it.deaths, rad(it), it.x, it.y, it.z) }); ok(g.spec == null && p.open == 0f, "kamera goze dondu")
     var near = 99f; for (a in g.fighters) for (b in g.fighters) if (a !== b) near = minOf(near, hypot(a.x - b.x, a.z - b.z)); println("DBG hava en yakin iki kisi %.0f m".format(near))
     // İstediği yerde atlar ve yön verir: her çatının, ağacın üstüne inmeyi dene
     var bad = 0; var worst = ""; val tops = ArrayList<Float>(); val rnd = java.util.Random(5)
@@ -665,6 +665,28 @@ private fun havaKurallari() {
     g = start(1); g.fighters[1].kills = 3; g.phaseT = 1f; calm(g, 1.2f); ok(g.champion === g.fighters[1] && g.phase == Game.ROUND_END, "sure dolunca en cok vuran kazanir")
     g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 50f, "parasut elle acildi"); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; calm(g, 3f); ok(p.z < z0 - 12f, "ileri suzuldu %.0f m".format(z0 - p.z)); println("DBG hava sesler=${g.sounds()} y0=$a0")
     var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)")
+}
+/** 40 ayrı başlangıçta her botun inişi: gazın dışında mı, bir şeyin içinde mi, sonra yürüyebiliyor mu? */
+private fun inisler() {
+    val dt = 1f / 30f; val bad = java.util.Collections.synchronizedList(ArrayList<String>()); val n = java.util.concurrent.atomic.AtomicInteger(); val roof = java.util.concurrent.atomic.AtomicInteger(); val stay = java.util.concurrent.atomic.AtomicInteger()
+    (0 until 40).toList().parallelStream().forEach { _ ->
+        val g = Game(Sounds()); g.teamSize = 4; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(3) { g.update(dt) }
+        val was = HashMap<Fighter, Int>(); val at = HashMap<Fighter, FloatArray>(); val far = HashMap<Fighter, Float>(); val dead = HashMap<Fighter, Int>()
+        repeat(1500) {
+            for (f in g.fighters) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f }; g.update(dt)
+            for (f in g.fighters) {
+                if (was[f] == Hava.CHUTE && f.air == 0 && f.ai != null) {
+                    n.incrementAndGet(); if (f.y > 1.5f) roof.incrementAndGet(); at[f] = floatArrayOf(f.x, f.y, f.z); far[f] = 0f; dead[f] = f.deaths
+                    val r = hypot(f.x - Hava.CX, f.z - Hava.CZ)
+                    if (r > Hava.GAS_R || g.world.blocked(f.x, f.z, 0.33f, f.y, f.y + 1.75f)) bad.add("inis r=%.0f (%.1f, %.1f, %.1f)".format(r, f.x, f.y, f.z))
+                }
+                was[f] = f.air
+                val a = at[f]; if (a != null) far[f] = maxOf(far[f]!!, hypot(f.x - a[0], f.z - a[2]))
+            }
+        }
+        for ((f, a) in at) if (far[f]!! < 2f && f.deaths == dead[f]) { stay.incrementAndGet(); bad.add("yerinde kaldi (%.1f, %.1f, %.1f)".format(a[0], a[1], a[2])) }
+    }
+    println("DBG inis ${if (bad.isEmpty()) "tamam" else "HATA"}: ${n.get()} inis, catiya ${roof.get()}, yerinde kalan ${stay.get()} ${bad.take(12)}")
 }
 private fun Game.sounds(): Any { val f = Game::class.java.getDeclaredField("sounds"); f.isAccessible = true; return (f.get(this) as Sounds).said }
 
