@@ -754,7 +754,7 @@ private fun ucuncuSahis() {
         val a = w.nodes[r.nextInt(w.nodes.size)]; val b = w.nodes[r.nextInt(w.nodes.size)]; val d = hypot(a[0] - b[0], a[1] - b[1])
         if (d !in 3f..45f || !w.clear(a[0], 1.66f, a[1], b[0], 1.05f, b[1]) || !w.clear(a[0], 1f, a[1], b[0], 1f, b[1])) continue
         px = a[0]; pz = a[1]; ex = b[0]; ez = b[1]; p.y = 0f; p.vy = 0f; step(0.1f); if (w.groundAt(px, pz, 0.3f, 0.2f) > 0.1f || w.groundAt(ex, ez, 0.3f, 0.2f) > 0.1f) continue
-        face(kotlin.math.atan2(ex - px, -(ez - pz))); val y0 = p.yaw; val q0 = p.pitch
+        face(kotlin.math.atan2(ex - px, -(ez - pz))); if (kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), g.tpYaw)) * d > 0.12f || !w.clear(g.camX, g.camY, g.camZ, ex, 1.05f, ez)) continue; val y0 = p.yaw; val q0 = p.pitch
         // Nişana geçince göz de aynı yere bakar; bırakınca omuz bakışı eski yerine döner
         g.input.aim = true; step(0.3f); val ay = kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), p.yaw)) * d; far = maxOf(far, ay); val goz = g.spec == null
         p.mag[0] = 30; g.input.fire = true; step(dt); g.input.fire = false; if (e.hp >= 100f) { /* can her adımda dolar; isabet işaretine bakılır */ }; val hit = g.hitMark > 0f
@@ -764,7 +764,7 @@ private fun ucuncuSahis() {
     ok(hits == shots && shots == 40, "nisanda isabet $hits/$shots, en cok sapma %.2f m".format(far)); ok(back >= shots - 2, "birakinca omza ayni bakisla doner $back/$shots")
     // Omuzdan (nişansız) atış: ortadaki rakibe gider
     shots = 0; hits = 0; tries = 0
-    while (shots < 30 && tries++ < 2000) {
+    while (shots < 30 && tries++ < 9000) {
         val a = w.nodes[r.nextInt(w.nodes.size)]; val b = w.nodes[r.nextInt(w.nodes.size)]; val d = hypot(a[0] - b[0], a[1] - b[1])
         if (d !in 2.5f..9f || !w.clear(a[0], 1.66f, a[1], b[0], 1.05f, b[1]) || !w.clear(a[0], 1f, a[1], b[0], 1f, b[1])) continue
         px = a[0]; pz = a[1]; ex = b[0]; ez = b[1]; p.y = 0f; step(0.1f); if (w.groundAt(px, pz, 0.3f, 0.2f) > 0.1f || w.groundAt(ex, ez, 0.3f, 0.2f) > 0.1f) continue

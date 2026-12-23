@@ -460,8 +460,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         /** Fırlatmada bombanın elden çıktığı an ve ondan sonra kolun inişi (araclar/handpose.py THROW ile aynı). */
         /** Omuz kamerası: gözün üstü, sağı ve arkası (metre). */
         const val TP_UP = 0.30f
-        const val TP_SIDE = 0.52f
-        const val TP_BACK = 3.5f
+        const val TP_SIDE = 0.58f
+        const val TP_BACK = 4.0f
         const val THROW_OUT = 0.20f
         const val THROW_END = 0.52f
         const val THROW_SPEED = 15f

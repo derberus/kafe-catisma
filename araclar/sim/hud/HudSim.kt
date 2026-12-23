@@ -194,17 +194,17 @@ object HudSim {
 /** Askerin dışarıdan görünen duruşları: köşeler dosyaya yazılır, bilgisayarda resme çevrilir. */
 private fun durusDump() {
     val sk = ModelLoader.loadSkn(Context(), "soldier"); val g = Game(Sounds()); val p = g.player; val d = Durus(sk, g)
-    g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); repeat(4) { g.update(0.016f) }; p.air = 0; p.landT = 0f
+    g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); g.thirdPerson = false; repeat(4) { g.update(0.016f) }; p.air = 0; p.landT = 0f
     fun save(n: String, clip: String) {
-        val c = sk.clips[clip]!!; repeat(90) { d.pose(p, 0.016f) }; val m = sk.bones(c, 0.2f, true)
+        val c = sk.clips[clip]!!; val g0 = FloatArray(16); sk.gun(c, 0.2f, true, g0); val up = kotlin.math.atan2(-g0[9], kotlin.math.sqrt(g0[8] * g0[8] + g0[10] * g0[10])); repeat(90) { d.pose(p, 0.016f, up) }; val m = sk.bones(c, 0.2f, true)
         val b = java.nio.ByteBuffer.allocate(sk.nv * 32 + 16 * 4 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN); val gm = FloatArray(16); sk.gun(c, 0.2f, true, gm)
         if (sk.aimA != 0f) { val o = FloatArray(16); for (i in 0..3) for (j in 0..3) { var s = 0f; for (k in 0..3) s += sk.aimMat[k * 4 + i] * gm[j * 4 + k]; o[j * 4 + i] = s }; System.arraycopy(o, 0, gm, 0, 16) }
         for (v in gm) b.putFloat(v); for (v in sk.palmL) b.putFloat(v); for (v in sk.palmR) b.putFloat(v)
         for (v in 0 until sk.nv) { val q = v * 19; val r = FloatArray(6); for (k in 0..3) { val w = sk.base[q + 13 + k]; if (w <= 0f) continue; val j = sk.base[q + 9 + k].toInt() * 12; for (a in 0..2) { r[a] += w * (m[j + a * 4] * sk.base[q] + m[j + a * 4 + 1] * sk.base[q + 1] + m[j + a * 4 + 2] * sk.base[q + 2] + m[j + a * 4 + 3]); r[a + 3] += w * (m[j + a * 4] * sk.base[q + 3] + m[j + a * 4 + 1] * sk.base[q + 4] + m[j + a * 4 + 2] * sk.base[q + 5]) } }; for (a in r) b.putFloat(a); b.putFloat(sk.base[q + 17]); b.putFloat(sk.base[q + 18]) }
         File("hud/durus_$n.bin").writeBytes(b.array())
-        val uz = kotlin.math.sqrt((sk.palmR[0] - gm[12]) * (sk.palmR[0] - gm[12]) + (sk.palmR[1] - gm[13]) * (sk.palmR[1] - gm[13]) + (sk.palmR[2] - gm[14]) * (sk.palmR[2] - gm[14])); println("DBG durus $n sag el-silah=%.2f nan=${m.any { it.isNaN() }}".format(uz))
+        val uz = kotlin.math.sqrt((sk.palmR[0] - gm[12]) * (sk.palmR[0] - gm[12]) + (sk.palmR[1] - gm[13]) * (sk.palmR[1] - gm[13]) + (sk.palmR[2] - gm[14]) * (sk.palmR[2] - gm[14])); println("DBG durus $n sag el-silah=%.2f nan=${m.any { it.isNaN() }} namlu=%.0f yana=%.0f".format(uz, Math.toDegrees(up.toDouble()), Math.toDegrees(kotlin.math.atan2(-g0[8], g0[10]).toDouble())))
     }
-    p.primary = Weapons.byId(2); p.slot = 1; save("tut", "idle_r"); p.pitch = 0.5f; g.thirdPerson = false; save("yukari", "idle_r"); p.pitch = -0.6f; save("asagi", "idle_r"); p.pitch = 0f
+    p.primary = Weapons.byId(2); p.slot = 1; save("tut", "idle_r"); p.pitch = 0.5f; g.thirdPerson = false; save("yukari", "idle_r"); p.pitch = -0.6f; save("asagi", "idle_r"); p.pitch = 0f; g.input.fire = true; save("ates", "idle_r"); save("ates_kos", "run_r"); p.slot = 0; save("ates_hm", "idle_m"); p.primary = Weapons.byId(4); p.slot = 1; save("ates_kartal", "idle_s"); g.input.fire = false; p.primary = Weapons.byId(2)
     for ((n, q) in listOf("dolum1" to 0.11f, "dolum2" to 0.34f, "dolum3" to 0.62f)) { p.reloadT = p.weapon.reload * (1f - q); save(n, "idle_r") }; p.reloadT = 0f
     g.nadeOut = true; g.cookT = -1f; g.windT = -1f; save("bomba", "idle_r"); g.cookT = 5f; save("bomba_cek", "idle_r"); g.windT = 0.1f; save("bomba_at", "run_r"); g.nadeOut = false; g.cookT = -1f; g.windT = -1f
     p.slot = 3; save("yumruk", "idle"); g.stabT = Game.PUNCH - 0.1f; save("yumruk_at", "idle"); g.stabT = 0f; p.slot = 1; p.healKind = 1; p.healT = 1f; save("sargi", "crouch_r"); p.healT = 0f; save("zipla", "crouch_r")

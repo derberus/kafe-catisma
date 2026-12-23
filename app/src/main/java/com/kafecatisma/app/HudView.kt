@@ -1278,12 +1278,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
             pic(c, (if (k == 0) "kask" else "yelek") + max(1, lv), x0 + 58f, 239f, 98f, if (lv > 0) 255 else 60)
             small.textAlign = Paint.Align.LEFT
             text.textAlign = Paint.Align.LEFT
-            text.textSize = 27f
-            c.drawText(if (k == 0) "Kask" else "Yelek", x0 + 118f, 217f, text)
+            text.textSize = 25f
+            c.drawText((if (lv > 0) "$lv. seviye " else "") + (if (k == 0) "kask" else "yelek"), x0 + 112f, 217f, text)
             text.textSize = 34f
             small.textSize = 21f
             if (lv > 0) {
-                c.drawText("$lv. seviye  •  hasar -%${(Hava.ARMOR_CUT[lv] * 100f + 0.5f).toInt()}", x0 + 118f, 245f, small)
+                c.drawText("Hasarı %${(Hava.ARMOR_CUT[lv] * 100f + 0.5f).toInt()} azaltır", x0 + 113f, 246f, small)
                 fill.color = Color.argb(255, 16, 18, 22)
                 c.drawRoundRect(x0 + 118f, 260f, x0 + 306f, 274f, 6f, 6f, fill)
                 val q = (hp / Hava.ARMOR_HP[lv]).coerceIn(0f, 1f)
@@ -1310,7 +1310,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText(Hava.MED_NAMES[k], b.centerX(), b.top + 134f, small)
             small.textSize = 20f
             small.color = Color.rgb(170, 240, 175)
-            c.drawText(when (k) { Hava.PAIN -> "+${Hava.REGEN.toInt()} can, yavaş"; Hava.BANDAGE -> "+${Hava.BANDAGE_HP.toInt()} can"; else -> "Canı doldurur" } + "  •  ${Math.round(Hava.MED_TIME[k])} sn", b.centerX(), b.top + 162f, small)
+            c.drawText(when (k) { Hava.PAIN -> "+${Hava.REGEN.toInt()} can, yavaş"; Hava.BANDAGE -> "+${Hava.BANDAGE_HP.toInt()} can"; else -> "Canı doldurur" }, b.centerX(), b.top + 159f, small)
+            small.color = Color.argb(200, 255, 255, 255)
+            small.textSize = 18f
+            c.drawText("${Math.round(Hava.MED_TIME[k])} saniye", b.centerX(), b.top + 182f, small)
             small.color = Color.argb(230, 255, 255, 255)
         }
         for (k in 0..2) {

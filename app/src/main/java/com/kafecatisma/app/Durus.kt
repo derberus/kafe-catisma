@@ -9,16 +9,24 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
     /** Oyuncunun kendi askerinde ellerin yumuşakça izlediği hedefler. */
     private val handL = FloatArray(4)
     private val handR = FloatArray(4)
+    private var shootT = 0f
+    private var raise = 0f
     private fun aimAt(o: FloatArray, x: Float, y: Float, z: Float, k: Float) { o[0] = x; o[1] = y; o[2] = z; o[3] = k }
 
     /** Dışarıdan görünen iş: nişan yüksekliği, şarjör değiştirme, bomba, yumruk, sargı. Yerler göğse göre (sağ +x, ileri -z). */
-    fun pose(f: Fighter, dt: Float) {
+    fun pose(f: Fighter, dt: Float, gunUp: Float) {
         val own = f === game.player
         val l = soldier.reachL
         val r = soldier.reachR
         val lx = l[0]; val ly = l[1]; val lz = l[2]
         soldier.relax()
-        if (own && game.phase != Game.MENU) soldier.aimA = (if (game.tpOut) game.tpPitch else f.pitch).coerceIn(-0.85f, 0.85f)
+        if (own && game.phase != Game.MENU) {
+            // Silah koşarken aşağıda taşınır; ateş edilince namlu hedefe kalkar, bir süre orada kalır
+            if (f.flash > 0f || game.input.fire && !game.nadeOut) shootT = 1.4f else shootT -= dt
+            val up = shootT > 0f && !f.melee && !game.nadeOut && f.healT <= 0f && f.reloadT <= 0f
+            raise += ((if (up) 1f else 0f) - raise) * min(1f, dt * (if (up) 20f else 6f))
+            soldier.aimA = ((if (game.tpOut) game.tpPitch else f.pitch) - gunUp.coerceIn(-0.7f, 0.3f) * raise).coerceIn(-0.95f, 0.95f)
+        }
         l[0] = lx; l[1] = ly; l[2] = lz
         var fast = 15f
         if (f.healT > 0f) {

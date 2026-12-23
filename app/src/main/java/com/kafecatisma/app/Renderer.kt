@@ -1799,7 +1799,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         soldier.flinchA = hk * when (f.hitPart) { 3 -> 0.12f; 1 -> 0.16f; else -> 0.27f }
         soldier.flinchHead = if (f.hitPart == 3) hk * 0.5f else hk * -0.1f
         val busy = f.alive && !aloft && !using
-        if (busy) durus.pose(f, dt) else soldier.relax()
+        if (busy) {
+            // Namlunun bu duruştaki yüksekliği (radyan; aşağı eksi)
+            if (f === game.player) soldier.gun(clip, f.animT, loop, gunMat)
+            durus.pose(f, dt, if (f === game.player) atan2(-gunMat[9], sqrt(gunMat[8] * gunMat[8] + gunMat[10] * gunMat[10])) else 0f)
+        } else soldier.relax()
         val bones = soldier.bones(clip, f.animT, loop)
         soldier.reachL[3] = 0f
         soldier.reachR[3] = 0f
