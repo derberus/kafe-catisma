@@ -180,7 +180,7 @@ class Career(private val store: Store, private val today: () -> Int = { dayOf(Sy
         private val SPECIAL = listOf(
             Task("Bıçakla 1 rakip vur", 1, 220) { t, _, _, _ -> t.knife },
             Task("El bombasıyla 2 rakip vur", 2, 220) { t, _, _, _ -> t.nade },
-            Task("Bombayı 1 kez kur ya da imha et", 1, 220) { t, _, _, _ -> t.bombs },
+            Task("Bomba kur ya da imha et", 1, 220) { t, _, _, _ -> t.bombs },
             Task("Paraşüt türünde ilk 3'e gir", 1, 220) { _, f, _, p -> if (f && p in 1..3) 1 else 0 })
 
         /** Her günün üç görevi: biri kolay, biri beceri, biri özel. Takvim ilerledikçe her gün değişir. */
