@@ -83,7 +83,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private var vw = 1600f
     private val home = Array(5) { RectF() }
     private val cards = Array(World.COUNT) { RectF() }
-    private val modes = Array(2) { RectF() }
+    private val modes = Array(Game.MODES) { RectF() }
     private val teams = Array(4) { RectF() }
     private val diffs = Array(3) { RectF() }
     private val bStart = RectF()
@@ -93,7 +93,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     init {
         // Son seçimler hatırlanır
-        if (prefs.getFloat("mod", 0f) > 0.5f) game.wantMode = Game.BOMB
+        game.wantMode = prefs.getFloat("mod", 0f).toInt().coerceIn(0, Game.MODES - 1)
         game.teamSize = prefs.getFloat("takim", game.teamSize.toFloat()).toInt().coerceIn(1, 4)
         game.wantMap = prefs.getFloat("harita", game.wantMap.toFloat()).toInt().coerceIn(0, World.COUNT - 1)
     }
@@ -102,12 +102,14 @@ class Menu(private val context: Context, private val game: Game, private val pre
         vw = w
         home[0].set(70f, 296f, 620f, 402f)
         for (i in 1..4) home[i].set(70f, 418f + (i - 1) * 92f, 500f, 496f + (i - 1) * 92f)
-        val cw = (vw - 140f - 48f) / 3f
-        val ch = min(cw / 2.162f, 292f)
+        val n = cards.size
+        val cw = (vw - 140f - 24f * (n - 1)) / n
+        val ch = min(cw / 2.162f, 215f)
         for (i in cards.indices) cards[i].set(70f + i * (cw + 24f), 116f, 70f + i * (cw + 24f) + cw, 116f + ch + 92f)
-        for (i in 0..1) modes[i].set(70f + i * 292f, 562f, 350f + i * 292f, 642f)
-        for (i in 0..3) teams[i].set(700f + i * 128f, 562f, 818f + i * 128f, 642f)
-        for (i in 0..2) diffs[i].set(70f + i * 195f, 720f, 253f + i * 195f, 800f)
+        val mw = (vw - 140f - 16f * (modes.size - 1)) / modes.size
+        for (i in modes.indices) modes[i].set(70f + i * (mw + 16f), 474f, 70f + i * (mw + 16f) + mw, 554f)
+        for (i in 0..3) teams[i].set(70f + i * 128f, 612f, 188f + i * 128f, 692f)
+        for (i in 0..2) diffs[i].set(640f + i * 195f, 612f, 823f + i * 195f, 692f)
         bStart.set(vw - 420f, 700f, vw - 70f, 812f)
         bYes.set(vw / 2f - 300f, 500f, vw / 2f - 15f, 590f)
         bNo.set(vw / 2f + 15f, 500f, vw / 2f + 300f, 590f)
@@ -162,10 +164,10 @@ class Menu(private val context: Context, private val game: Game, private val pre
         for (i in cards.indices) if (cards[i].contains(x, y)) {
             game.wantMap = i
             // İlk haritada bomba bölgesi yok: seçilirse tür takım savaşına döner
-            if (i == World.CARSI) game.wantMode = Game.NORMAL
+            if (i == World.CARSI && game.wantMode == Game.BOMB) game.wantMode = Game.NORMAL
             chosen()
         }
-        for (i in 0..1) if (modes[i].contains(x, y)) { game.wantMode = i; game.wantMap = game.nextMap; chosen() }
+        for (i in modes.indices) if (modes[i].contains(x, y)) { game.wantMode = i; game.wantMap = game.nextMap; chosen() }
         for (i in 0..3) if (teams[i].contains(x, y)) { game.teamSize = i + 1; chosen() }
         for (i in 0..2) if (diffs[i].contains(x, y)) { diff = i; chosen() }
         if (bStart.contains(x, y)) {
@@ -235,6 +237,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     private val ORANGE = Color.rgb(255, 132, 24)
     private val DARK = Color.argb(205, 16, 19, 26)
+    private val TR = java.util.Locale("tr")
     private val GREY = Color.argb(215, 205, 212, 222)
 
     fun draw(c: Canvas) {
@@ -280,7 +283,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             }
         }
         // Sağ altta: son seçilen oyun
-        val s = World.NAMES[game.nextMap] + "  •  " + (if (game.wantMode == Game.BOMB) "Bomba kurma" else "Takım savaşı") + "  •  ${game.teamSize}v${game.teamSize}"
+        val s = World.NAMES[game.nextMap] + "  •  " + Game.MODE_NAMES[game.wantMode] + "  •  " + crowd(game.teamSize)
         val a = (k * 255).toInt()
         r.set(vw - 640f, 826f, vw - 40f, 876f)
         fill.color = Color.argb(a * 150 / 255, 10, 12, 18)
@@ -310,6 +313,9 @@ class Menu(private val context: Context, private val game: Game, private val pre
         fit(c, s, q.centerX(), q.centerY() + size * 0.36f, size, q.width() - 20f, if (on) Color.WHITE else GREY, Paint.Align.CENTER, true)
     }
 
+    /** Takım boyu yazısı; takımsız türlerde sahadaki kişi sayısı. */
+    private fun crowd(n: Int) = if (Game.isSolo(game.wantMode)) "${n * 2} kişi" else "${n}v$n"
+
     private fun drawPlay(c: Canvas) {
         head(c, "OYUN KUR")
         val bomb = game.wantMode == Game.BOMB
@@ -326,23 +332,28 @@ class Menu(private val context: Context, private val game: Game, private val pre
             line.color = if (on) ORANGE else Color.argb(90, 255, 255, 255)
             c.drawRect(q.left, q.top, q.right, q.bottom, line)
             // Köşe etiketi
-            val tag = if (i == World.CARSI) (if (bomb) "BOMBA MODU YOK" else "KÜÇÜK") else "BÜYÜK"
+            val tag = if (i == World.CARSI && bomb) "BOMBA MODU YOK" else World.SIZES[i]
             font.textSize = 22f
             val tw = font.measureText(tag) + 28f
             fill.color = Color.argb(200, 10, 12, 18)
             c.drawRect(q.right - tw - 4f, q.top + 4f, q.right - 4f, q.top + 44f, fill)
             say(c, tag, q.right - tw / 2f - 4f, q.top + 32f, 22f, if (i == World.CARSI && bomb) Color.rgb(255, 150, 120) else Color.WHITE, Paint.Align.CENTER)
         }
-        say(c, "OYUN TÜRÜ", 70f, 546f, 24f, GREY)
-        say(c, "TAKIM", 700f, 546f, 24f, GREY)
-        say(c, "ZORLUK", 70f, 704f, 24f, GREY)
-        choice(c, modes[0], "TAKIM SAVAŞI", !bomb, 32f)
-        choice(c, modes[1], "BOMBA KURMA", bomb, 32f)
-        for (i in 0..3) choice(c, teams[i], "${i + 1}v${i + 1}", game.teamSize == i + 1, 36f)
+        val solo = Game.isSolo(game.wantMode)
+        say(c, "OYUN TÜRÜ", 70f, 460f, 24f, GREY)
+        say(c, if (solo) "KAÇ KİŞİ" else "TAKIM", 70f, 598f, 24f, GREY)
+        say(c, "ZORLUK", 640f, 598f, 24f, GREY)
+        for (i in modes.indices) choice(c, modes[i], Game.MODE_NAMES[i].uppercase(TR), game.wantMode == i, 31f)
+        for (i in 0..3) choice(c, teams[i], if (solo) "${i * 2 + 2}" else "${i + 1}v${i + 1}", game.teamSize == i + 1, 36f)
         for (i in 0..2) choice(c, diffs[i], arrayOf("KOLAY", "ORTA", "ZOR")[i], diff == i, 32f)
-        val w = bStart.left - 700f - 30f
-        val note = if (bomb) arrayOf("10 round oynanır.", "5'inde sen kurarsın,", "5'inde rakip kurar.") else arrayOf("Rakip takımı yok et.", "5 roundu ilk alan", "maçı kazanır.")
-        for (k in 0..2) fit(c, note[k], 700f, 734f + k * 34f, 27f, w, GREY)
+        val note = when (game.wantMode) {
+            Game.BOMB -> arrayOf("10 round oynanır: 5'inde sen kurarsın, 5'inde rakip kurar.", "Kuran takım bombayı patlatırsa, savunan takım imha ederse roundu alır.")
+            Game.FFA -> arrayOf("Takım yok, herkes birbirine rakip. Ölen birkaç saniye sonra yeniden doğar.", "Bütün silahlar bedava. İlk ${5 + game.teamSize * 5} öldürmeye ulaşan kazanır.")
+            Game.PISTOL -> arrayOf("Takım savaşı, ama yalnız tabanca ve bomba var.", "5 roundu ilk alan takım maçı kazanır.")
+            Game.RACE -> arrayOf("Herkes birbirine rakip. Her öldürmede eline sıradaki silah gelir.", "${Game.LADDER.size} silahın hepsini bitiren kazanır; sonuncusu bıçak!")
+            else -> arrayOf("Rakip takımın hepsini vuran roundu alır.", "5 roundu ilk alan takım maçı kazanır.")
+        }
+        for (k in note.indices) fit(c, note[k], 70f, 760f + k * 40f, 29f, bStart.left - 110f, GREY)
         val glow = 0.5f + 0.5f * sin(clock * 2.6f)
         slab(c, bStart, Color.rgb(36, 132 + (26 * glow).toInt(), 62), Color.rgb(190, 255, 200))
         say(c, "BAŞLAT", bStart.centerX() - 6f, bStart.centerY() + 18f, 52f, Color.WHITE, Paint.Align.CENTER)
@@ -426,7 +437,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
         fill.color = ORANGE
         c.drawRect(0f, 636f, vw, 641f, fill)
         say(c, World.NAMES[i], 70f, 734f, 72f)
-        say(c, (if (game.wantMode == Game.BOMB) "Bomba kurma" else "Takım savaşı") + "  •  ${game.teamSize}v${game.teamSize}  •  " + World.NOTES[i], 72f, 784f, 28f, GREY, bold = false)
+        say(c, Game.MODE_NAMES[game.wantMode] + "  •  " + crowd(game.teamSize) + "  •  " + World.NOTES[i], 72f, 784f, 28f, GREY, bold = false)
         say(c, "HARİTA YÜKLENİYOR", vw - 70f, 784f, 28f, ORANGE, Paint.Align.RIGHT)
         runner(c, 70f, 830f, vw - 140f)
     }

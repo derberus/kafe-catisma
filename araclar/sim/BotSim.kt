@@ -42,6 +42,7 @@ class Sounds {
 private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
+    if (args.isNotEmpty() && args[0] == "mod") { modKurallari(); modMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
@@ -180,7 +181,7 @@ private fun bombaKurallari() {
     g = fresh(1); plant(g, 1); for (f in g.fighters.filter { it.team == 1 }) kill(g, f, g.player); ok(g.lastWinner == 1 && g.phase == Game.ROUND_END, "kuruluyken savunan biterse kuran kazanir")
     g = fresh(1); freeze(g, 125f); ok(g.lastWinner == 2 && g.phase == Game.ROUND_END, "sure dolarsa savunan kazanir")
     // İkinci yarı: rakip kurar
-    g = fresh(6); ok(!g.attacking && g.bomb.carrier?.team == 1 && g.player.x > 100f, "ikinci yarida rakip kurar")
+    g = fresh(6); ok(!g.attacking && g.bomb.carrier?.team == 1 && g.player.x > g.world.W / 2f, "ikinci yarida rakip kurar")
     val c = g.bomb.carrier!!; val pl = Game::class.java.getDeclaredMethod("plantBomb", Fighter::class.java); pl.isAccessible = true
     val s = g.world.sites[1]; c.x = (s[0] + s[2]) / 2; c.z = (s[1] + s[3]) / 2; c.y = 0f; pl.invoke(g, c)
     for (f in g.fighters.filter { it.team == 1 }) kill(g, f, g.player); ok(g.phase == Game.LIVE, "rakip kurup oldu, round surer")
@@ -538,6 +539,96 @@ private fun bomba() {
 }
 
 /** Hızlı ışın hesabı, bütün kutuları deneyen yavaş hesapla aynı sonucu veriyor mu? */
+/** Herkes tek, sadece tabanca ve silah yarışının kuralları. */
+private fun modKurallari() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG mod ${if (b) "tamam" else "HATA"}: $n")
+    fun start(m: Int, size: Int, map: Int = World.KARLI, live: Boolean = true): Game {
+        val g = Game(Sounds()); g.teamSize = size
+        g.input.commands.add(Input.MAP + map); g.input.commands.add(Input.MODE + m); g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }
+        if (live) { g.input.commands.add(Input.READY); g.update(dt) }
+        return g
+    }
+    fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2) }
+    /** Botlar kör ve uzakta bekler. */
+    fun calm(g: Game, sec: Float) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; f.hp = 100f }; g.update(dt); t += dt } }
+
+    // ---- Herkes tek ----
+    var g = start(Game.FFA, 4, live = false); var p = g.player
+    ok(g.fighters.size == 8 && g.fighters.map { it.team }.toSet().size == 8 && p.team == 0, "8 kisi, herkes ayri takim")
+    ok(g.fighters.map { it.name }.toSet().size == 8, "isimler farkli ${g.fighters.map { it.name }}")
+    var near = 99f; for (a in g.fighters) for (b in g.fighters) if (a !== b) near = minOf(near, hypot(a.x - b.x, a.z - b.z)); ok(near > 7f, "dogus arasi en az %.1f m".format(near))
+    g.input.commands.add(Input.BUY + 4); g.update(dt); ok(p.primary?.id == 4 && p.money == Game.FFA_MONEY, "silah bedava")
+    g.input.commands.add(Input.READY); g.update(dt); ok(g.phase == Game.LIVE && g.goal == 25, "basladi, hedef ${g.goal}")
+    g.input.commands.add(Input.BUY + 2); g.update(dt); ok(p.primary?.id == 4, "oynarken satin alinmaz")
+    val e = g.fighters[1]; val e2 = g.fighters[2]
+    kill(g, e, p); ok(!e.alive && p.kills == 1 && g.phase == Game.LIVE, "vurunca mac surer"); calm(g, Game.RESPAWN + 0.1f); ok(e.alive && e.hp == 100f && e.protT > 0f, "rakip yeniden dogdu")
+    kill(g, e, p); ok(e.alive, "korunurken vurulmaz"); calm(g, Game.PROTECT); kill(g, e, p); ok(!e.alive, "koruma bitince vurulur")
+    calm(g, 0.5f); kill(g, p, e2); ok(!p.alive && g.canBuy && g.phase == Game.LIVE, "olunce silah secilebilir"); calm(g, 0.5f); ok(g.spec === e2, "olduren gosterilir")
+    g.input.commands.add(Input.BUY + 2); calm(g, 0.1f); calm(g, Game.RESPAWN); ok(p.alive && p.primary?.id == 2 && p.hp == 100f && g.spec == null, "yeni silahla dogdu")
+    ok(p.protT > 0f && g.canBuy, "dogunca koruma"); p.cooldown = 0f; g.input.fire = true; g.update(dt); g.update(dt); g.input.fire = false; ok(p.protT <= 0f, "ates edince koruma biter")
+    val r0 = p.reserve[1]; p.mag[1] = 1; g.input.commands.add(Input.RELOAD); calm(g, 4f); ok(p.mag[1] > 1 && p.reserve[1] == r0, "yedek mermi bitmez")
+    p.kills = g.goal - 1; for (f in g.fighters) f.protT = 0f; val v = g.fighters.first { it !== p && it.alive }; kill(g, v, p)
+    ok(g.phase == Game.ROUND_END && g.champion === p && g.lastWinner == 1, "hedefe ulasan kazanir"); calm(g, 5f); ok(g.phase == Game.MATCH_END, "mac sonu ekrani")
+    g = start(Game.FFA, 1); g.fighters[1].kills = 3; run { var t = 0f; while (t < Game.FFA_TIME + 1f && g.phase == Game.LIVE) { calm(g, 0.5f); t += 0.5f } }; ok(g.champion === g.fighters[1], "sure dolunca en cok vuran kazanir")
+
+    // ---- Silah yarışı ----
+    g = start(Game.RACE, 3); p = g.player
+    ok(p.weapon.id == Game.LADDER[0] && p.nades.sum() == 0 && !g.canBuy, "ilk silah ${p.weapon.name}, bomba ve magaza yok")
+    g.input.commands.add(Input.BUY + 4); g.input.commands.add(Input.SLOT_PRIMARY); g.update(dt); ok(p.weapon.id == Game.LADDER[0], "baska silaha gecilmez")
+    g.input.commands.add(Input.SLOT_KNIFE); g.update(dt); ok(p.weapon.id == 10, "bicak hep var")
+    val seen = ArrayList<Int>()
+    for (i in 1 until Game.LADDER.size) {
+        val f = g.fighters.first { it !== p && it.alive }; f.protT = 0f; kill(g, f, p); g.update(dt); seen.add(p.weapon.id)
+        if (i == 3) { calm(g, 0.3f); p.protT = 0f; kill(g, p, g.fighters.first { it !== p && it.alive }); calm(g, Game.RESPAWN + 0.2f); ok(p.alive && p.level == 3 && p.weapon.id == Game.LADDER[3], "olunce basamak kalir") }
+        calm(g, Game.RESPAWN + Game.PROTECT + 0.3f)
+    }
+    ok(seen == Game.LADDER.drop(1), "sira $seen"); ok(g.drops.isEmpty(), "yere silah dusmez"); ok(p.weapon.id == 10 && g.phase == Game.LIVE, "son silah bicak")
+    val f = g.fighters.first { it !== p && it.alive }; f.protT = 0f; kill(g, f, p); ok(g.champion === p && g.phase == Game.ROUND_END, "bicakla vuran kazanir")
+
+    // ---- Sadece tabanca ----
+    g = start(Game.PISTOL, 4, live = false); p = g.player; p.money = 9000
+    g.input.commands.add(Input.BUY + 2); g.update(dt); ok(p.primary == null && p.money == 9000, "tufek kapali")
+    g.input.commands.add(Input.BUY + 6); g.input.commands.add(Input.BUY_NADE + 1); g.update(dt); ok(p.weapon.id == 6 && p.nades[1] == 1, "TK-9 ve bomba acik")
+    ok(g.fighters.count { it.team == 0 } == 4 && g.fighters.count { it.team == 1 } == 4 && g.fighters.none { it.primary != null }, "takimli, kimsede tufek yok")
+    for (x in g.fighters) x.money = 9000; g.input.commands.add(Input.READY); g.update(dt); for (x in g.fighters.filter { it.team == 1 }) kill(g, x, p); ok(g.phase == Game.ROUND_END && g.pScore == 1, "round mantigi ayni")
+    calm(g, 9f); ok(g.round == 2 && g.fighters.none { it.primary != null }, "ikinci roundda da yalniz tabanca")
+}
+
+/** Botlar takımsız türleri kendi başına oynar: süre, kazanan, takılma, doğar doğmaz görülme. Oyuncu yerinde durur. */
+private fun modMaclari() {
+    val dt = 1f / 30f
+    val jobs = ArrayList<IntArray>(); for (m in intArrayOf(Game.FFA, Game.RACE)) for (map in 0 until World.COUNT) for (s in intArrayOf(2, 4)) jobs.add(intArrayOf(m, map, s)); jobs.add(intArrayOf(Game.PISTOL, World.KARLI, 3))
+    jobs.parallelStream().forEach { (m, map, size) ->
+        val g = Game(Sounds()); g.teamSize = size
+        g.input.commands.add(Input.MAP + map); g.input.commands.add(Input.MODE + m); g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }
+        var t = 0f; var guard = 0; var stuck = 0; var samples = 0; var spawns = 0; var hot = 0; var near = 99f; var knife = 0; var fd = g.fighters.sumOf { it.deaths }; val pos = HashMap<Fighter, FloatArray>(); val was = HashMap<Fighter, Boolean>(); val still = HashMap<String, Int>()
+        while (g.phase != Game.MATCH_END && guard++ < 60000) {
+            val lv = g.fighters.map { it.level }
+            g.update(dt)
+            if (g.phase != Game.LIVE) continue
+            t += dt
+            if (m == Game.RACE) g.fighters.forEachIndexed { i, f -> if (f.level > lv[i] && lv[i] == Game.LADDER.size - 1) knife++ }
+            for (f in g.fighters) {
+                if (f.alive && was[f] == false) {
+                    spawns++; pos.remove(f)
+                    for (o in g.fighters) if (o !== f && o.alive) { val d = hypot(o.x - f.x, o.z - f.z); near = minOf(near, d); if (d < 40f && g.world.clear(o.x, o.eyeY, o.z, f.x, f.eyeY, f.z)) { hot++; break } }
+                }
+                was[f] = f.alive
+            }
+            if (guard % 180 == 0) for (f in g.fighters) {
+                val s = f.ai ?: continue; if (!f.alive) { pos.remove(f); continue }
+                val o = pos[f]; if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f) { stuck++; still.merge("${(f.x / 2).toInt() * 2},${(f.z / 2).toInt() * 2}", 1, Int::plus) } }
+                pos[f] = floatArrayOf(f.x, f.z)
+            }
+        }
+        val ds = g.fighters.sumOf { it.deaths } - fd
+        val top = if (m == Game.PISTOL) "${g.pScore}-${g.bScore}" else "${g.champion?.name} " + g.ranking().map { if (m == Game.RACE) it.level else it.kills }
+        println("DBG modmac ${Game.MODE_NAMES[m]} harita=$map kisi=${size * 2} sure=%.0f olum=$ds kazanan=$top dogus=$spawns gorunen=$hot enYakin=%.1f takilma=%.1f%% ${still.entries.sortedByDescending { it.value }.take(3)} bicak=$knife".format(t, near, 100f * stuck / maxOf(1, samples)))
+        if (g.phase != Game.MATCH_END) println("DBG modmac HATA bitmedi")
+    }
+}
+
 private fun izgara(w: World) {
     val r = java.util.Random(9); val a = RayHit(); val b = RayHit(); var bad = 0; var hits = 0
     repeat(200000) {

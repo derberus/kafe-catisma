@@ -56,8 +56,13 @@ object HudSim {
 
         // Bomba modu ekranları
         tap(300f, 350f); hud.menu.settle(); shot("20_oyun_kur"); ok(hud.menu.page == Menu.PLAY, "oyun kur sayfasi")
-        tap(500f, 600f); ok(g.wantMode == Game.BOMB && g.nextMap == World.MEYDAN, "bomba modu buyuk haritaya gecer"); shot("20_menu_bomba")
-        tap(1140f, 600f); tap(1628f, 250f); ok(g.teamSize == 4 && g.nextMap == World.LIMAN && g.wantMode == Game.BOMB, "liman secildi"); shot("20_menu_liman")
+        tap(620f, 514f); ok(g.wantMode == Game.BOMB && g.nextMap == World.MEYDAN, "bomba modu buyuk haritaya gecer"); shot("20_menu_bomba")
+        tap(513f, 650f); tap(1235f, 250f); ok(g.teamSize == 4 && g.nextMap == World.LIMAN && g.wantMode == Game.BOMB, "liman secildi"); shot("20_menu_liman")
+        for ((i, n) in listOf("takim", "bomba", "tek", "tabanca", "yaris").withIndex()) { tap(250f + i * 375f, 514f); ok(g.wantMode == i, "tur $n"); shot("30_menu_$n") }
+        tap(1000f, 514f); tap(1700f, 250f); ok(g.wantMap == World.KARLI && g.wantMode == Game.FFA, "karli us secildi"); shot("30_menu_karli")
+        HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); shot("30_menu_dar", it, 1600, 900) }
+        modlar(g, hud, ::shot, ::tap)
+        tap(300f, 350f); hud.menu.settle(); tap(620f, 514f); tap(1235f, 250f); ok(g.wantMode == Game.BOMB && g.wantMap == World.LIMAN && g.phase == Game.MENU, "bombaya geri donuldu")
         HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); shot("20_x", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); g.wantMap = World.LIMAN; g.wantMode = Game.BOMB; g.teamSize = 4; shot("20_dar", it, 1600, 900) }
         tap(1750f, 750f); g.update(dt); shot("21_yukleniyor"); repeat(6) { g.update(dt) }; g.mapReady = true
         shot("22_bomba_satinal"); g.buyOpen = false; g.taskT = 4f; shot("23_gorev")
@@ -129,6 +134,29 @@ object HudSim {
         g.input.commands.add(Input.TO_MENU); g.update(dt)
         tap(285f, 549f); tap(1000f, 580f); tap(1160f, 50f); tap(850f, 50f); tap(1200f, 725f)
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == (W - 205f) / W, "eski haline dondu")
+    }
+
+    /** Herkes tek, tabanca ve yarış ekranları: üst kutu, mağaza, ölüm, tablo, maç sonu. */
+    private fun modlar(g: Game, hud: HudView, shot: (String, HudView, Int, Int) -> Unit, tap: (Float, Float) -> Unit) {
+        fun ok(b: Boolean, n: String) = println("DBG hud ${if (b) "tamam" else "HATA"}: $n")
+        fun s(n: String) = shot(n, hud, W, H)
+        val kill = Game::class.java.declaredMethods.first { it.name == "damage" }.also { it.isAccessible = true }
+        fun calm(n: Int) = repeat(n) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; f.hp = 100f }; g.update(dt) }
+        fun start(m: Int) { g.teamSize = 4; g.input.commands.add(Input.MODE + m); g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }; g.mapReady = true }
+        start(Game.FFA); g.messageT = 0f; s("31_tek_magaza"); g.buyOpen = false; g.input.commands.add(Input.READY); calm(3)
+        for ((i, f) in g.fighters.withIndex()) { f.kills = (i * 5) % 13; f.deaths = i }
+        g.messageT = 0f; s("31_tek_oyun"); g.player.protT = 2.4f; s("31_tek_koruma"); g.player.protT = 0f
+        kill.invoke(g, g.player, 500f, g.fighters[2], false, false, 1f, 0f, 2); calm(15); s("31_tek_oldun"); tap(1000f, 828f); ok(g.buyOpen, "olunce magaza acilir"); s("31_tek_olu_magaza"); g.buyOpen = false
+        calm(100); ok(g.player.alive, "yeniden dogdu"); tap(300f, 50f); s("31_tek_tablo"); tap(1000f, 300f)
+        g.fighters[3].kills = 24; for (f in g.fighters) f.protT = 0f; kill.invoke(g, g.fighters[4], 500f, g.fighters[3], false, false, 1f, 0f, 2); calm(8); s("31_tek_bitti"); calm(140); ok(g.phase == Game.MATCH_END, "tek mac sonu"); s("31_tek_macsonu")
+        g.input.commands.add(Input.TO_MENU); g.update(dt)
+        start(Game.RACE); s("32_yaris_hazirlik"); g.input.commands.add(Input.READY); calm(3); g.messageT = 0f; s("32_yaris_oyun")
+        for (f in g.fighters) f.protT = 0f; kill.invoke(g, g.fighters[1], 500f, g.player, true, false, 1f, 0f, 2); calm(3); s("32_yaris_yeni_silah"); g.messageT = 0f; g.awardT = 0f
+        g.player.level = 8; for (f in g.fighters) f.protT = 0f; kill.invoke(g, g.fighters[2], 500f, g.player, false, false, 1f, 0f, 2); calm(20); s("32_yaris_bicak"); tap(300f, 50f); s("32_yaris_tablo"); tap(1000f, 300f)
+        for (f in g.fighters) f.protT = 0f; kill.invoke(g, g.fighters[3], 500f, g.player, false, false, 1f, 0f, 2); calm(8); s("32_yaris_bitti"); calm(140); s("32_yaris_macsonu")
+        g.input.commands.add(Input.TO_MENU); g.update(dt)
+        start(Game.PISTOL); g.player.money = 3000; g.messageT = 0f; g.buyOpen = true; s("33_tabanca_magaza"); g.buyOpen = false
+        g.input.commands.add(Input.TO_MENU); g.update(dt); ok(g.phase == Game.MENU, "menuye donus")
     }
 }
 /** Efektlerin köşe dökümü: gerçek gölgelendiriciyle bilgisayarda resme çevrilir. */

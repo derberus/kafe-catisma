@@ -81,12 +81,15 @@ class World(val id: Int = 0) {
         const val CARSI = 0
         const val MEYDAN = 1
         const val LIMAN = 2
-        const val COUNT = 3
-        val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN")
-        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi")
+        const val KARLI = 3
+        const val COUNT = 4
+        val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN", "KARLI ÜS")
+        /** Menüdeki köşe etiketi. */
+        val SIZES = arrayOf("KÜÇÜK", "BÜYÜK", "BÜYÜK", "ORTA")
+        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi", "Dağ başında kışla, hangar, radar")
     }
     /** Büyük haritaların verisi (Map2.kt, Map3.kt); ilk harita kodla kurulur. */
-    val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; else -> null }
+    val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; KARLI -> Map4; else -> null }
     val big = data != null
     val boxes = ArrayList<Box>()
     val solids = ArrayList<Box>()

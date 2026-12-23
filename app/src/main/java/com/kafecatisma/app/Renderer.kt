@@ -213,6 +213,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Güneş gölgesi: bir kez çizilen derinlik resminden, kenarı yumuşatılmış
         float shadow(vec3 p) {
             vec3 q = (uShM * vec4(p, 1.0)).xyz * 0.5 + 0.5;
+            // Haritanın dışı (dağlar) gölge resminde yok: güneşli sayılır
+            vec2 o = abs(q.xy - 0.5);
+            if (max(o.x, o.y) > 0.499 || q.z > 0.9999) return 1.0;
             float z = q.z - 0.0007;
             vec2 t = q.xy * uShN - 0.5;
             vec2 f = fract(t);
@@ -691,7 +694,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             c.vbo = if (d is FloatBuffer) upload(d) else buffer(GLES20.GL_ARRAY_BUFFER, d as ByteBuffer)
             mapBuf.add(c.vbo)
             c.index?.let { c.ibo = buffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, it as ByteBuffer); mapBuf.add(c.ibo) }
-            c.texId = own[c.tex] ?: load(c.tex, c.tex + if (c.tex == "yaprak" || c.tex.startsWith("isaret")) ".png" else ".jpg")
+            c.texId = own[c.tex] ?: load(c.tex, c.tex + if (c.tex.startsWith("yaprak") || c.tex.startsWith("isaret")) ".png" else ".jpg")
         }
         skyTex = load("sky", "sky2.jpg", false)
         cityParts = ModelLoader.loadCity(app, CITY[world.id]) { give(it) }.toTypedArray()
@@ -920,7 +923,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.multiplyMV(q, 0, lv, 0, floatArrayOf(if (k and 1 == 0) 0f else world.W, if (k and 2 == 0) -0.2f else top, if (k and 4 == 0) 0f else world.D, 1f), 0)
             for (a in 0 until 3) { lo[a] = min(lo[a], q[a]); hi[a] = max(hi[a], q[a]) }
         }
-        Matrix.orthoM(lp, 0, lo[0], hi[0], lo[1], hi[1], -hi[2] - (if (world.id == World.LIMAN) 30f else 1f), -lo[2] + 1f)
+        Matrix.orthoM(lp, 0, lo[0], hi[0], lo[1], hi[1], -hi[2] - (if (world.id >= World.LIMAN) 30f else 1f), -lo[2] + 1f)
         Matrix.multiplyMM(shMat, 0, lp, 0, lv, 0)
 
         val ids = IntArray(3)
@@ -1062,7 +1065,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         bindVbo(cubeVbo)
     }
 
-    private val CITY = arrayOf("city", "city2", "city3")
+    private val CITY = arrayOf("city", "city2", "city3", "city4")
     private var seaT = 0f
     private val NEAR2 = 24f * 24f
     private val ITEM_NEAR2 = 7f * 7f
@@ -1219,7 +1222,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val p = game.player
         val w = p.weapon
         val fov = if (game.aiming) w.zoomFov else 72f
-        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.08f, if (game.world.id == World.LIMAN) 320f else 150f)
+        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.08f, if (game.world.id >= World.LIMAN) 320f else 150f)
         Matrix.perspectiveM(projVm, 0, 52f, aspect, 0.01f, 10f)
 
         // Kamera: ölünce yere çöker
@@ -1316,6 +1319,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             drawBomb()
             fxBegin(ex, eyeY, ez)
             game.fx.writeParts()
+            if (game.world.id == World.KARLI) snow(ex, eyeY, ez)
             for (k in 0 until flashN) {
                 val o = k * 9
                 game.fx.muzzle(flashes[o], flashes[o + 1], flashes[o + 2], flashes[o + 3], flashes[o + 4], flashes[o + 5], flashes[o + 6], flashes[o + 7], flashes[o + 8])
@@ -1531,7 +1535,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         Matrix.rotateM(model, 0, -Math.toDegrees(f.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
         val ally = f.team == game.player.team
-        val kit = f.team and 1
+        val kit = min(f.team, 1)
         val body = if (kit == 0) soldier else soldier2
         GLES20.glUseProgram(skinProg)
         GLES20.glDisableVertexAttribArray(aMat)
@@ -1592,6 +1596,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (using) drawBombModel(vp, 1f)
             else if (gm != null) {
                 // kabza elin içinde
+                if (w.id == 10) Matrix.rotateM(model, 0, -62f, 1f, 0f, 0f) // bıçağın ucu ileri bakar
                 Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
                 drawGun(gm, vp, lod = lodAt(f.x, f.z, 3.5f, 14f))
                 if (f.flash > 0f) {
@@ -1821,6 +1826,29 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
         fl[0] = x; fl[1] = y; fl[2] = z; fl[3] = fall; fl[4] = k
     }
+
+    /** Yağan kar: kameranın çevresindeki 14 m'lik küpte sonsuz tekrarlanan taneler; hangarın içine yağmaz. */
+    private val flakes = FloatArray(110 * 4) { kotlin.random.Random.nextFloat() }
+    private fun snow(ex: Float, ey: Float, ez: Float) {
+        val t = System.nanoTime() / 1000000 % 1000000 / 1000f
+        val r = game.world.indoor
+        val c = 14f
+        for (i in 0 until flakes.size / 4) {
+            val o = i * 4
+            val k = flakes[o + 3]
+            val sway = sin(t * (0.6f + k) + k * 40f) * 0.35f
+            val x = ex + wrap(flakes[o] * c + t * 0.35f + sway - ex, c)
+            val y = ey + 1f + wrap(flakes[o + 1] * c - t * (0.75f + 0.5f * k) - ey - 1f, c)
+            val z = ez + wrap(flakes[o + 2] * c + t * 0.2f - ez, c)
+            if (y < 0f || x > r[0] && x < r[2] && z > r[1] && z < r[3]) continue
+            val d = abs(x - ex) + abs(y - ey) + abs(z - ez)
+            if (d < 1.2f) continue
+            game.fx.board(x, y, z, 0.028f + 0.022f * k, 0f, Fx.GLOW, 1f, 1f, 1f, min(0.9f, (10f - d) * 0.3f).coerceAtLeast(0f), 0f)
+        }
+    }
+
+    /** v'yi -c/2..c/2 aralığına sarar. */
+    private fun wrap(v: Float, c: Float): Float { val m = (v + c / 2f) % c; return (if (m < 0f) m + c else m) - c / 2f }
 
     private fun fxBegin(ex: Float, ey: Float, ez: Float) =
         game.fx.begin(view[0], view[4], view[8], view[1], view[5], view[9], ex, ey, ez)

@@ -131,6 +131,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
+    /** Herkes tek türünde ölüyken silah seçme düğmesi. */
+    private val deadBuy = RectF()
 
     // Düğme yeri düzenleme
     private var editOpen = false
@@ -166,6 +168,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         freeSpot(bPick)
         syncRects()
         menu.layout(vw)
+        deadBuy.set(vw / 2f - 190f, 790f, vw / 2f + 190f, 866f)
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
         bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
         bBuzz.set(vw / 2f + 212f, 152f, vw / 2f + 434f, 214f)
@@ -344,7 +347,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
         }
         if (scoreOpen && !bMenu.contains(x, y)) { scoreOpen = false; return }
-        if (game.buyOpen && game.phase == Game.BUY) {
+        if (game.buyOpen && game.canBuy) {
             for (k in buyRows.indices) if (buyRows[k].contains(x, y)) { input.commands.add(Input.BUY + Weapons.shop[k].id); return }
             for (k in 0..2) if (nadeRows[k].contains(x, y)) { input.commands.add(Input.BUY_NADE + k); return }
             if (bReady.contains(x, y)) { input.commands.add(Input.READY); return }
@@ -363,11 +366,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
             bScore.hit(x, y) -> { scoreOpen = true; return }
             !game.player.alive -> {
                 // Ölüyken yalnızca izlenen kişi değiştirilir
+                if (game.canBuy) { if (deadBuy.contains(x, y)) game.buyOpen = true; return }
                 if (bPrev.contains(x, y)) input.commands.add(Input.SPEC_PREV)
                 if (bNext.contains(x, y)) input.commands.add(Input.SPEC_NEXT)
                 return
             }
-            game.phase == Game.BUY && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
+            game.canBuy && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
             game.canUse > 0 && bUse.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
             game.pick != null && bPick.hit(x, y) -> { input.commands.add(Input.PICK); return }
             game.nadeOut && bCancel.hit(x, y) -> { input.commands.add(Input.CANCEL_NADE); return }
@@ -591,10 +595,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
         fill.color = Color.argb(150, 0, 0, 0)
         c.drawRoundRect(vw / 2f - w / 2f, 12f, vw / 2f + w / 2f, 110f, 16f, 16f, fill)
         text.color = Color.rgb(120, 200, 255)
-        val solo = game.teamSize == 1
-        c.drawText("MAVİ ${game.pScore}", vw / 2f - 135f, 58f, text)
-        text.color = Color.rgb(255, 120, 110)
-        c.drawText("${game.bScore} KIRMIZI", vw / 2f + 135f, 58f, text)
+        val solo = game.teamSize == 1 || game.ffa
+        if (game.ffa) drawSoloTop(c) else {
+            c.drawText("MAVİ ${game.pScore}", vw / 2f - 135f, 58f, text)
+            text.color = Color.rgb(255, 120, 110)
+            c.drawText("${game.bScore} KIRMIZI", vw / 2f + 135f, 58f, text)
+        }
         if (!solo && game.phase != Game.MENU) {
             small.textAlign = Paint.Align.CENTER
             small.color = Color.rgb(150, 210, 255)
@@ -606,7 +612,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.color = Color.WHITE
         val t = max(0f, game.phaseT).toInt()
         val time = when (game.phase) {
-            Game.BUY -> if (solo) "Satın alma: $t" else "$t sn"
+            Game.BUY -> if (game.ffa) "Başlıyor: $t" else if (solo) "Satın alma: $t" else "$t sn"
             Game.LIVE -> "%d:%02d".format(t / 60, t % 60)
             else -> ""
         }
@@ -627,6 +633,33 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText("Round ${game.round}/${Game.ROUNDS}   •   " + if (planted) (if (game.attacking) "BOMBA KURULU: KORU" else "BOMBA KURULU: İMHA ET") else if (game.attacking) "Görev: bombayı kur" else "Görev: bombayı kurdurma", vw / 2f, 139f, small)
             small.textSize = 26f
         }
+    }
+
+    /** Takımsız türlerde üst kutu: solda sen, sağda en öndeki rakip, altta hedef. */
+    private fun drawSoloTop(c: Canvas) {
+        val race = game.mode == Game.RACE
+        val rank = game.ranking()
+        val me = game.player
+        val foe = rank.first { it !== me }
+        fun pts(f: Fighter) = if (race) min(f.level + 1, Game.LADDER.size) else f.kills
+        c.drawText("SEN ${pts(me)}", vw / 2f - 145f, 58f, text)
+        text.color = Color.rgb(255, 120, 110)
+        text.textSize = 30f
+        c.drawText("${foe.name} ${pts(foe)}", vw / 2f + 145f, 57f, text)
+        text.textSize = 34f
+        small.textAlign = Paint.Align.CENTER
+        small.color = Color.rgb(150, 210, 255)
+        c.drawText("${rank.indexOf(me) + 1}. sıradasın", vw / 2f - 150f, 98f, small)
+        small.color = Color.rgb(255, 150, 140)
+        c.drawText(if (rank[0] === foe) "lider" else "en yakın rakip", vw / 2f + 150f, 98f, small)
+        small.color = Color.WHITE
+        if (game.phase == Game.MATCH_END) return
+        fill.color = Color.argb(150, 0, 0, 0)
+        c.drawRoundRect(vw / 2f - 250f, 114f, vw / 2f + 250f, 148f, 10f, 10f, fill)
+        small.textSize = 23f
+        val next = if (me.level + 1 < Game.LADDER.size) Weapons.byId(Game.LADDER[me.level + 1])!!.name else null
+        c.drawText(if (race) "Silah ${pts(me)}/${Game.LADDER.size}   •   " + (if (next != null) "Sıradaki: $next" else "Bıçakla vur, kazan!") else "Hedef: ${game.goal} öldürme", vw / 2f, 139f, small)
+        small.textSize = 26f
     }
 
     private fun drawPlay(c: Canvas) {
@@ -691,7 +724,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         sprite(c, "disli", bMenu.centerX(), bMenu.centerY(), 48f) { iconGear(it, 0f, 0f, 26f) }
         text.textAlign = Paint.Align.LEFT
         text.color = Color.rgb(140, 230, 140)
-        c.drawText("$${p.money}", 120f, 62f, text)
+        if (!game.ffa) c.drawText("$${p.money}", 120f, 62f, text)
         text.color = Color.WHITE
         text.textAlign = Paint.Align.CENTER
 
@@ -700,7 +733,13 @@ class HudView(context: Context, private val game: Game) : View(context) {
             drawSlotsAndHealth(c)
             drawControls(c)
             if (game.mode == Game.BOMB) drawBombUi(c)
-            if (game.phase == Game.BUY) { if (game.buyOpen) drawBuy(c) else drawBuyButton(c) }
+            if (game.canBuy) { if (game.buyOpen) drawBuy(c) else drawBuyButton(c) }
+            if (p.protT > 0f && game.phase == Game.LIVE && !game.buyOpen) {
+                small.textAlign = Paint.Align.CENTER
+                small.color = Color.rgb(150, 230, 255)
+                c.drawText("Koruma: ${kotlin.math.ceil(p.protT).toInt()} sn", vw / 2f, 832f, small)
+                small.color = Color.argb(230, 255, 255, 255)
+            }
             val an = game.aimName
             if (an.isNotEmpty() && game.phase == Game.LIVE) {
                 small.textAlign = Paint.Align.CENTER
@@ -711,19 +750,23 @@ class HudView(context: Context, private val game: Game) : View(context) {
         } else {
             drawScoreButton(c)
             drawSpectate(c)
+            if (game.canBuy) {
+                if (game.buyOpen) drawBuy(c) else button(c, deadBuy, "SİLAH DEĞİŞTİR", Color.argb(220, 40, 120, 60), 30f)
+            }
         }
         if (game.phase == Game.ROUND_END) {
             val win = game.lastWinner
             big.color = when (win) { 1 -> Color.rgb(110, 190, 255); 2 -> Color.rgb(255, 110, 100); else -> Color.WHITE }
-            c.drawText(when (win) { 1 -> "MAVİ TAKIM KAZANDI"; 2 -> "KIRMIZI TAKIM KAZANDI"; else -> "BERABERE" }, vw / 2f, 270f, big)
+            if (game.ffa) c.drawText(if (win == 1) "KAZANDIN!" else "${(game.champion?.name ?: "").uppercase(java.util.Locale("tr"))} KAZANDI", vw / 2f, 270f, big)
+            else c.drawText(when (win) { 1 -> "MAVİ TAKIM KAZANDI"; 2 -> "KIRMIZI TAKIM KAZANDI"; else -> "BERABERE" }, vw / 2f, 270f, big)
             big.color = Color.WHITE
         }
-        if (game.messageT > 0f && !(game.phase == Game.BUY && game.buyOpen)) {
+        if (game.messageT > 0f && !(game.canBuy && game.buyOpen)) {
             text.alpha = (255 * min(1f, game.messageT)).toInt()
             c.drawText(game.message, vw / 2f, 200f, text)
             text.alpha = 255
         }
-        if (game.taskT > 0f && !(game.phase == Game.BUY && game.buyOpen) && game.phase != Game.ROUND_END) {
+        if (game.taskT > 0f && !(game.canBuy && game.buyOpen) && game.phase != Game.ROUND_END) {
             val a = (255 * min(1f, game.taskT)).toInt()
             fill.color = Color.argb(a * 150 / 255, 0, 0, 0)
             c.drawRoundRect(vw / 2f - 470f, 236f, vw / 2f + 470f, 372f, 20f, 20f, fill)
@@ -933,6 +976,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
     /** Skor tablosu: iki takım yan yana; isim, öldürme, ölüm ve durum. */
     private fun drawScores(c: Canvas, top: Float) {
         val half = min(640f, vw / 2f - 40f)
+        // Takımsız türde sıralama iki sütuna bölünür: önce ilk yarı
+        val rank = if (game.ffa) game.ranking() else null
+        val race = game.mode == Game.RACE
         val rows = game.teamSize
         val bottom = top + 118f + rows * 62f
         fill.color = Color.argb(225, 16, 18, 24)
@@ -940,14 +986,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
         for (t in 0..1) {
             val l = if (t == 0) vw / 2f - half else vw / 2f + 8f
             val w = half - 8f
-            fill.color = if (t == 0) Color.argb(230, 30, 80, 140) else Color.argb(230, 140, 45, 40)
+            fill.color = if (rank != null) Color.argb(230, 58, 64, 78) else if (t == 0) Color.argb(230, 30, 80, 140) else Color.argb(230, 140, 45, 40)
             c.drawRoundRect(l, top, l + w, top + 58f, 12f, 12f, fill)
             text.textSize = 34f
             text.color = Color.WHITE
             text.textAlign = Paint.Align.LEFT
-            c.drawText(if (t == 0) "MAVİ TAKIM" else "KIRMIZI TAKIM", l + 18f, top + 41f, text)
+            c.drawText(if (rank != null) (if (t == 0) Game.MODE_NAMES[game.mode].uppercase(java.util.Locale("tr")) else "") else if (t == 0) "MAVİ TAKIM" else "KIRMIZI TAKIM", l + 18f, top + 41f, text)
             text.textAlign = Paint.Align.RIGHT
-            c.drawText((if (t == 0) game.pScore else game.bScore).toString(), l + w - 18f, top + 41f, text)
+            if (rank == null) c.drawText((if (t == 0) game.pScore else game.bScore).toString(), l + w - 18f, top + 41f, text)
             val cx = floatArrayOf(l + w * 0.50f, l + w * 0.69f, l + w * 0.88f)
             small.textSize = 23f
             small.color = Color.argb(190, 255, 255, 255)
@@ -956,23 +1002,24 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.textAlign = Paint.Align.CENTER
             c.drawText("Öldürme", cx[0], top + 96f, small)
             c.drawText("Ölüm", cx[1], top + 96f, small)
-            c.drawText("Durum", cx[2], top + 96f, small)
+            c.drawText(if (race) "Silah" else "Durum", cx[2], top + 96f, small)
             small.textSize = 26f
             var y = top + 112f
-            for (f in game.fighters.filter { it.team == t }.sortedByDescending { it.kills * 100 - it.deaths }) {
+            for (f in rank?.subList(t * rows, min(rank.size, (t + 1) * rows)) ?: game.fighters.filter { it.team == t }.sortedByDescending { it.kills * 100 - it.deaths }) {
                 fill.color = if (f === game.player) Color.argb(120, 60, 130, 210) else Color.argb(70, 255, 255, 255)
                 c.drawRoundRect(l, y, l + w, y + 56f, 10f, 10f, fill)
                 val a = if (f.alive) 255 else 130
                 text.textSize = 30f
-                text.color = teamColor(t); text.alpha = a
+                text.color = teamColor(if (rank != null) f.team else t); text.alpha = a
                 text.textAlign = Paint.Align.LEFT
-                c.drawText(f.name, l + 18f, y + 39f, text)
+                c.drawText((if (rank != null) "${rank.indexOf(f) + 1}. " else "") + f.name, l + 18f, y + 39f, text)
                 text.color = Color.WHITE; text.alpha = a
                 text.textAlign = Paint.Align.CENTER
                 c.drawText(f.kills.toString(), cx[0], y + 39f, text)
                 c.drawText(f.deaths.toString(), cx[1], y + 39f, text)
                 small.color = if (f.alive) Color.rgb(130, 235, 140) else Color.rgb(255, 120, 110)
-                c.drawText(if (f.alive) "Hayatta" else "Öldü", cx[2], y + 37f, small)
+                if (race) small.color = Color.rgb(255, 210, 120)
+                c.drawText(if (race) "${min(f.level + 1, Game.LADDER.size)}/${Game.LADDER.size}" else if (f.alive) "Hayatta" else "Öldü", cx[2], y + 37f, small)
                 y += 62f
             }
         }
@@ -1336,9 +1383,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun drawSlotsAndHealth(c: Canvas) {
         val p = game.player
         val prim = p.primary
+        val race = game.mode == Game.RACE
+        val knifeOnly = race && p.level >= Game.LADDER.size - 1
         for (k in 0..1) {
             val r = if (k == 0) slotPrimary else slotPistol
-            val w = if (k == 0) prim else p.side
+            val w = if (k == 0) prim else if (race && (prim != null || knifeOnly)) null else p.side
             val active = (k == 0 && p.slot == 1) || (k == 1 && p.slot == 0)
             fill.color = if (active) Color.argb(170, 25, 27, 32) else Color.argb(110, 10, 10, 12)
             c.drawRect(r, fill)
@@ -1356,7 +1405,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (w == null) {
                 small.textAlign = Paint.Align.CENTER
                 small.color = Color.argb(120, 255, 255, 255)
-                c.drawText("Ana silah yok", r.centerX(), r.centerY() + 8f, small)
+                c.drawText(if (knifeOnly && k == 0) "YALNIZ BIÇAK" else if (race) "—" else "Ana silah yok", r.centerX(), r.centerY() + 8f, small)
                 small.color = Color.argb(230, 255, 255, 255)
                 continue
             }
@@ -1379,7 +1428,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             text.textSize = 30f
             c.drawText(w.name, r.left + 14f, r.bottom - 18f, text)
             text.textAlign = Paint.Align.RIGHT
-            val ammo = if (active && p.reloadT > 0f) "DOLUYOR" else "${p.mag[slot]} / ${p.reserve[slot]}"
+            val ammo = if (active && p.reloadT > 0f) "DOLUYOR" else if (game.ffa) "${p.mag[slot]} / ∞" else "${p.mag[slot]} / ${p.reserve[slot]}"
             text.color = if (p.mag[slot] == 0) Color.rgb(255, 110, 100) else Color.WHITE
             c.drawText(ammo, r.right - 14f, r.bottom - 18f, text)
             text.color = Color.WHITE
@@ -1485,12 +1534,13 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val p = game.player
         fill.color = Color.argb(225, 18, 20, 26)
         c.drawRoundRect(vw / 2f - 620f, 112f, vw / 2f + 620f, 790f, 24f, 24f, fill)
-        c.drawText(if (game.messageT > 0f && !game.message.startsWith("ROUND")) game.message else (if (game.mode != Game.BOMB) "SATIN AL" else if (game.attacking) "BOMBAYI KUR VE PATLAT" else "BOMBAYI İMHA ET") + "  •  Paran: $${p.money}", vw / 2f, 164f, text)
+        c.drawText(if (game.messageT > 0f && !game.message.startsWith("ROUND")) game.message else (if (game.mode != Game.BOMB) "SATIN AL" else if (game.attacking) "BOMBAYI KUR VE PATLAT" else "BOMBAYI İMHA ET") + (if (game.mode == Game.FFA) "  •  Hepsi bedava" else "  •  Paran: $${p.money}"), vw / 2f, 164f, text)
         for (i in buyRows.indices) {
             val w = Weapons.shop[i]
             val r = buyRows[i]
             val owned = p.primary === w || p.sidearm === w
-            val can = owned || p.money >= w.price
+            val shut = game.mode == Game.PISTOL && w.slot != 0
+            val can = !shut && (owned || p.money >= w.price)
             fill.color = if (owned) Color.argb(if (p.weapon === w) 235 else 170, 40, 120, 70) else if (can) Color.argb(200, 45, 50, 62) else Color.argb(160, 50, 30, 30)
             c.drawRoundRect(r, 14f, 14f, fill)
             put(c, w.id, r.left + 100f, r.centerY(), 168f, 66f, if (can) 255 else 120)
@@ -1500,7 +1550,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.textAlign = Paint.Align.LEFT
             small.textSize = 20f
             fitText(c, w.desc, r.left + 200f, r.top + 76f, 20f, 376f)
-            price(c, r.right - 20f, r.top + 42f, if (owned) "SENDE" else "$${w.price}", can)
+            price(c, r.right - 20f, r.top + 42f, if (owned) "SENDE" else if (shut) "KAPALI" else if (game.mode == Game.FFA) "BEDAVA" else "$${w.price}", can)
         }
         for (k in 0..2) {
             val r = nadeRows[k]
@@ -1516,14 +1566,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.textAlign = Paint.Align.LEFT
             small.textSize = 19f
             fitText(c, "$n / ${Weapons.NADE_MAX[k]}  •  ${Weapons.NADE_NOTES[k]}", r.left + 78f, r.top + 66f, 19f, 306f)
-            price(c, r.right - 16f, r.top + 36f, if (full) "DOLU" else "$${Weapons.NADE_PRICE[k]}", can || full)
+            price(c, r.right - 16f, r.top + 36f, if (full) "DOLU" else if (game.mode == Game.FFA) "BEDAVA" else "$${Weapons.NADE_PRICE[k]}", can || full)
         }
         text.textSize = 34f
         text.textAlign = Paint.Align.CENTER
         small.textSize = 26f
         small.textAlign = Paint.Align.CENTER
         button(c, bClose, "KAPAT", Color.argb(200, 60, 60, 66), 30f)
-        button(c, bReady, "HAZIRIM, BAŞLA", Color.argb(220, 170, 60, 40), 30f)
+        button(c, bReady, if (game.phase == Game.BUY) "HAZIRIM, BAŞLA" else "TAMAM", Color.argb(220, 170, 60, 40), 30f)
     }
 
     /** Yazıyı verilen genişliğe sığdırır (gerekirse küçülterek). */
@@ -1545,10 +1595,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun drawMatchEnd(c: Canvas) {
         fill.color = Color.argb(170, 0, 0, 0)
         c.drawRect(0f, 0f, vw, 900f, fill)
-        val win = game.pScore > game.bScore
-        val even = game.pScore == game.bScore
+        val place = if (game.ffa) game.ranking().indexOf(game.player) + 1 else 0
+        val win = if (game.ffa) game.champion === game.player else game.pScore > game.bScore
+        val even = !game.ffa && game.pScore == game.bScore
         big.color = if (even) Color.WHITE else if (win) Color.rgb(120, 230, 140) else Color.rgb(255, 100, 90)
-        c.drawText(if (even) "MAÇ BERABERE" else if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN", vw / 2f, 215f, big)
+        c.drawText(if (game.ffa) (if (win) "BİRİNCİ OLDUN!" else "$place. OLDUN  •  Kazanan: ${game.champion?.name}") else if (even) "MAÇ BERABERE" else if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN", vw / 2f, 215f, big)
         big.color = Color.WHITE
         drawScores(c, 290f)
         button(c, endBtns[0], "TEKRAR OYNA", Color.argb(220, 40, 120, 60), 34f)
