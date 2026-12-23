@@ -63,9 +63,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val icons = Array(19) { i -> context.assets.open("icons/w$i.png").use { android.graphics.BitmapFactory.decodeStream(it) } }
     private val iconRect = RectF()
     /** Silah kutularındaki renkli silah görüntüleri (araclar/build_silah_resim.py); ilk gerektiğinde yüklenir. */
+    private val files = context.assets
     private val gunPics = HashMap<Int, Bitmap>()
     private fun gunPic(w: Weapon): Bitmap = gunPics.getOrPut(w.id + if (w.gold) 100 else 0) {
-        context.assets.open("silah/${w.id}${if (w.gold) "a" else ""}.png").use { android.graphics.BitmapFactory.decodeStream(it)!! }
+        files.open("silah/${w.id}${if (w.gold) "a" else ""}.png").use { android.graphics.BitmapFactory.decodeStream(it)!! }
     }
     /** Ateş biçimini değiştiren küçük düğmeler (kutuların üstünde, yalnız otomatik silahlarda). */
     private val chips = arrayOf(RectF(), RectF())
@@ -74,7 +75,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private var wasAir = false
     private val bigMap = RectF()
     private val miniArea = RectF(20f, 95f, 310f, 385f)
-    private val islandPic: Bitmap by lazy { context.assets.open("harita/ada_ust.jpg").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
+    private val islandPic: Bitmap by lazy { files.open("harita/ada_ust.jpg").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
     private val PLACES = arrayOf("KÖY" to floatArrayOf(80f, 73f), "AMBAR" to floatArrayOf(80f, 34f), "ORMAN" to floatArrayOf(47f, 46f), "ÇİFTLİK" to floatArrayOf(36f, 71f), "KONTEYNER" to floatArrayOf(121f, 79f), "VERİCİ" to floatArrayOf(114f, 48f), "KARAKOL" to floatArrayOf(80f, 123f), "HARABE" to floatArrayOf(114f, 113f), "HELİKOPTER" to floatArrayOf(45f, 112f))
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
