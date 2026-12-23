@@ -3264,7 +3264,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val ez = if (s != null) s.z else player.z
         val ey = if (s != null) s.y else player.y
         val d = sqrt((a.x - ex) * (a.x - ex) + (a.z - ez) * (a.z - ez) + (a.y - ey) * (a.y - ey))
-        val v = (1f - d / 260f).coerceIn(0f, 1f) * 0.6f
+        val v = (1f - d / 300f).coerceIn(0f, 1f) * 0.6f
         if (v > 0.03f) sounds.plane(v)
     }
 

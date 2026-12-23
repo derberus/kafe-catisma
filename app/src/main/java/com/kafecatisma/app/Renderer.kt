@@ -1315,7 +1315,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform3f(l[4], fl[4], fl[4] * 0.68f, fl[4] * 0.36f)
             // Yükseldikçe sis seyrelir: uçaktan adanın tamamı görünür
             val hy = if (wd.id == World.ADA) ((eyeY - 8f) / 40f).coerceIn(0f, 1f) else 0f
-            if (wd.id == World.ADA) GLES20.glUniform3f(l[5], 20f + 60f * hy, 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 130f, 0.75f)
+            if (wd.id == World.ADA) GLES20.glUniform3f(l[5], 20f + 60f * hy + max(0f, eyeY - 60f), 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 130f, 0.75f)
             GLES20.glUniform3f(l[6], 0.74f, 0.81f, 0.90f)
             if (wd.id == World.ADA) GLES20.glUniform4f(l[7], Hava.CX, Hava.CZ, Hava.GAS_R, 0.55f - 0.30f * hy) else GLES20.glUniform4f(l[7], 0f, 0f, 1e4f, 0f)
         }

@@ -73,11 +73,11 @@ object Hava {
     /** Uçaktan bu yarıçapın içinde atlanır; öbür kenarına gelen atılır. */
     const val JUMP_R = 57f
     const val EJECT_R = 50f
-    const val PLANE_Y = 260f
+    const val PLANE_Y = 320f
     /** Paraşütün kendiliğinden açıldığı yükseklik. */
     const val OPEN_AT = 62f
     /** Serbest düşüşün ve açık paraşütün en yüksek iniş hızı; paraşütün dolma süresi; yere inince toparlanma. */
-    const val FALL_V = 27f
+    const val FALL_V = 25f
     const val SINK_V = 6.2f
     const val FILL_T = 1.5f
     const val LAND_T = 1.05f
