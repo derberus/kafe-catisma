@@ -108,6 +108,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         game.lookSens = prefs.getFloat("bakma", 1f)
         game.aimSens = prefs.getFloat("nisan", 1f)
         game.buzzOn = prefs.getFloat("titresim", 1f) > 0.5f
+        game.thirdPerson = prefs.getFloat("sahis3", 1f) > 0.5f
     }
     private val roles = HashMap<Int, Int>()
     private val lastX = HashMap<Int, Float>()
@@ -145,11 +146,23 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bScore = Btn("tablo", "Tablo", 36f)
     private val bSlot1 = Btn("silah1", "Ana silah", 157f, 39f)
     private val bSlot2 = Btn("silah2", "Tabanca", 157f, 39f)
-    /** Paraşüt türündeki sağlık malzemeleri: ağrı kesici, sargı bezi, sağlık kiti. */
-    private val bMeds = arrayOf(Btn("ilac0", "Ağrı kesici", 44f), Btn("ilac1", "Sargı bezi", 44f), Btn("ilac2", "Sağlık kiti", 44f))
+    /** Paraşüt türü: tek sağlık düğmesi (üstündeki ok bütün malzemeleri açar), çanta ve 1. / 3. şahıs düğmesi. */
+    private val bMed = Btn("ilac", "Sağlık", 48f)
+    private val bBag = Btn("canta", "Çanta", 48f)
+    private val bView = Btn("kamera", "1. / 3. şahıs", 36f)
+    private var medOpen = false
+    private var bagOpen = false
+    /** Sağlık düğmesinin gösterdiği malzeme: en son kullanılan. */
+    private var medLast = Hava.BANDAGE
+    private val medArrow = RectF()
+    private val bagRect = RectF(24f, 104f, 704f, 706f)
+    private val bagMeds = Array(3) { RectF() }
+    private val bagItems = Array(3) { RectF() }
+    private val bagPics = HashMap<String, Bitmap>()
+    private fun bagPic(n: String): Bitmap = bagPics.getOrPut(n) { files.open("canta/$n.png").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bMeds[0], bMeds[1], bMeds[2], bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -188,7 +201,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         freeSpot(bUse)
         freeSpot(bKnife)
         freeSpot(bPick)
-        for (b in bMeds) freeSpot(b)
+        freeSpot(bMed)
+        freeSpot(bBag)
+        freeSpot(bView)
         syncRects()
         menu.layout(vw)
         deadBuy.set(vw / 2f - 190f, 790f, vw / 2f + 190f, 866f)
@@ -236,6 +251,52 @@ class HudView(context: Context, private val game: Game) : View(context) {
         b.y = by
     }
 
+    private fun medUp() = bMed.y > 520f
+
+    /** Açılan listedeki malzemenin merkezi: sargı en yakında, sonra ağrı kesici ve kit. */
+    private fun medY(row: Int) = if (medUp()) medArrow.top - 58f - row * 102f else medArrow.bottom + 58f + row * 102f
+    private val medRows = intArrayOf(Hava.BANDAGE, Hava.PAIN, Hava.KIT)
+
+    /** Tek düğmenin kullanacağı malzeme: son kullanılan; bittiyse elde olan. */
+    private fun medNow(): Int {
+        val m = game.player.meds
+        return if (m[medLast] > 0) medLast else medRows.firstOrNull { m[it] > 0 } ?: medLast
+    }
+
+    private fun useMed(k: Int) {
+        if (game.player.meds[k] > 0) medLast = k
+        input.commands.add(Input.HEAL + k)
+        medOpen = false
+        bagOpen = false
+    }
+
+    /** Paraşüt türünün düğmeleri: kamera, çanta, sağlık. Dokunuş kullanıldıysa true. */
+    private fun dropTap(x: Float, y: Float): Boolean {
+        val ground = game.player.air == 0
+        if (bagOpen && ground) {
+            if (hypot(x - bagRect.right + 38f, y - bagRect.top - 38f) < 44f) { bagOpen = false; return true }
+            for (k in 0..2) if (bagMeds[k].contains(x, y)) { useMed(k); return true }
+            for (k in 0..2) if (bagItems[k].contains(x, y)) {
+                input.commands.add(if (k == 0) Input.SLOT_PRIMARY else if (k == 1) Input.SLOT_PISTOL else Input.GRENADE)
+                bagOpen = false
+                return true
+            }
+            if (bagRect.contains(x, y)) return true
+        }
+        if (bView.hit(x, y)) {
+            game.thirdPerson = !game.thirdPerson
+            prefs.edit().putFloat("sahis3", if (game.thirdPerson) 1f else 0f).apply()
+            game.uiClick()
+            return true
+        }
+        if (!ground) return false
+        if (bBag.hit(x, y)) { bagOpen = !bagOpen; medOpen = false; mapOpen = false; game.uiClick(); return true }
+        if (medOpen) for (r in 0..2) if (hypot(x - bMed.x, y - medY(r)) < 52f) { useMed(medRows[r]); return true }
+        if (x in medArrow.left - 8f..medArrow.right + 8f && y in medArrow.top - 8f..medArrow.bottom + (if (medUp()) 0f else 8f)) { medOpen = !medOpen; game.uiClick(); return true }
+        if (bMed.hit(x, y)) { useMed(medNow()); return true }
+        return false
+    }
+
     private fun put(b: Btn, x: Float, y: Float) { b.x = x; b.y = y }
 
     private fun defaults() {
@@ -255,13 +316,22 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bSlot1, vw / 2f - 163f, 791f)
         put(bSlot2, vw / 2f + 163f, 791f)
         put(bBuy, vw / 2f, 692f)
-        for (k in 0..2) put(bMeds[k], vw / 2f - 392f, 560f + k * 101f)
+        put(bMed, vw / 2f - 392f, 762f)
+        put(bBag, 74f, 836f)
+        put(bView, 388f, 50f)
     }
 
     private fun syncRects() {
         slotPrimary.set(bSlot1.x - bSlot1.hw, bSlot1.y - bSlot1.hh, bSlot1.x + bSlot1.hw, bSlot1.y + bSlot1.hh)
         slotPistol.set(bSlot2.x - bSlot2.hw, bSlot2.y - bSlot2.hh, bSlot2.x + bSlot2.hw, bSlot2.y + bSlot2.hh)
         for (k in 0..1) { val r = if (k == 0) slotPrimary else slotPistol; val x = if (k == 0) r.left else r.right - 150f; chips[k].set(x, r.top - 46f, x + 150f, r.top - 6f) }
+        // Ok, sağlık düğmesinin hemen üstündedir; düğme tepedeyse altına geçer
+        val ay = if (medUp()) bMed.y - bMed.r - 32f else bMed.y + bMed.r + 32f
+        medArrow.set(bMed.x - 44f, ay - 24f, bMed.x + 44f, ay + 24f)
+        for (k in 0..2) {
+            bagMeds[k].set(bagRect.left + 16f + k * 218f, 330f, bagRect.left + 228f + k * 218f, 524f)
+            bagItems[k].set(bagRect.left + 16f + k * 218f, 572f, bagRect.left + 228f + k * 218f, 690f)
+        }
         buyRect.set(bBuy.x - bBuy.hw, bBuy.y - bBuy.hh, bBuy.x + bBuy.hw, bBuy.y + bBuy.hh)
     }
 
@@ -379,7 +449,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (bReady.contains(x, y)) { input.commands.add(Input.READY); return }
             if (bClose.contains(x, y)) { game.buyOpen = false; return }
         }
-        if (mapOpen && mapTap(x, y)) return
+        if (mapOpen && !(bagOpen && bagRect.contains(x, y)) && mapTap(x, y)) return
         when {
             bMenu.contains(x, y) -> {
                 settingsOpen = true
@@ -398,13 +468,13 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 if (bNext.contains(x, y)) input.commands.add(Input.SPEC_NEXT)
                 return
             }
+            game.mode == Game.DROP && dropTap(x, y) -> return
             // Küçük harita: üstüne ya da kenarına gelen ateş düğmesi her zaman önce gelir
             game.mode == Game.DROP && miniArea.contains(x, y) && !onButton(x, y) -> { mapOpen = !mapOpen; return }
             game.player.air > 0 -> {
                 // Havada yalnız yön, bakış ve ATLA / PARAŞÜT düğmesi vardır
                 if (bFire.hit(x, y) || bJump.hit(x, y)) { input.commands.add(Input.LEAP); return }
             }
-            game.mode == Game.DROP && bMeds.any { it.hit(x, y) } -> { input.commands.add(Input.HEAL + bMeds.indexOfFirst { it.hit(x, y) }); return }
             game.canBuy && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
             game.canUse > 0 && bUse.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
             (game.pick != null || game.nearCrate) && bPick.hit(x, y) -> { input.commands.add(Input.PICK); return }
@@ -538,6 +608,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (editOpen) { drag = null; savePlaces(); editOpen = false; return true }
         if (settingsOpen) { closeSettings(); return true }
         if (mapOpen) { mapOpen = false; return true }
+        if (bagOpen) { bagOpen = false; return true }
         if (game.phase != Game.MENU) return false
         menu.back()
         return true
@@ -601,7 +672,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         drawMiniMap(c)
         drawSlotsAndHealth(c)
         drawControls(c)
-        drawMeds(c)
+        drawMedBtn(c)
+        drawBagBtn(c)
+        drawViewBtn(c)
         drawBuyButton(c)
         for (b in ctl) {
             val bad = ctl.any { it !== b && it.touches(b) }
@@ -758,7 +831,18 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (game.flashT > 0f && p.alive) c.drawColor(Color.argb((255 * (game.flashT / 1.4f).coerceIn(0f, 1f)).toInt(), 255, 255, 255))
 
         // Nişan alınca artı kaybolur: hedef arpacıkla alınır
-        if (p.alive && !scoped && !game.aiming && game.useFrac <= 0f && p.air == 0 && p.landT <= 0f && p.healT <= 0f) drawCrosshair(c)
+        if (p.alive && !scoped && !game.aiming && game.useFrac <= 0f && p.air == 0 && p.landT <= 0f && p.healT <= 0f) {
+            drawCrosshair(c)
+            // Omuz kamerası hedefi görüyor ama merminin yolu kapalı: çarpacağı yere kırmızı çarpı
+            val m = game.wallMark
+            if (m.on && !p.melee && !game.nadeOut) {
+                cross.color = Color.rgb(255, 70, 60)
+                cross.strokeWidth = 5f
+                c.drawLine(m.sx - 11f, m.sy - 11f, m.sx + 11f, m.sy + 11f, cross)
+                c.drawLine(m.sx - 11f, m.sy + 11f, m.sx + 11f, m.sy - 11f, cross)
+                cross.strokeWidth = 3f
+            }
+        }
         if (game.hitMark > 0f) {
             // Öldüren isabette işaret kırmızı ve büyüktür, açılarak söner
             val kill = game.hitKill
@@ -793,7 +877,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (p.alive) {
             if (p.air == 0) drawSlotsAndHealth(c)
             drawControls(c)
-            if (game.mode == Game.DROP) { if (p.air > 0) { if (!mapOpen) drawAir(c) } else drawMeds(c) }
+            if (game.mode == Game.DROP) { drawViewBtn(c); if (p.air > 0) { if (!mapOpen) drawAir(c) } else drawMeds(c) }
             if (game.mode == Game.BOMB) drawBombUi(c)
             if (game.canBuy) { if (game.buyOpen) drawBuy(c) else drawBuyButton(c) }
             if (p.protT > 0f && p.air == 0 && game.phase == Game.LIVE && !game.buyOpen) {
@@ -844,6 +928,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Yere inince, ölünce ya da maç bitince büyük harita kendiliğinden kapanır
         if (mapOpen && (game.mode != Game.DROP || !p.alive || game.phase != Game.LIVE || wasAir && p.air == 0)) mapOpen = false
         wasAir = p.air > 0
+        if (game.mode != Game.DROP || !p.alive || p.air > 0 || game.phase != Game.LIVE) { bagOpen = false; medOpen = false }
+        if (bagOpen) { if (mapOpen) bagOpen = false else drawBag(c) }
         if (mapOpen) drawBigMap(c)
         if (scoreOpen) drawScores(c, 150f)
     }
@@ -1078,31 +1164,187 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawCircle(x, y + s * 1.0f, s * 0.15f, fill)
     }
 
-    /** Sağlık malzemesi düğmeleri: sayı, kullanırken dolan halka. */
+    private fun pic(c: Canvas, n: String, x: Float, y: Float, s: Float, alpha: Int = 255) {
+        iconPaint.alpha = alpha
+        iconRect.set(x - s / 2f, y - s / 2f, x + s / 2f, y + s / 2f)
+        c.drawBitmap(bagPic(n), null, iconRect, iconPaint)
+        iconPaint.alpha = 255
+    }
+
+    /** Yuvarlak sağlık düğmesi: malzemenin resmi, sayısı, kullanırken dolan halka. */
+    private fun medBtn(c: Canvas, k: Int, x: Float, y: Float, r: Float) {
+        val p = game.player
+        val has = p.meds[k] > 0
+        val on = p.healT > 0f && p.healKind == k
+        fill.color = if (on) Color.argb(200, 40, 140, 70) else Color.argb(150, 20, 20, 24)
+        c.drawCircle(x, y, r, fill)
+        ring(c, x, y, r, if (has) Color.argb(200, 255, 255, 255) else Color.argb(90, 255, 255, 255))
+        pic(c, "ilac$k", x, y, r * 1.35f, if (has) 255 else 90)
+        badge(c, x + r * 0.74f, y + r * 0.74f, p.meds[k].toString())
+        // Ağrı kesicinin etkisi sürerken yeşil halka azalır
+        val f = if (on) 1f - p.healT / Hava.MED_TIME[k] else if (k == Hava.PAIN && p.regen > 0f) p.regen / Hava.REGEN else 0f
+        if (f > 0f) {
+            icon.color = Color.rgb(120, 240, 130)
+            icon.strokeWidth = 7f
+            arcRect.set(x - r - 6f, y - r - 6f, x + r + 6f, y + r + 6f)
+            c.drawArc(arcRect, -90f, 360f * f, false, icon)
+            icon.color = Color.WHITE
+        }
+    }
+
+    /** Tek sağlık düğmesi ve hemen üstündeki ok. */
+    private fun drawMedBtn(c: Canvas) {
+        val p = game.player
+        medBtn(c, if (p.healT > 0f) p.healKind.coerceIn(0, 2) else medNow(), bMed.x, bMed.y, bMed.r)
+        fill.color = if (medOpen) Color.argb(210, 40, 140, 70) else Color.argb(150, 20, 20, 24)
+        c.drawRoundRect(medArrow, 14f, 14f, fill)
+        stroke.strokeWidth = 2f
+        c.drawRoundRect(medArrow, 14f, 14f, stroke)
+        stroke.strokeWidth = 3f
+        icon.color = Color.WHITE
+        icon.strokeWidth = 6f
+        val s = if (medUp() != medOpen) 1f else -1f
+        val ax = medArrow.centerX()
+        val ay = medArrow.centerY()
+        c.drawLine(ax - 17f, ay + 7f * s, ax, ay - 8f * s, icon)
+        c.drawLine(ax, ay - 8f * s, ax + 17f, ay + 7f * s, icon)
+    }
+
+    /** Sırt çantası düğmesi. */
+    private fun drawBagBtn(c: Canvas) {
+        roundBtn(c, bBag, bagOpen)
+        sprite(c, "canta", bBag.x, bBag.y, 48f) { iconBag(it, 0f, 0f, 27f) }
+    }
+
+    private fun iconBag(c: Canvas, x: Float, y: Float, s: Float) {
+        icon.color = Color.WHITE
+        icon.strokeWidth = 4f
+        arcRect.set(x - s * 0.36f, y - s * 1.12f, x + s * 0.36f, y - s * 0.42f)
+        c.drawArc(arcRect, 180f, 180f, false, icon)
+        fill.color = Color.WHITE
+        c.drawRoundRect(x - s * 0.78f, y - s * 0.80f, x + s * 0.78f, y + s, s * 0.42f, s * 0.42f, fill)
+        c.drawRoundRect(x - s * 1.04f, y + s * 0.02f, x - s * 0.86f, y + s * 0.80f, 5f, 5f, fill)
+        c.drawRoundRect(x + s * 0.86f, y + s * 0.02f, x + s * 1.04f, y + s * 0.80f, 5f, 5f, fill)
+        fill.color = Color.rgb(46, 50, 58)
+        c.drawRoundRect(x - s * 0.50f, y + s * 0.12f, x + s * 0.50f, y + s * 0.74f, 6f, 6f, fill)
+        c.drawRect(x - s * 0.52f, y - s * 0.34f, x + s * 0.52f, y - s * 0.22f, fill)
+        fill.color = Color.WHITE
+        c.drawRect(x - s * 0.10f, y + s * 0.12f, x + s * 0.10f, y + s * 0.36f, fill)
+    }
+
+    /** Küçük kamera düğmesi: insan simgesi ve şu anki görünüm (1. ya da 3. şahıs). */
+    private fun drawViewBtn(c: Canvas) {
+        roundBtn(c, bView, false)
+        val x = bView.x - 10f
+        val y = bView.y
+        fill.color = Color.WHITE
+        c.drawCircle(x, y - 11f, 7.5f, fill)
+        c.drawRoundRect(x - 11f, y - 1f, x + 11f, y + 19f, 8f, 8f, fill)
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = 28f
+        text.color = Color.rgb(255, 210, 120)
+        c.drawText(if (game.thirdPerson) "3" else "1", x + 25f, y + 12f, text)
+        text.color = Color.WHITE
+        text.textSize = 34f
+    }
+
+    /** Çanta: kask, yelek, sağlık malzemeleri, silahlar ve bombalar. Malzemeye dokununca kullanılır. */
+    private fun drawBag(c: Canvas) {
+        val p = game.player
+        val r = bagRect
+        fill.color = Color.argb(236, 18, 22, 29)
+        c.drawRoundRect(r, 16f, 16f, fill)
+        fill.color = Color.rgb(255, 132, 24)
+        c.drawRect(r.left + 16f, r.top + 66f, r.right - 16f, r.top + 69f, fill)
+        text.textAlign = Paint.Align.LEFT
+        c.drawText("ÇANTA", r.left + 20f, r.top + 49f, text)
+        text.textAlign = Paint.Align.CENTER
+        fill.color = Color.argb(235, 150, 50, 40)
+        c.drawCircle(r.right - 38f, r.top + 35f, 24f, fill)
+        icon.color = Color.WHITE
+        icon.strokeWidth = 5f
+        c.drawLine(r.right - 47f, r.top + 26f, r.right - 29f, r.top + 44f, icon)
+        c.drawLine(r.right - 47f, r.top + 44f, r.right - 29f, r.top + 26f, icon)
+        fun card(x0: Float, y0: Float, x1: Float, y1: Float, lit: Boolean) {
+            fill.color = if (lit) Color.argb(255, 52, 60, 74) else Color.argb(255, 32, 36, 44)
+            c.drawRoundRect(x0, y0, x1, y1, 10f, 10f, fill)
+        }
+        // Kask ve yelek
+        for (k in 0..1) {
+            val lv = if (k == 0) p.helmet else p.vest
+            val hp = if (k == 0) p.helmetHp else p.vestHp
+            val x0 = r.left + 16f + k * 327f
+            card(x0, 184f, x0 + 321f, 294f, lv > 0)
+            pic(c, (if (k == 0) "kask" else "yelek") + max(1, lv), x0 + 58f, 239f, 98f, if (lv > 0) 255 else 60)
+            small.textAlign = Paint.Align.LEFT
+            text.textAlign = Paint.Align.LEFT
+            text.textSize = 27f
+            c.drawText(if (k == 0) "Kask" else "Yelek", x0 + 118f, 217f, text)
+            text.textSize = 34f
+            small.textSize = 21f
+            if (lv > 0) {
+                c.drawText("$lv. seviye  •  hasar -%${(Hava.ARMOR_CUT[lv] * 100f + 0.5f).toInt()}", x0 + 118f, 245f, small)
+                fill.color = Color.argb(255, 16, 18, 22)
+                c.drawRoundRect(x0 + 118f, 260f, x0 + 306f, 274f, 6f, 6f, fill)
+                val q = (hp / Hava.ARMOR_HP[lv]).coerceIn(0f, 1f)
+                fill.color = if (q > 0.5f) Color.rgb(120, 220, 130) else if (q > 0.25f) Color.rgb(240, 190, 60) else Color.rgb(235, 80, 60)
+                c.drawRoundRect(x0 + 120f, 262f, x0 + 120f + 184f * max(0.05f, q), 272f, 5f, 5f, fill)
+            } else c.drawText("Yok, yerden bul", x0 + 118f, 248f, small)
+        }
+        small.textAlign = Paint.Align.LEFT
+        small.textSize = 22f
+        c.drawText("SAĞLIK  •  kullanmak için dokun", r.left + 20f, 319f, small)
+        c.drawText("SİLAHLAR VE BOMBA", r.left + 20f, 559f, small)
+        small.textAlign = Paint.Align.CENTER
+        for (k in 0..2) {
+            val b = bagMeds[k]
+            val n = p.meds[k]
+            card(b.left, b.top, b.right, b.bottom, n > 0)
+            pic(c, "ilac$k", b.centerX(), b.top + 58f, 98f, if (n > 0) 255 else 70)
+            text.textSize = 27f
+            text.textAlign = Paint.Align.RIGHT
+            c.drawText("x$n", b.right - 12f, b.top + 33f, text)
+            text.textAlign = Paint.Align.CENTER
+            text.textSize = 34f
+            small.textSize = 23f
+            c.drawText(Hava.MED_NAMES[k], b.centerX(), b.top + 134f, small)
+            small.textSize = 20f
+            small.color = Color.rgb(170, 240, 175)
+            c.drawText(when (k) { Hava.PAIN -> "+${Hava.REGEN.toInt()} can, yavaş"; Hava.BANDAGE -> "+${Hava.BANDAGE_HP.toInt()} can"; else -> "Canı doldurur" } + "  •  ${Math.round(Hava.MED_TIME[k])} sn", b.centerX(), b.top + 162f, small)
+            small.color = Color.argb(230, 255, 255, 255)
+        }
+        for (k in 0..2) {
+            val b = bagItems[k]
+            val w = if (k == 0) p.primary else if (k == 1) p.side else null
+            val n = p.nades.sum()
+            card(b.left, b.top, b.right, b.bottom, if (k == 2) n > 0 else w != null)
+            small.textSize = 21f
+            if (k == 2) {
+                val kind = (0..2).firstOrNull { p.nades[it] > 0 } ?: 0
+                pic(c, arrayOf("el", "sis", "flas")[kind], b.centerX() - 34f, b.top + 44f, 76f, if (n > 0) 255 else 70)
+                c.drawText("x$n", b.centerX() + 42f, b.top + 52f, text)
+                c.drawText(Weapons.NADE_NAMES[kind], b.centerX(), b.bottom - 14f, small)
+            } else if (w != null) {
+                val g = gunPic(w)
+                val f = min(184f / g.width, 56f / g.height)
+                iconRect.set(b.centerX() - g.width * f / 2f, b.top + 42f - g.height * f / 2f, b.centerX() + g.width * f / 2f, b.top + 42f + g.height * f / 2f)
+                c.drawBitmap(g, null, iconRect, iconPaint)
+                c.drawText("${w.name}  •  ${p.mag[1 - k]} mermi", b.centerX(), b.bottom - 14f, small)
+            }
+        }
+        small.textSize = 26f
+    }
+
+    /** Sağlık ve çanta düğmeleri, açılan liste, kullanma çubuğu. */
     private fun drawMeds(c: Canvas) {
         val p = game.player
-        for (k in 0..2) {
-            val b = bMeds[k]
-            val has = p.meds[k] > 0
-            val on = p.healT > 0f && p.healKind == k
-            roundBtn(c, b, on, has)
-            val ic = icons[14 + k]
-            val h = 50f
-            val w = h * ic.width / ic.height
-            iconPaint.alpha = if (has) 255 else 90
-            iconRect.set(b.x - w / 2f, b.y - h / 2f, b.x + w / 2f, b.y + h / 2f)
-            c.drawBitmap(ic, null, iconRect, iconPaint)
-            iconPaint.alpha = 255
-            badge(c, b.x + 32f, b.y + 32f, p.meds[k].toString())
-            // Ağrı kesicinin etkisi sürerken yeşil halka azalır
-            val f = if (on) 1f - p.healT / Hava.MED_TIME[k] else if (k == Hava.PAIN && p.regen > 0f) p.regen / Hava.REGEN else 0f
-            if (f > 0f) {
-                icon.color = Color.rgb(120, 240, 130)
-                icon.strokeWidth = 7f
-                arcRect.set(b.x - b.r - 6f, b.y - b.r - 6f, b.x + b.r + 6f, b.y + b.r + 6f)
-                c.drawArc(arcRect, -90f, 360f * f, false, icon)
-                icon.color = Color.WHITE
-            }
+        drawBagBtn(c)
+        if (!bagOpen) drawMedBtn(c)
+        if (medOpen && !bagOpen) {
+            val y0 = min(medY(0), medY(2)) - 56f
+            fill.color = Color.argb(140, 14, 17, 22)
+            c.drawRoundRect(bMed.x - 58f, y0, bMed.x + 58f, y0 + 316f, 26f, 26f, fill)
+            for (r in 0..2) medBtn(c, medRows[r], bMed.x, medY(r), 44f)
         }
         small.textAlign = Paint.Align.CENTER
         if (p.healT > 0f) {
@@ -2016,7 +2258,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         if (game.mode == Game.DROP) {
             fill.color = Color.rgb(120, 235, 130)
-            for (m in game.meds) if (m.wait <= 0f) c.drawCircle(ox + m.x * k, oy + m.z * k, 2.6f, fill)
+            for (m in game.meds) if (m.wait <= 0f && m.kind < Hava.GEAR) c.drawCircle(ox + m.x * k, oy + m.z * k, 2.6f, fill)
+            // Kask ve yelekler
+            fill.color = Color.rgb(110, 190, 255)
+            for (m in game.meds) if (m.wait <= 0f && m.kind >= Hava.GEAR) c.drawRect(ox + m.x * k - 3f, oy + m.z * k - 3f, ox + m.x * k + 3f, oy + m.z * k + 3f, fill)
             game.crate?.let { if (!it.opened) iconBox(c, ox + it.x * k, oy + it.z * k, 8f) }
             val a = if (game.lift.on) game.lift else game.cargo
             val ax = ox + a.x * k

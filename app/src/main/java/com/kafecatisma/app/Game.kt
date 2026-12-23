@@ -90,6 +90,14 @@ class Fighter {
     /** Kullanılan malzeme (-1 yok) ve bitmesine kalan süre. */
     @Volatile var healKind = -1
     @Volatile var healT = 0f
+    /** Kask ve yeleğin seviyesi (0 yok, 1..3) ve kalan dayanıklılığı (paraşüt türü). */
+    @Volatile var helmet = 0
+    @Volatile var vest = 0
+    @Volatile var helmetHp = 0f
+    @Volatile var vestHp = 0f
+    /** Zıpladı, henüz yere değmedi (dışarıdan bakarken bacakları toplanır). */
+    var hop = false
+    var tuck = 0f
     /** Ağrı kesicinin henüz vermediği can. */
     var regen = 0f
     var gasT = 0f
@@ -450,6 +458,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         /** Pimi çekilen bombanın patlama süresi: elde tutulan zaman da sayılır. */
         const val FUSE = 6f
         /** Fırlatmada bombanın elden çıktığı an ve ondan sonra kolun inişi (araclar/handpose.py THROW ile aynı). */
+        /** Omuz kamerası: gözün üstü, sağı ve arkası (metre). */
+        const val TP_UP = 0.30f
+        const val TP_SIDE = 0.52f
+        const val TP_BACK = 3.5f
         const val THROW_OUT = 0.20f
         const val THROW_END = 0.52f
         const val THROW_SPEED = 15f
@@ -933,6 +945,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         flashT = 0f
         smokeIn = 0f
         stabT = 0f
+        tpReset()
     }
 
     private fun place(f: Fighter, x: Float, z: Float, yaw: Float) {
@@ -970,6 +983,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.healT = 0f
         f.regen = 0f
         f.gasT = 0f
+        f.helmet = 0
+        f.vest = 0
+        f.hop = false
     }
 
     private fun botBuy(bot: Fighter) {
@@ -1181,7 +1197,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     // ================= Ölüm kamerası ve izleme =================
 
     private fun updateSpec(dt: Float) {
-        if (player.alive) { if (player.air > 0 || player.landT > 0f) airCam(dt) else { spec = null; camR = 0f; camUp = 0f }; return }
+        if (player.alive) {
+            if (player.air > 0 || player.landT > 0f) airCam(dt)
+            else if (tpOut || tpK > 0f) tpCam(dt)
+            else { spec = null; camR = 0f; camUp = 0f }
+            return
+        }
         camR = 0f
         val before = spec
         if (killT > 0f) killT -= dt
@@ -1228,6 +1249,198 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         camDZ = tz / tl
     }
 
+    // ================= 3. şahıs görünümü (paraşüt türü) =================
+
+    /** Oyuncunun seçimi: omuz arkası (varsayılan) ya da göz. */
+    @Volatile var thirdPerson = true
+    /** Kamera omuzda mı? Nişan alınca göze iner, bırakınca omuza döner. */
+    var tpOut = false
+        private set
+    /** Kameranın gözden omuza yolu (0..1). */
+    var tpK = 0f
+        private set
+    /** Ekranın ortasının gösterdiği noktaya oyuncunun gözünden bakış: mermi buraya gider. */
+    var tpYaw = 0f
+        private set
+    var tpPitch = 0f
+        private set
+    /** Kamera hedefi görüyor ama oyuncunun önünde engel var: merminin çarpacağı yer. */
+    @Volatile var tpWall = false
+    val tpHit = FloatArray(3)
+    /** Bu yerin ekrandaki karşılığı (Renderer yazar). */
+    val wallMark = Mark("")
+    private val tpPiv = FloatArray(3)
+    private val tpAt = FloatArray(3)
+    private var tpEye = 0f
+    private var tpD = 0f
+    private var tpTurnY = 0f
+    private var tpTurnP = 0f
+    private var tpJX = 0f
+    private var tpJY = 0f
+    private var tpJZ = 0f
+
+    /** Kameranın çevresinde döndüğü nokta: sağ omzun üstü. Tavan ve duvara girmez. */
+    private fun shoulder(yaw: Float) {
+        val p = player
+        val rx = cos(yaw)
+        val rz = sin(yaw)
+        world.raycast(p.x, tpEye, p.z, 0f, 1f, 0f, TP_UP + 0.18f, camHit)
+        val y = tpEye + max(0f, (if (camHit.hit) camHit.t else TP_UP + 0.18f) - 0.18f)
+        world.raycast(p.x, y, p.z, rx, 0f, rz, TP_SIDE + 0.2f, camHit)
+        val r = max(0f, (if (camHit.hit) camHit.t else TP_SIDE + 0.2f) - 0.2f)
+        tpPiv[0] = p.x + rx * r
+        tpPiv[1] = y
+        tpPiv[2] = p.z + rz * r
+    }
+
+    /** Işının ilk değdiği yer (duvar ya da rakip gövdesi) tpAt'e yazılır; mesafeyi döndürür. */
+    private fun lookPoint(ox: Float, oy: Float, oz: Float, yaw: Float, pitch: Float): Float {
+        val dx = sin(yaw) * cos(pitch)
+        val dy = sin(pitch)
+        val dz = -cos(yaw) * cos(pitch)
+        world.raycast(ox, oy, oz, dx, dy, dz, 80f, camHit)
+        var t = if (camHit.hit) camHit.t else 80f
+        for (o in fighters) {
+            if (o === player || o.team == player.team || !o.alive || o.air > 0) continue
+            if (hitBody(o, ox, oy, oz, dx, dy, dz, t) > 0) t = lastBodyT
+        }
+        t = max(t, 1.5f)
+        tpAt[0] = ox + dx * t
+        tpAt[1] = oy + dy * t
+        tpAt[2] = oz + dz * t
+        return t
+    }
+
+    private fun followEye(dt: Float) {
+        // Basamakta kamera sıçramasın
+        tpEye += (player.eyeY - tpEye) * min(1f, dt * 16f)
+        tpEye = tpEye.coerceIn(player.eyeY - 0.45f, player.eyeY + 0.45f)
+    }
+
+    /** Her karede: ortadaki nişangâhın gösterdiği nokta ve oradan oyuncuya dönen atış yönü. */
+    private fun tpSight() {
+        val p = player
+        tpWall = false
+        if (!tpOut) { tpYaw = p.yaw; tpPitch = p.pitch; return }
+        shoulder(p.yaw)
+        lookPoint(tpPiv[0], tpPiv[1], tpPiv[2], p.yaw, p.pitch)
+        val dx = tpAt[0] - p.x
+        val dy = tpAt[1] - p.eyeY
+        val dz = tpAt[2] - p.z
+        val h = sqrt(dx * dx + dz * dz)
+        val l = max(0.01f, sqrt(h * h + dy * dy))
+        tpYaw = atan2(dx, -dz)
+        tpPitch = atan2(dy, max(h, 0.01f))
+        world.raycast(p.x, p.eyeY, p.z, dx / l, dy / l, dz / l, l, camHit)
+        if (camHit.hit && camHit.t < l - 0.4f) {
+            tpWall = true
+            tpHit[0] = p.x + dx / l * camHit.t
+            tpHit[1] = p.eyeY + dy / l * camHit.t
+            tpHit[2] = p.z + dz / l * camHit.t
+        }
+    }
+
+    /** Göze inerken ve omuza çıkarken bakış öyle döner ki ekranın ortası aynı noktada kalır. */
+    private fun tpSwitch() {
+        val out = thirdPerson && mode == DROP && !aiming
+        if (out == tpOut) return
+        val p = player
+        val y0 = p.yaw
+        val p0 = p.pitch
+        if (!out) {
+            p.yaw += angDiff(tpYaw, p.yaw)
+            p.pitch = tpPitch.coerceIn(-1.45f, 1.45f)
+        } else {
+            if (tpK <= 0f) tpEye = p.eyeY
+            lookPoint(p.x, p.eyeY, p.z, p.yaw, p.pitch)
+            var yaw = p.yaw
+            var pitch = p.pitch
+            repeat(5) {
+                shoulder(yaw)
+                val dx = tpAt[0] - tpPiv[0]
+                val dy = tpAt[1] - tpPiv[1]
+                val dz = tpAt[2] - tpPiv[2]
+                yaw = atan2(dx, -dz)
+                pitch = atan2(dy, max(0.01f, sqrt(dx * dx + dz * dz)))
+            }
+            p.yaw += angDiff(yaw, p.yaw)
+            p.pitch = pitch.coerceIn(-1.45f, 1.45f)
+        }
+        tpTurnY = angDiff(y0 + tpTurnY, p.yaw)
+        tpTurnP = p0 + tpTurnP - p.pitch
+        tpOut = out
+        tpSight()
+    }
+
+    /** Yere inince ya da yeniden başlayınca: geçişsiz. */
+    private fun tpReset() {
+        tpOut = thirdPerson && mode == DROP
+        tpK = if (tpOut) 1f else 0f
+        tpEye = player.eyeY
+        tpD = 0f
+        tpTurnY = 0f
+        tpTurnP = 0f
+        tpJX = 0f
+        tpJY = 0f
+        tpJZ = 0f
+        tpWall = false
+        tpYaw = player.yaw
+        tpPitch = player.pitch
+    }
+
+    private fun tpCam(dt: Float) {
+        val p = player
+        tpK = if (tpOut) min(1f, tpK + dt / 0.16f) else max(0f, tpK - dt / 0.13f)
+        val settle = max(0f, 1f - dt * 13f)
+        tpTurnY *= settle
+        tpTurnP *= settle
+        if (tpK <= 0f) { spec = null; tpD = 0f; tpTurnY = 0f; tpTurnP = 0f; return }
+        spec = p
+        followEye(dt)
+        shoulder(p.yaw)
+        val yaw = p.yaw + tpTurnY
+        val pitch = p.pitch + tpTurnP
+        val cp = cos(pitch)
+        val dx = sin(yaw) * cp
+        val dy = sin(pitch)
+        val dz = -cos(yaw) * cp
+        // Arkadaki duvar: ortadan ve iki yandan bakılır, kamera köşeye girmez
+        var free = TP_BACK
+        for (i in -1..1) {
+            val ox = tpPiv[0] + cos(yaw) * 0.16f * i
+            val oz = tpPiv[2] + sin(yaw) * 0.16f * i
+            if (i != 0 && world.blocked(ox, oz, 0.02f, tpPiv[1] - 0.45f, tpPiv[1] + 0.02f)) continue
+            world.raycast(ox, tpPiv[1], oz, -dx, -dy, -dz, TP_BACK + 0.25f, camHit)
+            if (camHit.hit) free = min(free, max(0f, camHit.t - 0.25f))
+        }
+        val from = camR > 0f
+        tpD = if (free < tpD || from) free else tpD + (free - tpD) * min(1f, dt * 7f)
+        val k = tpK * tpK * (3f - 2f * tpK)
+        var x = p.x + (tpPiv[0] - dx * tpD - p.x) * k
+        var y = p.eyeY + (tpPiv[1] - dy * tpD - p.eyeY) * k
+        var z = p.z + (tpPiv[2] - dz * tpD - p.z) * k
+        // İniş kamerasından omuza süzülerek gelir
+        if (from) { tpJX = camX - x; tpJY = camY - y; tpJZ = camZ - z; camR = 0f; camUp = 0f }
+        val q = max(0f, 1f - dt * 6f)
+        tpJX *= q
+        tpJY *= q
+        tpJZ *= q
+        x += tpJX
+        y = max(p.y.coerceAtMost(0f) + 0.3f, y + tpJY)
+        z += tpJZ
+        camX = x
+        camY = y
+        camZ = z
+        camDX = dx
+        camDY = dy
+        camDZ = dz
+        // Kamera başının içindeyse gövde çizilmez
+        val ex = x - p.x
+        val ey = y - p.eyeY
+        val ez = z - p.z
+        specInside = ex * ex + ey * ey + ez * ez < 0.5f * 0.5f
+    }
+
     private fun specStep(n: Int) {
         if (player.alive || killT > 0f && killer != null) return
         val mates = fighters.filter { it !== player && it.team == player.team && it.alive }
@@ -1254,8 +1467,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val d = dist(player.x, player.z, f.x, f.z)
             if (d > 45f) continue
             val yaw = atan2(f.x - player.x, -(f.z - player.z))
-            if (abs(angDiff(yaw, player.yaw)) * d > 0.45f) continue
-            val y = player.eyeY + kotlin.math.tan(player.pitch) * d
+            if (abs(angDiff(yaw, tpYaw)) * d > 0.45f) continue
+            val y = player.eyeY + kotlin.math.tan(tpPitch) * d
             if (y < f.y - 0.1f || y > f.y + f.height + 0.15f) continue
             if (world.clear(player.x, player.eyeY, player.z, f.x, f.eyeY, f.z) && !smoked(player.x, player.eyeY, player.z, f.x, f.eyeY, f.z)) { name = f.name; break }
         }
@@ -1350,7 +1563,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c == Input.CANCEL_NADE -> cancelNade()
             c == Input.PICK -> if (nearCrate) openCrate(player) else takeDrop()
             c == Input.RELOAD -> if (!nadeOut && player.healT <= 0f) startReload(player)
-            c == Input.JUMP -> if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false }
+            c == Input.JUMP -> if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false; player.hop = true }
             c == Input.SWAP -> { cancelNade(); swap(player) }
             c == Input.SLOT_PRIMARY -> { cancelNade(); select(player, 1) }
             c == Input.SLOT_PISTOL -> { cancelNade(); select(player, 0) }
@@ -1772,6 +1985,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         applyLook()
         if (p.air > 0) { aimName = ""; airPlayer(dt); return }
         if (p.landT > 0f) { aimName = ""; landing(p, dt); return }
+        tpSight()
         updateAimName()
         if (mode == BOMB && usePlayer(dt)) return
         // Nişandan sonra yavaşça geri gelen tepme
@@ -1784,6 +1998,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Kartal'da kurma kolu çekilirken dürbüne bakılmaz; basılıysa kurma bitince açılır
         if (p.melee) input.aim = false
         aiming = input.aim && p.reloadT <= 0f && !(p.pumping && p.weapon.scope)
+        tpSwitch()
         move(p, input.moveX, input.moveY, dt, p.weapon.speed * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
         // Ayak sesi
         if (p.onGround && p.speedNow > 2.2f && p.crouch < 0.5f) {
@@ -1979,6 +2194,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.vy = 0f
             if (!f.onGround) clearEdge(f)
             f.onGround = true
+            f.hop = false
         } else if (f.y - g > 0.05f) {
             f.onGround = false
         }
@@ -2028,8 +2244,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val ox = f.x
         val oy = f.eyeY
         val oz = f.z
-        val yaw = if (isPlayer) f.yaw else f.ai!!.aimYaw
-        val pitch = if (isPlayer) f.pitch else f.ai!!.aimPitch
+        val yaw = if (isPlayer) (if (tpOut) tpYaw else f.yaw) else f.ai!!.aimYaw
+        val pitch = if (isPlayer) (if (tpOut) tpPitch else f.pitch) else f.ai!!.aimPitch
         var hitAny = false
         var head = false
         var other: Fighter? = null
@@ -2156,6 +2372,32 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         return tmin
     }
 
+    /** Kask kafaya, yelek gövdeye gelen hasarı azaltır; dayanıklılığı bitince kırılır. Bacağı koruyan yoktur. */
+    private fun armor(f: Fighter, dmg: Float, head: Boolean, part: Int): Float {
+        val lv = if (head) f.helmet else if (part == 1) 0 else f.vest
+        if (lv <= 0) return dmg
+        val left = (if (head) f.helmetHp else f.vestHp) - min(dmg, 100f)
+        if (head) f.helmetHp = max(0f, left) else f.vestHp = max(0f, left)
+        if (left <= 0f) {
+            if (head) f.helmet = 0 else f.vest = 0
+            if (f === player) noteMed(if (head) "Kaskın kırıldı!" else "Yeleğin parçalandı!")
+        }
+        return dmg * (1f - Hava.ARMOR_CUT[lv])
+    }
+
+    private fun wear(f: Fighter, helmet: Boolean, lv: Int) {
+        if (helmet) { f.helmet = lv; f.helmetHp = Hava.ARMOR_HP[lv] } else { f.vest = lv; f.vestHp = Hava.ARMOR_HP[lv] }
+    }
+
+    /** Yerdeki kask ya da yelek alınır mı: daha iyisi, ya da aynısının sağlamı. */
+    private fun wants(f: Fighter, k: Int): Boolean {
+        if (k < Hava.GEAR) return f.meds[k] < Hava.MED_MAX[k]
+        val h = Hava.helmetKind(k)
+        val lv = Hava.gearLevel(k)
+        val have = if (h) f.helmet else f.vest
+        return lv > have || lv == have && (if (h) f.helmetHp else f.vestHp) < Hava.ARMOR_HP[lv] * 0.6f
+    }
+
     /** part: 1 bacak, 2 gövde, 3 kafa. (px, pz): patlamada itme yönü; mermide vurandan vurulana doğrudur. */
     private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean, nade: Boolean = false, px: Float = f.x - from.x, pz: Float = f.z - from.z, part: Int = 2, gas: Boolean = false) {
         if (!f.alive || f.protT > 0f || f.air > 0) return
@@ -2167,8 +2409,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.hitZ = -fw
         f.hitPart = part
         f.hitT = HIT_T
-        val real = min(f.hp, dmg)
-        f.hp = max(0f, f.hp - dmg)
+        val hurt = if (gas) dmg else armor(f, dmg, head && !nade, part)
+        val real = min(f.hp, hurt)
+        f.hp = max(0f, f.hp - hurt)
         if (f !== player) {
             if (from === player) {
                 hitMark = if (f.alive) 0.25f else 0.42f
@@ -2910,6 +3153,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.nades.fill(0)
         f.grenades = 1
         for (k in 0..2) f.meds[k] = Hava.MED_START[k]
+        wear(f, true, 1)
+        wear(f, false, 1)
     }
 
     private fun startDrop() {
@@ -2942,10 +3187,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         camR = 0f
         input.aim = false
         repeat(Hava.MED_SPOTS) { i -> meds.add(Med(if (i % 8 < 4) Hava.BANDAGE else if (i % 8 < 7) Hava.PAIN else Hava.KIT, 0f, 0f, 0f).also { moveMed(it) }) }
+        for (k in Hava.GEAR_SPOTS) meds.add(Med(k, 0f, 0f, 0f).also { moveMed(it) })
         supplyT = 58f
         phase = LIVE
         phaseT = roundTime
         buyOpen = false
+        tpReset()
         showMsg("İstediğin yerin üstünde ATLA!  •  İlk ${Hava.GOAL} öldürme kazanır")
     }
 
@@ -3072,7 +3319,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Göze dönünce hâlâ biraz çömelik: doğrularak kalkar
         p.crouch = 0.75f
         p.cooldown = 0.35f
-        p.clip = ""
+        tpReset()
+        if (!tpOut) p.clip = ""
         sounds.slideForward(1f, 0.6f)
     }
 
@@ -3157,7 +3405,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         specInside = false
         val down = p.air == Hava.GROUND
         // İnişin sonunda kamera omuzdan göze süzülür
-        val close = if (down) (1f - p.landT / 0.38f).coerceIn(0f, 1f) else 0f
+        val close = if (down && !thirdPerson) (1f - p.landT / 0.38f).coerceIn(0f, 1f) else 0f
         val want = if (down) 3.6f * (1f - close) else if (p.air == Hava.IN_PLANE) 25f else if (p.air == Hava.CHUTE) 9.5f else 5.5f
         camR = if (camR == 0f) want else camR + (want - camR) * min(1f, dt * (if (down) 5f + 12f * close else 2.6f))
         val cp = cos(p.pitch)
@@ -3235,7 +3483,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun moveMed(m: Med) {
         repeat(30) {
             val n = world.nodes[Random.nextInt(world.nodes.size)]
-            if (meds.any { it !== m && dist(it.x, it.z, n[0], n[1]) < 11f }) return@repeat
+            if (meds.any { it !== m && dist(it.x, it.z, n[0], n[1]) < 8f }) return@repeat
             m.x = n[0]
             m.z = n[1]
             m.y = world.groundAt(n[0], n[1], 0.1f, 0.2f)
@@ -3258,9 +3506,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (m.once) { m.life -= dt; if (m.life <= 0f) { meds.remove(m); continue } }
             if (m.wait > 0f) { m.wait -= dt; if (m.wait <= 0f) moveMed(m); continue }
             for (f in fighters) {
-                if (!f.alive || f.air > 0 || f.meds[m.kind] >= Hava.MED_MAX[m.kind] || abs(f.y - m.y) > 1.2f || dist(f.x, f.z, m.x, m.z) > Hava.MED_R) continue
-                f.meds[m.kind]++
-                if (f === player) { noteMed("+1 " + Hava.MED_NAMES[m.kind]); sounds.magIn(1.35f); buzz(18, 80) }
+                if (!f.alive || f.air > 0 || !wants(f, m.kind) || abs(f.y - m.y) > 1.2f || dist(f.x, f.z, m.x, m.z) > Hava.MED_R) continue
+                val gear = m.kind >= Hava.GEAR
+                if (gear) wear(f, Hava.helmetKind(m.kind), Hava.gearLevel(m.kind)) else f.meds[m.kind]++
+                if (f === player) {
+                    noteMed(if (gear) "${Hava.gearLevel(m.kind)}. seviye ${if (Hava.helmetKind(m.kind)) "kask" else "yelek"} takıldı" else "+1 " + Hava.MED_NAMES[m.kind])
+                    if (gear) sounds.slideForward(0.7f) else sounds.magIn(1.35f)
+                    buzz(18, 80)
+                }
                 if (m.once) meds.remove(m) else m.wait = Hava.MED_WAIT
                 break
             }
@@ -3418,6 +3671,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.meds[Hava.BANDAGE] = min(Hava.MED_MAX[Hava.BANDAGE], f.meds[Hava.BANDAGE] + 2)
         f.meds[Hava.PAIN] = min(Hava.MED_MAX[Hava.PAIN], f.meds[Hava.PAIN] + 1)
         f.grenades = 2
+        wear(f, true, 3)
+        wear(f, false, 3)
         if (f === player) {
             f.singleMode = false
             stabT = 0f
@@ -3427,7 +3682,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             sounds.medal(2)
             buzz(80, 200)
             award = w.name.uppercase(java.util.Locale("tr")) + "!"
-            awardSub = "Sağlık malzemesi ve el bombası da aldın"
+            awardSub = "3. seviye kask ve yelek, sağlık malzemesi, el bombası"
             awardT = 2.4f
         } else showMsg("${f.name} yardım sandığını açtı: ${w.name}")
         val v = if (f === player) 1f else 0.8f * (1f - earDist(c.x, c.z) / 20f)

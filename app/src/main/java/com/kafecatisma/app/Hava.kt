@@ -55,7 +55,7 @@ class Crate(val x: Float, val z: Float, val floor: Float, var y: Float, val node
     }
 }
 
-/** Yerde duran sağlık malzemesi: 0 ağrı kesici, 1 sargı bezi, 2 sağlık kiti. once: ölenin düşürdüğü, bir kez alınır. */
+/** Yerde duran malzeme: 0 ağrı kesici, 1 sargı bezi, 2 sağlık kiti; 3-4 kask, 5-6 yelek (2. ve 3. seviye). once: ölenin düşürdüğü, bir kez alınır. */
 class Med(val kind: Int, var x: Float, var y: Float, var z: Float, val once: Boolean = false) {
     /** Alındıktan sonra başka yerde yeniden çıkana kadar geçecek süre. */
     @Volatile var wait = 0f
@@ -105,6 +105,15 @@ object Hava {
     const val REGEN = 45f
     const val REGEN_V = 4f
     const val BANDAGE_HP = 30f
+    /** Yerdeki kask ve yelekler: malzeme numarası 3'ten başlar. */
+    const val GEAR = 3
+    fun helmetKind(k: Int) = k == GEAR || k == GEAR + 1
+    fun gearLevel(k: Int) = 2 + (k - GEAR) % 2
+    /** Kask ve yeleğin seviyeye göre (0 yok) kestiği hasar oranı ve dayanıklılığı. */
+    val ARMOR_CUT = floatArrayOf(0f, 0.20f, 0.30f, 0.45f)
+    val ARMOR_HP = floatArrayOf(0f, 120f, 160f, 220f)
+    /** Haritada duran kask ve yelekler. */
+    val GEAR_SPOTS = intArrayOf(3, 5, 3, 5, 3, 5, 4, 6, 4, 6)
     const val MED_R = 1.15f
     const val MED_SPOTS = 16
     const val MED_WAIT = 35f

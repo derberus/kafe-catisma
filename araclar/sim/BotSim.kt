@@ -51,7 +51,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
-    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
@@ -692,7 +692,7 @@ private fun havaKurallari() {
     ok(p.air > Hava.IN_PLANE && rad(p) < Hava.GAS_R, "atlamayan alanin icinde atildi (%.1f sn, r=%.0f)".format(inPlane, rad(p)))
     var fall = 0f; calm(g, 25f) { if (p.air > 0) fall += dt; seen.add(p.air) }
     ok(p.air == 0 && !g.world.blocked(p.x, p.z, 0.299f, p.y, p.y + 1.7f) && p.alive && p.hp == 100f && seen.toList() == listOf(0, 1, 2, 3), "yere sag salim indi (%.1f sn) $seen y=%.1f can=%.0f hava=%d".format(fall + 18f - inPlane, p.y, p.hp, p.air)); ok(p.landT == 0f && (p.weapon.id == 4 || p.weapon.id == 1), "inince silah elde")
-    ok(g.fighters.all { it.air == 0 && rad(it) < Hava.GAS_R && !g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }, "botlar da alanin icine indi " + g.fighters.filter { it.air != 0 || rad(it) >= Hava.GAS_R || g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }.map { "%s hava=%d canli=%s olum=%d r=%.0f (%.1f, %.1f, %.1f)".format(it.name, it.air, it.alive, it.deaths, rad(it), it.x, it.y, it.z) }); ok(g.spec == null && p.open == 0f, "kamera goze dondu")
+    ok(g.fighters.all { it.air == 0 && rad(it) < Hava.GAS_R && !g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }, "botlar da alanin icine indi " + g.fighters.filter { it.air != 0 || rad(it) >= Hava.GAS_R || g.world.blocked(it.x, it.z, 0.3f, it.y, it.y + 1.7f) }.map { "%s hava=%d canli=%s olum=%d r=%.0f (%.1f, %.1f, %.1f)".format(it.name, it.air, it.alive, it.deaths, rad(it), it.x, it.y, it.z) }); ok(g.spec === p && g.tpOut && g.tpK == 1f && p.open == 0f, "kamera omuzda")
     // Alçak çıkıntının kenarından inince gövde kenara gömülmez, yürüyebilir
     for (off in listOf(0.272f, 0.28f, 0.29f, 0.298f)) {
         calm(g, 1f); p.x = 41.25f + off; p.z = 117.3f; p.y = 0.74f; p.vx = 0f; p.vz = 0f; p.vy = 0f; p.onGround = false; calm(g, 0.8f)
@@ -736,6 +736,64 @@ private fun havaKurallari() {
     g = start(1); g.fighters[1].kills = 3; g.phaseT = 1f; calm(g, 1.2f); ok(g.champion === g.fighters[1] && g.phase == Game.ROUND_END, "sure dolunca en cok vuran kazanir")
     g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 200f, "parasut elle acildi (%.0f m)".format(p.y)); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; calm(g, 3f); ok(p.z < z0 - 12f, "ileri suzuldu %.0f m".format(z0 - p.z)); val lf = p.leanF; g.input.moveY = 0f; g.input.moveX = 1f; calm(g, 2.5f); val lr = p.leanR; g.input.moveX = 0f; calm(g, 6f); ok(lf > 8f && lr > 12f && kotlin.math.abs(p.leanF) < 4f && kotlin.math.abs(p.leanR) < 4f, "yatma: one %.0f, saga %.0f, birakinca %.0f/%.0f".format(lf, lr, p.leanF, p.leanR)); g.input.markX = 90f; g.input.markZ = 70f; g.input.commands.add(Input.MARK); calm(g, 0.1f); ok(g.marks[4].show, "yer isareti"); g.input.commands.add(Input.SLOT_KNIFE); calm(g, 0.1f); ok(p.slot != 2, "parasutte bicak yok"); println("DBG hava sesler=${g.sounds()} y0=$a0")
     var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)")
+}
+/** 3. şahıs: mermi ekranın ortasındaki rakibe gider, duvar arkasından görülür, nişanda göze inilir, kamera duvara girmez; kask ve yelek. */
+private fun ucuncuSahis() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG sahis ${if (b) "tamam" else "HATA"}: $n")
+    val g = Game(Sounds()); g.teamSize = 1; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+    val p = g.player; val e = g.fighters[1]; val w = g.world; var px = 80f; var pz = 98f; var ex = 80f; var ez = 80f
+    fun ang(a: Float, b: Float): Float { var d = a - b; while (d > 3.1416f) d -= 6.2832f; while (d < -3.1416f) d += 6.2832f; return d }
+    fun step(sec: Float, hp: Boolean = true) { var t = 0f; while (t < sec) { g.phaseT = 500f; e.x = ex; e.z = ez; e.y = 0f; e.vx = 0f; e.vz = 0f; e.crouch = 0f; e.blindT = 1f; e.cooldown = 1f; e.nades.fill(0); e.protT = 0f; if (hp) { e.hp = 100f; e.vest = 0; e.helmet = 0; p.hp = 100f }; p.x = px; p.z = pz; p.vx = 0f; p.vz = 0f; p.regen = 0f; g.update(dt); t += dt } }
+    var n = 0; while ((p.air > 0 || p.landT > 0f || e.air > 0 || e.landT > 0f) && n++ < 6000) { g.phaseT = 500f; p.hp = 100f; e.hp = 100f; e.blindT = 1f; e.cooldown = 1f; g.update(dt) }
+    // Birbirini gören düz yerler
+    val r = java.util.Random(4); var shots = 0; var hits = 0; var back = 0; var far = 0f; var tries = 0
+    fun face(yaw0: Float) { p.yaw = yaw0; p.pitch = 0f; repeat(14) { step(dt); val h = hypot(ex - p.x, ez - p.z); val ty = kotlin.math.atan2(ex - p.x, -(ez - p.z)); val tp = kotlin.math.atan2(1.05f - p.eyeY, h); p.yaw += ang(ty, g.tpYaw); p.pitch += (tp - g.tpPitch) } }
+    g.input.commands.add(Input.SLOT_PISTOL); step(0.6f)
+    while (shots < 40 && tries++ < 2000) {
+        val a = w.nodes[r.nextInt(w.nodes.size)]; val b = w.nodes[r.nextInt(w.nodes.size)]; val d = hypot(a[0] - b[0], a[1] - b[1])
+        if (d !in 3f..45f || !w.clear(a[0], 1.66f, a[1], b[0], 1.05f, b[1]) || !w.clear(a[0], 1f, a[1], b[0], 1f, b[1])) continue
+        px = a[0]; pz = a[1]; ex = b[0]; ez = b[1]; p.y = 0f; p.vy = 0f; step(0.1f); if (w.groundAt(px, pz, 0.3f, 0.2f) > 0.1f || w.groundAt(ex, ez, 0.3f, 0.2f) > 0.1f) continue
+        face(kotlin.math.atan2(ex - px, -(ez - pz))); val y0 = p.yaw; val q0 = p.pitch
+        // Nişana geçince göz de aynı yere bakar; bırakınca omuz bakışı eski yerine döner
+        g.input.aim = true; step(0.3f); val ay = kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), p.yaw)) * d; far = maxOf(far, ay); val goz = g.spec == null
+        p.mag[0] = 30; g.input.fire = true; step(dt); g.input.fire = false; if (e.hp >= 100f) { /* can her adımda dolar; isabet işaretine bakılır */ }; val hit = g.hitMark > 0f
+        shots++; if (hit && goz) hits++ else println("DBG sahis iska d=%.1f goz=$goz sapma=%.2f duvar=${g.tpWall} (%.1f,%.1f)".format(d, ay, px, pz)); step(0.4f); g.hitMark = 0f
+        p.pitch = q0 - (q0 - p.pitch); g.input.aim = false; step(0.4f); if (g.spec === p && kotlin.math.abs(ang(p.yaw, y0)) < 0.05f) back++ else println("DBG sahis donus d=%.1f fark=%.3f".format(d, ang(p.yaw, y0)))
+    }
+    ok(hits == shots && shots == 40, "nisanda isabet $hits/$shots, en cok sapma %.2f m".format(far)); ok(back >= shots - 2, "birakinca omza ayni bakisla doner $back/$shots")
+    // Omuzdan (nişansız) atış: ortadaki rakibe gider
+    shots = 0; hits = 0; tries = 0
+    while (shots < 30 && tries++ < 2000) {
+        val a = w.nodes[r.nextInt(w.nodes.size)]; val b = w.nodes[r.nextInt(w.nodes.size)]; val d = hypot(a[0] - b[0], a[1] - b[1])
+        if (d !in 2.5f..9f || !w.clear(a[0], 1.66f, a[1], b[0], 1.05f, b[1]) || !w.clear(a[0], 1f, a[1], b[0], 1f, b[1])) continue
+        px = a[0]; pz = a[1]; ex = b[0]; ez = b[1]; p.y = 0f; step(0.1f); if (w.groundAt(px, pz, 0.3f, 0.2f) > 0.1f || w.groundAt(ex, ez, 0.3f, 0.2f) > 0.1f) continue
+        face(kotlin.math.atan2(ex - px, -(ez - pz))); g.hitMark = 0f; if (kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), g.tpYaw)) * d > 0.12f) continue
+        p.spreadHeat = 0f; p.mag[0] = 30; g.input.fire = true; step(dt); g.input.fire = false; shots++; if (g.hitMark > 0f) hits++; step(0.4f)
+    }
+    ok(shots == 30 && hits >= 28, "omuzdan isabet $hits/$shots")
+    // Duvar arkası: gözü duvarı görür, kamera üstünden rakibi görür
+    px = 80f; pz = 98f; ex = 80f; ez = 84f; step(0.2f); val box = Box(78f, 0f, 96.6f, 82f, 1.86f, 96.9f, 0, 0f); w.put(box, true); p.yaw = 0f; p.pitch = -0.02f; step(0.8f)
+    ok(!w.clear(p.x, p.eyeY, p.z, ex, 1.5f, ez) && w.clear(g.camX, g.camY, g.camZ, ex, 1.6f, ez), "duvar arkasindan rakip gorunur (kamera y=%.2f)".format(g.camY)); face(0f); ok(g.tpWall, "mermi yolu kapali isareti"); w.put(box, false)
+    // Kamera hiçbir yerde duvarın içine girmez
+    var bad = 0; var close = 0; var worst = ""; var cn = 0
+    repeat(500) {
+        val a = w.nodes[r.nextInt(w.nodes.size)]; px = a[0]; pz = a[1]; p.y = w.groundAt(px, pz, 0.27f, 0.2f); p.vy = 0f; p.yaw = r.nextFloat() * 6.28f; p.pitch = (r.nextFloat() - 0.5f) * 1.6f
+        if (w.blocked(px, pz, 0.3f, p.y, p.y + 1.78f)) return@repeat
+        step(0.9f); cn++; if (hypot(hypot(g.camX - p.x, g.camZ - p.z), g.camY - p.eyeY) < 1f) close++
+        if (g.spec !== p || w.blocked(g.camX, g.camZ, 0.05f, g.camY - 0.4f, g.camY)) { bad++; worst += " (%.1f,%.1f yaw %.2f kam %.1f,%.1f,%.1f)".format(px, pz, p.yaw, g.camX, g.camY, g.camZ) }
+    }
+    ok(bad == 0 && close < cn / 5, "kamera duvara girmez: $cn yer, icinde $bad, cok yakin $close$worst")
+    // Seçim
+    px = 80f; pz = 98f; p.y = 0f; g.thirdPerson = false; step(0.4f); ok(g.spec == null && !g.tpOut, "1. sahis secilir"); g.thirdPerson = true; step(0.4f); ok(g.spec === p && g.tpK == 1f, "3. sahsa doner")
+    g.input.commands.add(Input.JUMP); step(0.1f); ok(p.hop, "ziplama"); step(1.2f); ok(!p.hop, "yere degdi")
+    // Kask ve yelek
+    val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true
+    fun hurt(d: Float, head: Boolean, part: Int) { p.protT = 0f; m.invoke(g, p, d, e, head, false, 1f, 0f, part, false) }
+    p.hp = 100f; p.helmet = 1; p.helmetHp = 120f; p.vest = 2; p.vestHp = 160f; hurt(40f, false, 2); ok(kotlin.math.abs(p.hp - 72f) < 0.1f && p.vestHp == 120f, "2. seviye yelek %30 keser (${p.hp})")
+    p.hp = 100f; hurt(40f, false, 1); ok(p.hp == 60f, "bacagi korumaz"); p.hp = 100f; hurt(50f, true, 3); ok(kotlin.math.abs(p.hp - 60f) < 0.1f, "kask %20 keser (${p.hp})")
+    p.hp = 100f; repeat(4) { p.hp = 100f; hurt(40f, false, 2) }; ok(p.vest == 0 && g.medNote.startsWith("Yele"), "yelek kirildi"); p.hp = 100f
+    val md = g.meds.first { it.kind == 6 }; md.wait = 0f; md.x = p.x; md.z = p.z; md.y = p.y; step(0.1f, false); ok(p.vest == 3 && md.wait > 0f, "yerden 3. seviye yelek"); val m2 = g.meds.first { it.kind == 5 }; m2.wait = 0f; m2.x = p.x; m2.z = p.z; m2.y = p.y; step(0.1f, false); ok(p.vest == 3 && m2.wait <= 0f, "kotusu alinmaz")
 }
 /** Sağlık çantası 60 ayrı oyunda: dolmadıysa sebebi (kim vurdu, nerede, ne oldu) yazılır. */
 private fun kitler() {

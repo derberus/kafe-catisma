@@ -84,6 +84,114 @@ class SkinModel(
     }
     private val headMat = FloatArray(16)
 
+    // ---- Dışarıdan görünen el hareketleri (doldurma, bomba, yumruk, sargı) ----
+
+    /** Yukarı/aşağı nişan: göğüsten yukarısı bu kadar kalkar (radyan). Silah da aimMat ile döner. */
+    var aimA = 0f
+    val aimMat = FloatArray(16)
+    /** Ellerin gideceği yer: göğse göre x, y, z ve ağırlık (0 kapalı). */
+    val reachL = FloatArray(4)
+    val reachR = FloatArray(4)
+    /** Son duruşta ellerin (avuç) yeri, model uzayında. */
+    val palmL = FloatArray(3)
+    val palmR = FloatArray(3)
+    private val jS = FloatArray(3)
+    private val jE = FloatArray(3)
+    private val jH = FloatArray(3)
+    private val jC = FloatArray(3)
+    private val rot = FloatArray(16)
+
+    private fun joint(m: FloatArray, j: Int, x: Float, y: Float, z: Float, o: FloatArray) {
+        val q = j * 12
+        for (r in 0..2) o[r] = m[q + r * 4] * x + m[q + r * 4 + 1] * y + m[q + r * 4 + 2] * z + m[q + r * 4 + 3]
+    }
+
+    private fun tiltX(a: Float, px: Float, py: Float, pz: Float, o: FloatArray) {
+        val c = kotlin.math.cos(a)
+        val s = kotlin.math.sin(a)
+        o.fill(0f)
+        o[0] = 1f; o[5] = c; o[6] = s; o[9] = -s; o[10] = c; o[15] = 1f
+        o[13] = py - (c * py - s * pz)
+        o[14] = pz - (s * py + c * pz)
+    }
+
+    private fun aimUp(m: FloatArray) {
+        joint(m, 2, 0f, 1.187f, -0.004f, jC)
+        tiltX(aimA, jC[0], jC[1], jC[2], aimMat)
+        for (j in 3..13) turn(m, j, aimMat)
+        tiltX(aimA * 0.5f, jC[0], jC[1], jC[2], rot)
+        turn(m, 2, rot)
+    }
+
+    /** p çevresinde a yönünü b yönüne çeviren dönüş (rot'a yazılır). */
+    private fun swing(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, p: FloatArray) {
+        val la = kotlin.math.sqrt(ax * ax + ay * ay + az * az).coerceAtLeast(1e-5f)
+        val lb = kotlin.math.sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(1e-5f)
+        val x = (ay * bz - az * by) / la / lb
+        val y = (az * bx - ax * bz) / la / lb
+        val z = (ax * by - ay * bx) / la / lb
+        val c = (ax * bx + ay * by + az * bz) / la / lb
+        val k = 1f / (1f + c).coerceAtLeast(0.02f)
+        val o = rot
+        o[0] = 1f - (y * y + z * z) * k; o[4] = -z + x * y * k; o[8] = y + x * z * k
+        o[1] = z + x * y * k; o[5] = 1f - (x * x + z * z) * k; o[9] = -x + y * z * k
+        o[2] = -y + x * z * k; o[6] = x + y * z * k; o[10] = 1f - (x * x + y * y) * k
+        o[12] = p[0] - (o[0] * p[0] + o[4] * p[1] + o[8] * p[2])
+        o[13] = p[1] - (o[1] * p[0] + o[5] * p[1] + o[9] * p[2])
+        o[14] = p[2] - (o[2] * p[0] + o[6] * p[1] + o[10] * p[2])
+        o[3] = 0f; o[7] = 0f; o[11] = 0f; o[15] = 1f
+    }
+
+    /** İki kemikli kol: el hedefe gider, dirsek kendi yanında (biraz aşağıda) kalır. */
+    private fun reach(m: FloatArray, left: Boolean) {
+        val r = if (left) reachL else reachR
+        val k = r[3]
+        if (k <= 0.001f) return
+        val s = if (left) 7 else 11
+        val sg = if (left) -1f else 1f
+        joint(m, 3, 0f, 1.32f, -0.007f, jC)
+        joint(m, s, sg * 0.212f, 1.465f, 0.065f, jS)
+        joint(m, s + 1, sg * 0.463f, 1.465f, 0.073f, jE)
+        joint(m, s + 2, sg * 0.706f, 1.465f, 0.065f, jH)
+        val a = dist(jS, jE)
+        val b = dist(jE, jH)
+        var tx = jH[0] + (jC[0] + r[0] - jH[0]) * k - jS[0]
+        var ty = jH[1] + (jC[1] + r[1] - jH[1]) * k - jS[1]
+        var tz = jH[2] + (jC[2] + r[2] - jH[2]) * k - jS[2]
+        val l = kotlin.math.sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(1e-4f)
+        val d = l.coerceIn(kotlin.math.abs(a - b) + 0.02f, a + b - 0.004f)
+        tx /= l; ty /= l; tz /= l
+        // Dirseğin baktığı yan: şimdiki yeri, elin yolu uzadıkça aşağı ve dışa
+        var nx = jE[0] - jS[0] + sg * 0.10f * k
+        var ny = jE[1] - jS[1] - 0.22f * k
+        var nz = jE[2] - jS[2]
+        val on = nx * tx + ny * ty + nz * tz
+        nx -= on * tx; ny -= on * ty; nz -= on * tz
+        val nl = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+        val x = (a * a - b * b + d * d) / (2f * d)
+        val h = kotlin.math.sqrt((a * a - x * x).coerceAtLeast(0f)) / nl
+        val ex = tx * x + nx * h
+        val ey = ty * x + ny * h
+        val ez = tz * x + nz * h
+        swing(jE[0] - jS[0], jE[1] - jS[1], jE[2] - jS[2], ex, ey, ez, jS)
+        for (j in s..s + 2) turn(m, j, rot)
+        joint(m, s + 1, sg * 0.463f, 1.465f, 0.073f, jE)
+        joint(m, s + 2, sg * 0.706f, 1.465f, 0.065f, jH)
+        swing(jH[0] - jE[0], jH[1] - jE[1], jH[2] - jE[2], jS[0] + tx * d - jE[0], jS[1] + ty * d - jE[1], jS[2] + tz * d - jE[2], jE)
+        turn(m, s + 1, rot)
+        turn(m, s + 2, rot)
+    }
+
+    private fun dist(a: FloatArray, b: FloatArray): Float {
+        val x = a[0] - b[0]
+        val y = a[1] - b[1]
+        val z = a[2] - b[2]
+        return kotlin.math.sqrt(x * x + y * y + z * z)
+    }
+
+    /** Dışarıdan bakılan askerin el ve gövde ayarlarını kapatır. */
+    fun relax() { aimA = 0f; reachL[3] = 0f; reachR[3] = 0f }
+
     /** (px,py,pz) çevresinde, tepeyi flinch yönüne deviren dönüş. */
     private fun tip(a: Float, px: Float, py: Float, pz: Float, o: FloatArray) {
         // Eksen = yukarı × yön
@@ -164,7 +272,13 @@ class SkinModel(
             for (i in m.indices) m[i] = m[i] * fadeK + blend2[i] * (1f - fadeK)
         }
         if (legYaw != 0f) turnLegs(m)
+        if (aimA != 0f) aimUp(m)
+        if (reachL[3] > 0f || reachR[3] > 0f) { reach(m, true); reach(m, false) }
         if (flinchA != 0f) flinch(m)
+        if (reachL[3] > 0f || reachR[3] > 0f) {
+            joint(m, 9, -0.775f, 1.445f, 0.05f, palmL)
+            joint(m, 13, 0.775f, 1.445f, 0.05f, palmR)
+        }
         return m
     }
 

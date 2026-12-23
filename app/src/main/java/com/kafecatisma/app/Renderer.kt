@@ -51,7 +51,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val chuteModel = ModelLoader.loadMdl(ctx, "parasut")
     private val crateChute = ModelLoader.loadMdl(ctx, "parasut2")
     private val crateModel = ModelLoader.loadMdl(ctx, "yardim")
-    private val medModels = Array(3) { ModelLoader.loadMdl(ctx, "saglik$it") }
+    /** 0-2 sağlık malzemesi, 3-4 kask, 5-6 yelek (Hava.GEAR). */
+    private val medModels = arrayOf("saglik0", "saglik1", "saglik2", "kask2", "kask3", "yelek2", "yelek3").map { ModelLoader.loadMdl(ctx, it) }
     private val airModels: List<TexModel> = listOf(planeModel, propeller, chuteModel, crateChute, crateModel) + medModels
     private val bombDigits = Array(10) { n -> bombModel.parts.firstOrNull { it.mat == 100 + n } }
     private val fxBmp: Bitmap = ctx.assets.open("tex/fx.png").use {
@@ -622,6 +623,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var worldCount = 0
     private var cubeVbo = 0
 
+    private val durus by lazy { Durus(soldier, game) }
     private val proj = FloatArray(16)
     private val projVm = FloatArray(16)
     private val view = FloatArray(16)
@@ -1420,7 +1422,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
         val p = game.player
         val w = p.weapon
-        val fov = if (game.aiming) w.zoomFov else 72f
+        // Omuz kamerası biraz daha geniş görür
+        val fov = if (game.aiming) w.zoomFov else if (p.alive && p.air == 0 && p.landT <= 0f && game.phase != Game.MENU) 72f + 10f * game.tpK else 72f
         Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, if (p.air > 0) 0.3f else 0.08f, if (wd.id == World.ADA) 1400f else if (wd.id >= World.LIMAN) 320f else 150f)
         Matrix.perspectiveM(projVm, 0, 52f, aspect, 0.01f, 10f)
 
@@ -1449,7 +1452,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val shx = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
         val shy = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
         // Vurulunca baş merminin gittiği yana savrulur
-        val roll = if (spec == null && p.alive) game.viewRoll else 0f
+        val roll = if ((spec == null || spec === p) && p.alive) game.viewRoll else 0f
         Matrix.setLookAtM(view, 0, ex, eyeY, ez, ex + fx + shx, eyeY + fy + shy, ez + fz, cos(p.yaw) * roll, 1f, sin(p.yaw) * roll)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         aimFrustum(ex, eyeY, ez)
@@ -1547,6 +1550,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             projectDamageTexts()
             projectTags()
             projectMarks()
+            projectBlock()
         }
 
         // Eldeki silah: kendi derinliğiyle, duvara girmesin
@@ -1749,7 +1753,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
             else -> "idle$hold"
-        }.let { if (using) (if (game.bomb.state == Bomb.CARRIED) "use_plant" else "use_defuse") else it }
+        }.let { if (f.hop && f.alive && !aloft) "crouch$hold" else it }.let { if (using) (if (game.bomb.state == Bomb.CARRIED) "use_plant" else "use_defuse") else it }
         if (clipName != f.clip) {
             val gaitOld = GAIT_V[f.clip.substringBefore('_')] != null
             val old = soldier.clips[f.clip]
@@ -1794,7 +1798,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         soldier.flinchZ = f.hitZ
         soldier.flinchA = hk * when (f.hitPart) { 3 -> 0.12f; 1 -> 0.16f; else -> 0.27f }
         soldier.flinchHead = if (f.hitPart == 3) hk * 0.5f else hk * -0.1f
+        val busy = f.alive && !aloft && !using
+        if (busy) durus.pose(f, dt) else soldier.relax()
         val bones = soldier.bones(clip, f.animT, loop)
+        soldier.reachL[3] = 0f
+        soldier.reachR[3] = 0f
+        // Zıplarken bacaklar toplanır: çömelme duruşunda gövde yerinde kalır
+        f.tuck += ((if (f.hop && busy) 1f else 0f) - f.tuck) * min(1f, dt * 11f)
 
         Matrix.setIdentityM(model, 0)
         // Bacağından vurulan biraz çöker
@@ -1803,7 +1813,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             rig(f, h)
             Matrix.translateM(model, 0, 0f, -h, 0f)
         } else {
-            Matrix.translateM(model, 0, f.x, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f), f.z)
+            Matrix.translateM(model, 0, f.x, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f) + 0.42f * f.tuck, f.z)
             Matrix.rotateM(model, 0, -Math.toDegrees((if (aloft) f.airYaw else f.yaw).toDouble()).toFloat(), 0f, 1f, 0f)
         }
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
@@ -1853,7 +1863,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
 
         // Elindeki silah (ölünce yere düşer: Game.drops)
-        if (f.alive && !aloft && f.slot != 3) {
+        val nadeHand = f === game.player && (game.nadeOut || game.throwT > 0f)
+        if (busy && (nadeHand && game.nadeOut || f.healT > 0f)) {
+            // Elindeki bomba ya da sağlık malzemesi
+            val heal = f.healT > 0f
+            val a = soldier.palmR
+            val b = soldier.palmL
+            Matrix.translateM(model, 0, if (heal) (a[0] + b[0]) / 2f else a[0], (if (heal) (a[1] + b[1]) / 2f else a[1] - 0.02f), if (heal) (a[2] + b[2]) / 2f - 0.03f else a[2] - 0.02f)
+            val s = if (heal) 0.55f else 1.1f
+            Matrix.scaleM(model, 0, s, s, s)
+            drawGun(if (heal) medModels[f.healKind.coerceIn(0, 2)] else nadeModels[game.nadeKind], vp, 1.1f, bodyMat = if (heal) 14f else 12f)
+        }
+        if (f.alive && !aloft && f.slot != 3 && !nadeHand && f.healT <= 0f) {
             soldier.gun(clip, f.animT, loop, gunMat)
             val fc = soldier.fadeClip
             if (fc != null && soldier.fadeK > 0f && f.prevClip.substringAfter('_', "") == clipName.substringAfter('_', "")) {
@@ -1862,6 +1883,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 for (i in 0 until 16) gunMat[i] = gunMat[i] * soldier.fadeK + tmp2[i] * (1f - soldier.fadeK)
             }
             System.arraycopy(model, 0, tmp2, 0, 16)
+            if (soldier.aimA != 0f) { Matrix.multiplyMM(tmp, 0, soldier.aimMat, 0, gunMat, 0); System.arraycopy(tmp, 0, gunMat, 0, 16) }
             if (soldier.flinchA != 0f) { Matrix.multiplyMM(tmp, 0, tmp2, 0, soldier.flinchMat, 0); System.arraycopy(tmp, 0, tmp2, 0, 16) }
             Matrix.multiplyMM(model, 0, tmp2, 0, gunMat, 0)
             val w = f.weapon
@@ -2077,7 +2099,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, m.x, m.y + 0.10f + 0.04f * sin(t * 2.2f + m.x), m.z)
             Matrix.rotateM(model, 0, t * 50f + m.z * 40f, 0f, 1f, 0f)
-            Matrix.scaleM(model, 0, 1.45f, 1.45f, 1.45f)
+            val s = if (m.kind >= Hava.GEAR) 1.1f else 1.45f
+            Matrix.scaleM(model, 0, s, s, s)
             drawGun(medModels[m.kind], vp, 0.92f + 0.12f * sin(t * 3f), bodyMat = 14f)
         }
     }
@@ -2326,6 +2349,21 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             m.dist = dst
             m.on = true
         }
+    }
+
+    /** 3. şahısta merminin önündeki engele çarpacağı yer. */
+    private fun projectBlock() {
+        val m = game.wallMark
+        if (!game.tpWall || game.spec !== game.player || game.player.air > 0) { m.on = false; return }
+        projIn[0] = game.tpHit[0]
+        projIn[1] = game.tpHit[1]
+        projIn[2] = game.tpHit[2]
+        projIn[3] = 1f
+        Matrix.multiplyMV(projOut, 0, vp, 0, projIn, 0)
+        if (projOut[3] <= 0.05f) { m.on = false; return }
+        m.sx = (projOut[0] / projOut[3] * 0.5f + 0.5f) * 900f * aspect
+        m.sy = (0.5f - projOut[1] / projOut[3] * 0.5f) * 900f
+        m.on = true
     }
 
     /** Takım arkadaşlarının başındaki isimlerin ekrandaki yeri. */

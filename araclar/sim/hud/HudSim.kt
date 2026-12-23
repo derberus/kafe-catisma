@@ -107,7 +107,7 @@ object HudSim {
         down(1600f, 420f); repeat(75) { g.update(dt); g.player.hp = 100f }; shot("14_bomba_sure"); ok(g.cookT > 0f && g.arcN > 2, "bomba suresi")
         repeat(60) { g.update(dt); g.player.hp = 100f }; shot("15_bomba_son"); up0()
         ok(!g.nadeOut && g.player.grenades == 1, "bomba iptal")
-        fxDump()
+        fxDump(); durusDump()
         g.player.nades[1] = 1; g.player.nades[2] = 2; g.input.commands.add(Input.GRENADE); g.update(dt); g.input.commands.add(Input.GRENADE); repeat(20) { g.update(dt); g.player.hp = 100f }; shot("16_sis_elde")
         g.award = "ÜÇLÜ!"; g.awardSub = "3 öldürme  •  kafadan"; g.awardT = 1.5f; g.hitMark = 0.2f; g.hitKill = true; shot("19_odul"); g.awardT = 0f; g.hitMark = 0f
         g.pick = Drop(Weapons.byId(2)!!, 0f, 0f, 0f, 0f); shot("20_yerden_al"); g.pick = null
@@ -171,14 +171,18 @@ object HudSim {
         tap(300f, 350f); hud.menu.settle(); g.teamSize = 1; tap(1754f, 200f); ok(g.wantMode == Game.DROP && g.wantMap == World.ADA && g.teamSize == 4, "ada karti parasut turunu secer"); s("34_menu"); g.teamSize = 1; tap(1000f, 200f); ok(g.wantMode == Game.NORMAL && g.wantMap == World.LIMAN, "baska harita normale doner"); hud.back(); s("34_ana")
         start(Game.DROP); ok(g.player.air == Hava.IN_PLANE, "ucakta"); s("34_ucak"); tap(150f, 200f); s("34_harita"); tap(1100f, 330f); g.update(dt); val mk = g.marks[4]; ok(mk.show && mk.x in 95f..110f && mk.z in 45f..55f, "haritada yer isaretlendi %.0f,%.0f".format(mk.x, mk.z)); s("34_harita_isaret"); tap(1100f, 312f); g.update(dt); ok(!mk.show, "isarete dokununca kalkar"); tap(900f, 500f); g.update(dt); ok(mk.show, "yeniden isaret"); tap(1404f, 142f); mk.on = true; mk.sx = 830f; mk.sy = 420f; mk.dist = 74f; repeat(290) { g.update(dt) }; g.messageT = 0f; s("34_ucak2")
         val y0 = g.player.air; tap(1600f, 420f); g.update(dt); ok(y0 == 1 && g.player.air == Hava.FALLING, "ATLA dugmesi"); repeat(50) { g.update(dt) }; s("34_dusus"); tap(1600f, 420f); g.update(dt); ok(g.player.air == Hava.CHUTE, "PARASUT dugmesi"); g.messageT = 0f; s("34_parasut")
-        var n = 0; while (g.player.air > 0 && n++ < 3000) g.update(dt); mk.on = false; val p = g.player; ok(p.landT > 0f && g.spec === p, "inis ani"); g.messageT = 0f; s("34_inis"); repeat(45) { calmBots(g); g.update(dt) }; ok(p.landT <= 0f && g.spec == null, "goze dondu"); g.messageT = 0f; p.hp = 45f; calmBots(g); s("34_yerde")
+        var n = 0; while (g.player.air > 0 && n++ < 3000) g.update(dt); mk.on = false; val p = g.player; ok(p.landT > 0f && g.spec === p, "inis ani"); g.messageT = 0f; s("34_inis"); repeat(45) { calmBots(g); g.update(dt) }; ok(p.landT <= 0f && g.spec === p, "omuz kamerasi"); g.messageT = 0f; p.hp = 45f; calmBots(g); s("34_yerde")
         // Sol ateş düğmesi haritaya değse de, üstüne taşınsa da harita açılmaz; haritanın boş yeri açar
         fun alan(n: String) = HudView::class.java.getDeclaredField(n).also { it.isAccessible = true }
         val f2 = alan("bFire2").get(hud); val fy = f2.javaClass.getDeclaredField("y").also { it.isAccessible = true }; val ilk = fy.getFloat(f2); fun parmak(a: Int, x: Float, y: Float) = hud.onTouchEvent(MotionEvent(a, 0, x, y))
         for ((yer, dy) in listOf(ilk to ilk - 60f, ilk to ilk - 85f, 390f to 330f, 300f to 300f)) { fy.setFloat(f2, yer); parmak(MotionEvent.ACTION_DOWN, 120f, dy); ok(g.input.fire && !alan("mapOpen").getBoolean(hud), "ates dugmesi haritayi acmaz (dugme %.0f, parmak %.0f)".format(yer, dy)); parmak(MotionEvent.ACTION_UP, 0f, 0f); ok(!g.input.fire, "parmak kalkinca ates durur") }
         fy.setFloat(f2, ilk); tap(250f, 170f); ok(alan("mapOpen").getBoolean(hud), "haritaya dokununca acilir"); tap(250f, 170f); ok(!alan("mapOpen").getBoolean(hud), "yeniden dokununca kapanir")
         val sl = p.slot; val sx = if (sl == 1) 837f else 1163f; tap(sx, 791f); repeat(12) { calmBots(g); g.update(dt) }; ok(p.slot == 3 && p.weapon === Weapons.fist, "ayni kutuya basinca bos el"); s("34_bos_el"); tap(1600f, 296f); g.update(dt); ok(p.slot == 3, "parasutte bicak yok"); tap(sx, 791f); repeat(12) { calmBots(g); g.update(dt) }; ok(p.slot == sl, "silah geri geldi")
-        p.hp = 45f; tap(608f, 661f); g.update(dt); ok(p.healT > 0f && p.healKind == 1, "sargi dugmesi"); repeat(80) { calmBots(g); g.update(dt) }; g.messageT = 0f; s("34_sarma"); repeat(140) { calmBots(g); p.hp = maxOf(p.hp, 50f); g.update(dt) }; ok(p.meds[1] == 2, "sargi bitti"); s("34_sardi")
+        p.hp = 45f; tap(608f, 682f); calmBots(g); g.update(dt); g.messageT = 0f; s("34_saglik_liste"); ok(alan("medOpen").getBoolean(hud) && p.healT <= 0f, "ok listeyi acar"); tap(608f, 396f); g.update(dt); ok(p.healT > 0f && p.healKind == 2 && !alan("medOpen").getBoolean(hud), "listeden kit"); g.input.fire = true; repeat(2) { g.update(dt) }; g.input.fire = false; g.update(dt); ok(p.healT <= 0f, "iptal")
+        tap(74f, 836f); p.vest = 2; p.vestHp = 90f; calmBots(g); g.update(dt); s("34_canta"); ok(alan("bagOpen").getBoolean(hud), "canta acildi"); tap(300f, 680f); g.update(dt); ok(p.slot == 0 && !alan("bagOpen").getBoolean(hud), "cantadan silah"); tap(74f, 836f); p.primary = null; p.helmet = 0; p.meds[0] = 0; p.nades.fill(0); s("34_canta_bos"); p.primary = Weapons.byId(4); p.helmet = 1; p.meds[0] = 2; p.nades[0] = 1; tap(140f, 420f)
+        repeat(12) { calmBots(g); g.update(dt) }; ok(p.healKind == 0 || p.regen > 0f || p.healT > 0f, "cantadan agri kesici"); g.input.fire = true; repeat(2) { g.update(dt) }; g.input.fire = false; g.update(dt); tap(608f, 682f); tap(608f, 600f); g.update(dt); ok(p.healKind == 1, "listeden sargi"); g.input.fire = true; repeat(2) { g.update(dt) }; g.input.fire = false; g.update(dt)
+        tap(388f, 50f); repeat(12) { calmBots(g); g.update(dt) }; ok(!g.thirdPerson && g.spec == null, "1. sahis dugmesi"); s("34_sahis1"); tap(388f, 50f); repeat(12) { calmBots(g); g.update(dt) }; ok(g.thirdPerson && g.spec === p, "3. sahis dugmesi")
+        p.hp = 45f; p.regen = 0f; tap(608f, 762f); g.update(dt); ok(p.healT > 0f && p.healKind == 1, "tek dugme son malzemeyi kullanir"); repeat(80) { calmBots(g); g.update(dt) }; g.messageT = 0f; s("34_sarma"); repeat(140) { calmBots(g); p.hp = maxOf(p.hp, 50f); g.update(dt) }; ok(p.meds[1] == 2, "sargi bitti"); s("34_sardi")
         p.x = 80f; p.z = 147f; p.y = 0f; repeat(90) { p.x = 80f; p.z = 147f; calmBots(g); p.hp = 60f; g.update(dt) }; g.messageT = 0f; s("34_gaz")
         p.x = 80f; p.z = 98f; n = 0; while (g.crate == null && n++ < 9000) { calmBots(g); p.hp = 100f; g.update(dt) }; repeat(120) { calmBots(g); p.hp = 100f; g.update(dt) }; val m = g.marks[3]; m.on = true; m.sx = 1200f; m.sy = 260f; m.dist = 41f; s("34_sandik")
         n = 0; while (g.crate?.landed == false && n++ < 3000) { calmBots(g); p.hp = 100f; g.update(dt) }; g.crate?.let { c -> val q = listOf(0f to 1.3f, 1.3f to 0f, 0f to -1.3f, -1.3f to 0f).first { !g.world.blocked(c.x + it.first, c.z + it.second, 0.34f, 0f, 1.75f) }; p.x = c.x + q.first; p.z = c.z + q.second; calmBots(g); g.update(dt); m.on = false; g.messageT = 0f; s("34_ac"); tap(1440f, 505f); g.update(dt); ok(c.opened && (p.side.gold || p.primary?.gold == true), "AC dugmesi"); g.messageT = 0f; s("34_altin") }
@@ -186,6 +190,24 @@ object HudSim {
         for (f in g.fighters) f.protT = 0f; p.x = 80f; p.z = 150f; p.hp = 1f; repeat(130) { calmBots(g); if (p.alive) { p.x = 80f; p.z = 150f; p.hp = minOf(p.hp, 1f) }; if (p.alive || g.feed.none { it.icon == Game.I_GAS }) g.update(dt) }; g.awardT = 0f; g.messageT = 0f; ok(!p.alive && g.diedInGas, "gazda oldu"); s("34_gaz_olum")
         g.input.commands.add(Input.TO_MENU); g.update(dt)
     }
+}
+/** Askerin dışarıdan görünen duruşları: köşeler dosyaya yazılır, bilgisayarda resme çevrilir. */
+private fun durusDump() {
+    val sk = ModelLoader.loadSkn(Context(), "soldier"); val g = Game(Sounds()); val p = g.player; val d = Durus(sk, g)
+    g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); repeat(4) { g.update(0.016f) }; p.air = 0; p.landT = 0f
+    fun save(n: String, clip: String) {
+        val c = sk.clips[clip]!!; repeat(90) { d.pose(p, 0.016f) }; val m = sk.bones(c, 0.2f, true)
+        val b = java.nio.ByteBuffer.allocate(sk.nv * 32 + 16 * 4 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN); val gm = FloatArray(16); sk.gun(c, 0.2f, true, gm)
+        if (sk.aimA != 0f) { val o = FloatArray(16); for (i in 0..3) for (j in 0..3) { var s = 0f; for (k in 0..3) s += sk.aimMat[k * 4 + i] * gm[j * 4 + k]; o[j * 4 + i] = s }; System.arraycopy(o, 0, gm, 0, 16) }
+        for (v in gm) b.putFloat(v); for (v in sk.palmL) b.putFloat(v); for (v in sk.palmR) b.putFloat(v)
+        for (v in 0 until sk.nv) { val q = v * 19; val r = FloatArray(6); for (k in 0..3) { val w = sk.base[q + 13 + k]; if (w <= 0f) continue; val j = sk.base[q + 9 + k].toInt() * 12; for (a in 0..2) { r[a] += w * (m[j + a * 4] * sk.base[q] + m[j + a * 4 + 1] * sk.base[q + 1] + m[j + a * 4 + 2] * sk.base[q + 2] + m[j + a * 4 + 3]); r[a + 3] += w * (m[j + a * 4] * sk.base[q + 3] + m[j + a * 4 + 1] * sk.base[q + 4] + m[j + a * 4 + 2] * sk.base[q + 5]) } }; for (a in r) b.putFloat(a); b.putFloat(sk.base[q + 17]); b.putFloat(sk.base[q + 18]) }
+        File("hud/durus_$n.bin").writeBytes(b.array())
+        val uz = kotlin.math.sqrt((sk.palmR[0] - gm[12]) * (sk.palmR[0] - gm[12]) + (sk.palmR[1] - gm[13]) * (sk.palmR[1] - gm[13]) + (sk.palmR[2] - gm[14]) * (sk.palmR[2] - gm[14])); println("DBG durus $n sag el-silah=%.2f nan=${m.any { it.isNaN() }}".format(uz))
+    }
+    p.primary = Weapons.byId(2); p.slot = 1; save("tut", "idle_r"); p.pitch = 0.5f; g.thirdPerson = false; save("yukari", "idle_r"); p.pitch = -0.6f; save("asagi", "idle_r"); p.pitch = 0f
+    for ((n, q) in listOf("dolum1" to 0.11f, "dolum2" to 0.34f, "dolum3" to 0.62f)) { p.reloadT = p.weapon.reload * (1f - q); save(n, "idle_r") }; p.reloadT = 0f
+    g.nadeOut = true; g.cookT = -1f; g.windT = -1f; save("bomba", "idle_r"); g.cookT = 5f; save("bomba_cek", "idle_r"); g.windT = 0.1f; save("bomba_at", "run_r"); g.nadeOut = false; g.cookT = -1f; g.windT = -1f
+    p.slot = 3; save("yumruk", "idle"); g.stabT = Game.PUNCH - 0.1f; save("yumruk_at", "idle"); g.stabT = 0f; p.slot = 1; p.healKind = 1; p.healT = 1f; save("sargi", "crouch_r"); p.healT = 0f; save("zipla", "crouch_r")
 }
 /** Efektlerin köşe dökümü: gerçek gölgelendiriciyle bilgisayarda resme çevrilir. */
 private fun fxDump() {
