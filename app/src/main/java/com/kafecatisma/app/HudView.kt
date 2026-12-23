@@ -799,6 +799,13 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.textSize = 26f
             small.textAlign = Paint.Align.CENTER
         }
+        if (game.useHint.isNotEmpty() && game.player.alive && game.phase == Game.LIVE) {
+            small.textAlign = Paint.Align.CENTER
+            val hw = small.measureText(game.useHint) / 2f + 24f
+            fill.color = Color.argb(160, 15, 18, 24)
+            c.drawRoundRect(vw / 2f - hw, 664f, vw / 2f + hw, 712f, 12f, 12f, fill)
+            c.drawText(game.useHint, vw / 2f, 697f, small)
+        }
         val u = game.canUse
         if (u == 0 || game.phase != Game.LIVE) return
         val f = game.useFrac

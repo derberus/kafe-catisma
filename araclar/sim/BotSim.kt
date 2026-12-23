@@ -8,14 +8,15 @@ var kurma = ""
 /** Sessiz ses sınıfı: oyunu bulutta ekransız çalıştırmak için. */
 class Sounds {
     fun click(volume: Float = 1f) {}
-    fun magOut(rate: Float) {}
-    fun magIn(rate: Float) {}
-    fun rackBack(rate: Float) {}
+    fun magOut(rate: Float, volume: Float = 1f) { mek.add(volume) }
+    fun magIn(rate: Float, volume: Float = 1f) { mek.add(volume) }
+    fun rackBack(rate: Float, volume: Float = 1f) { mek.add(volume) }
 
     fun boltOpen(volume: Float) { kurma += "a" }
     fun boltClose(volume: Float) { kurma += "k" }
-    fun slideForward(rate: Float) {}
-    fun weapon(kind: Int, volume: Float) {}
+    fun slideForward(rate: Float, volume: Float = 1f) { mek.add(volume) }
+    fun weapon(kind: Int, volume: Float, own: Boolean = false) {}
+    val mek = ArrayList<Float>()
     fun step(volume: Float) {}
     fun tail(kind: Int, indoor: Float, volume: Float) { said.merge(if (indoor > 0.5f) 51 else 50, 1, Int::plus) }
     fun medal(level: Int) { said.merge(60 + level, 1, Int::plus) }
@@ -47,6 +48,7 @@ fun main(args: Array<String>) {
     yeniler()
     his()
     yerden()
+    sesler()
     kontrol()
     takim()
 }
@@ -182,7 +184,20 @@ private fun bombaKurallari() {
     val c = g.bomb.carrier!!; val pl = Game::class.java.getDeclaredMethod("plantBomb", Fighter::class.java); pl.isAccessible = true
     val s = g.world.sites[1]; c.x = (s[0] + s[2]) / 2; c.z = (s[1] + s[3]) / 2; c.y = 0f; pl.invoke(g, c)
     for (f in g.fighters.filter { it.team == 1 }) kill(g, f, g.player); ok(g.phase == Game.LIVE, "rakip kurup oldu, round surer")
-    g.player.x = g.bomb.x + 0.7f; g.player.z = g.bomb.z; g.player.y = 0f; freeze(g, 0.1f); ok(g.canUse == 2, "IMHA dugmesi"); g.input.use = true; freeze(g, 6.5f)
+    // Yeri söylenmez: uzaktayken işaret yok, iki bölge de aranır
+    g.player.x = g.world.defendSpawns[0][0]; g.player.z = g.world.defendSpawns[0][1]; g.player.y = 0f; g.player.yaw = kotlin.math.atan2(g.bomb.x - g.player.x, -(g.bomb.z - g.player.z)); freeze(g, 0.1f)
+    ok(!g.bomb.seen && !g.marks[2].show && g.marks[0].show && g.marks[1].show, "bombanin yeri belli edilmez")
+    ok(!Regex("[^a-zA-ZçğıöşüÇĞİÖŞÜ][AB] bölge").containsMatchIn(" " + g.message), "mesajda bolge yok")
+    // Arkadaş imha ederken oyuncuda düğme çıkmaz; arkadaş ölünce çıkar
+    run {
+        val m = g.fighters.first { it.team == 0 && it !== g.player && it.alive }
+        fun near(n: Int) = repeat(n) { m.x = g.bomb.x + 0.8f; m.z = g.bomb.z; m.y = g.bomb.y; m.hp = 100f; g.player.x = g.bomb.x - 0.7f; g.player.z = g.bomb.z; g.player.y = g.bomb.y
+            for (o in g.fighters) if (o !== m && o !== g.player && o.alive) { o.x = g.world.defendSpawns[2][0]; o.z = g.world.defendSpawns[2][1] }; g.update(dt) }
+        near(30); ok(g.bomb.user === m && g.canUse == 0 && g.useHint.isNotEmpty(), "arkadas imha ederken IMHA dugmesi yok (${g.useHint})")
+        g.input.use = true; near(5); ok(g.bomb.user === m, "oyuncu araya giremez"); g.input.use = false
+        kill(g, m, g.fighters.first { it.team == 1 }); g.player.x = g.bomb.x - 0.7f; g.player.z = g.bomb.z; g.update(dt); g.player.x = g.bomb.x - 0.7f; g.update(dt); ok(g.canUse == 2 && g.useHint.isEmpty(), "arkadas olunce IMHA dugmesi")
+    }
+    g.player.x = g.bomb.x + 0.7f; g.player.z = g.bomb.z; g.player.y = 0f; freeze(g, 0.1f); ok(g.canUse == 2 && g.bomb.seen, "IMHA dugmesi"); g.input.use = true; freeze(g, 6.5f)
     ok(g.phase == Game.ROUND_END && g.lastWinner == 1 && g.bomb.state == Bomb.DEFUSED, "oyuncu imha etti")
     g = fresh(1); kill(g, g.player, g.fighters.first { it.team == 1 }); ok(g.bomb.state == Bomb.DROPPED && g.phase == Game.LIVE, "tasiyan olunce bomba duser")
     val m = g.fighters.first { it.team == 0 && it.alive }; freeze(g, 0.05f); g.bomb.x = m.x; g.bomb.z = m.z; freeze(g, 0.1f); ok(g.bomb.carrier === m, "arkadas bombayi alir")
@@ -382,6 +397,28 @@ private fun his() {
     // Kapalı alan: her haritada çatı altında ve açıkta örnek
     for (h in 0 until World.COUNT) { val q = Game(Sounds(), h); val r = q.world.indoor; q.input.commands.add(Input.START_MED); q.wantMap = h; if (h != 0) q.wantMode = Game.BOMB; q.update(dt); q.input.commands.add(Input.READY); q.update(dt)
         var ic = 0; var dis = 0; for (n in q.world.nodes) { q.player.x = n[0]; q.player.z = n[1]; q.player.y = 0f; val m = Game::class.java.getDeclaredMethod("feelRoom"); m.isAccessible = true; m.invoke(q); if (q.indoorK > 0.5f) ic++ else dis++ }; println("DBG his harita $h kapali=$ic acik=$dis alan=${r.toList()}") }
+}
+
+/** Tarama sırasında ses gecikmesi (yavaş telefon: her çalma 12 ms) ve uzaktaki botun kurma sesi. */
+private fun sesler() {
+    fun ok(b: Boolean, n: String) = println("DBG ses ${if (b) "tamam" else "HATA"}: $n")
+    class E(val at: Long, val prio: Int, val own: Boolean)
+    val rnd = java.util.Random(4); val ev = ArrayList<E>()
+    for (k in 0 until 75) { val t = k * 75L; ev.add(E(t, 4, true)); ev.add(E(t + 1, 2, false)); ev.add(E(t + 1, 2, false)); if (k % 3 == 0) ev.add(E(t, 1, false)); ev.add(E(t + 25, 0, false)) }
+    for (b in 0 until 4) for (k in 0 until 45) ev.add(E(k * 110L + rnd.nextInt(60), 3, false))
+    ev.sortBy { it.at }
+    // Eski yol: gelen sırayla, 24 kişilik kuyruk
+    var free = 0L; var oldMax = 0L; var oldLost = 0; val q0 = java.util.ArrayDeque<Long>()
+    for (e in ev) { while (q0.isNotEmpty() && q0.peek() <= e.at) q0.poll(); if (q0.size >= 24) { if (e.own) oldLost++; continue }; free = maxOf(free, e.at); if (e.own) oldMax = maxOf(oldMax, free - e.at); q0.add(free); free += 12 }
+    val q = SoundQueue(); var t = 0L; var i = 0; var played = 0; var worst = 0L; var other = 0
+    while (t < 7000) { while (i < ev.size && ev[i].at <= t) { val e = ev[i++]; q.offer(SoundCmd(if (e.own) 1 else 2, 1f, e.prio, 1f, false, e.at)) }
+        val c = q.take(t); if (c == null) t++ else { if (c.id == 1) { played++; worst = maxOf(worst, t - c.at) } else other++; t += 12 } }
+    ok(played == 75 && worst <= 24, "tarama: 75 atistan $played calindi, en cok $worst ms bekledi (eski: $oldMax ms, $oldLost kayip), diger $other")
+    // Uzaktaki botun şarjör sesi
+    val snd = Sounds(); val g = Game(snd); g.teamSize = 1; g.input.commands.add(Input.START_MED); g.update(1f / 60f); g.input.commands.add(Input.READY); g.update(1f / 60f)
+    val e = g.fighters.first { it.team == 1 }; val rl = Game::class.java.declaredMethods.first { it.name == "startReload" }; rl.isAccessible = true
+    fun duy(d: Float): List<Float> { snd.mek.clear(); e.mag[e.slot] = 0; e.reserve[e.slot] = 60; e.reloadT = 0f; rl.invoke(g, e); repeat(260) { e.x = g.player.x + d; e.z = g.player.z; e.blindT = 1f; e.cooldown = 1f; g.player.hp = 100f; g.update(1f / 60f) }; return snd.mek.toList() }
+    val uzak = duy(15f); val yakin = duy(2f); ok(uzak.isEmpty() && yakin.isNotEmpty() && yakin.all { it < 0.75f }, "bot kurma sesi: 15 m ${uzak.size}, 2 m $yakin")
 }
 
 /** Yerdeki silahı alma: değiştirme, mermi, uzaklık, duvar, bomba elde, bıçakla ölen. */

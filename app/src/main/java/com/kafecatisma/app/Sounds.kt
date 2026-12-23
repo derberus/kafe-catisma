@@ -25,7 +25,7 @@ class Sounds(context: Context) {
 
     private val sr = 44100
     private val pool = Mixer(SoundPool.Builder()
-        .setMaxStreams(18)
+        .setMaxStreams(SoundQueue.STREAMS)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -93,6 +93,7 @@ class Sounds(context: Context) {
     private val openTail = intArrayOf(pool.load(context, R.raw.s_yanki_dis_1, 1), pool.load(context, R.raw.s_yanki_dis_2, 1))
     private val medalIds = intArrayOf(pool.load(context, R.raw.s_madalya_1, 1), pool.load(context, R.raw.s_madalya_2, 1), pool.load(context, R.raw.s_madalya_3, 1))
     private var tailAt = 0L
+    private var farAt = 0L
     private val announceIds = intArrayOf(
         pool.load(context, R.raw.v_draw, 1), pool.load(context, R.raw.v_win_blue, 1), pool.load(context, R.raw.v_win_red, 1)
     )
@@ -167,10 +168,6 @@ class Sounds(context: Context) {
 
     fun shot() { pool.play(shotId, 1f, 1f, 3, 0, 0.9f + Random.nextFloat() * 0.08f) }
     fun click(volume: Float = 1f) { pool.play(clickId, volume, volume, 1, 0, 1f) }
-    fun magOut() { pool.play(magOutId, 1f, 1f, 1, 0, 1f) }
-    fun magIn() { pool.play(magInId, 1f, 1f, 1, 0, 1f) }
-    fun rackBack() { pool.play(rackBackId, 1f, 1f, 1, 0, 1f) }
-    fun slideForward() { pool.play(slideForwardId, 1f, 1f, 1, 0, 1f) }
     /** Kovanın yere düşüp sekmesi: beş gerçek kayıttan biri rastgele, hafif perde farkıyla. */
     fun casing(volume: Float) {
         val id = casingIds[Random.nextInt(casingIds.size)]
@@ -202,27 +199,36 @@ class Sounds(context: Context) {
     }
 
     /** Mekanik sesler perdesi değiştirilerek farklı silahlarda da kullanılır. */
-    fun rackBack(rate: Float) { pool.play(rackBackId, 1f, 1f, 1, 0, rate) }
+    fun rackBack(rate: Float, volume: Float = 1f) = mech(rackBackId, rate, volume)
+    /** volume 1: oyuncunun kendi silahı; başkasınınki yakındaysa kısık duyulur. */
+    private fun mech(id: Int, rate: Float, v: Float) { if (v > 0.03f) pool.play(id, v, v, if (v >= 1f) 3 else 1, 0, rate) }
     /** Kartal'ın kurma kolu: kaldırıp çekme, itip kilitleme. */
-    fun boltOpen(volume: Float) { pool.play(boltOpenId, volume, volume, 2, 0, 0.98f + Random.nextFloat() * 0.04f) }
-    fun boltClose(volume: Float) { pool.play(boltCloseId, volume, volume, 2, 0, 0.98f + Random.nextFloat() * 0.04f) }
-    fun slideForward(rate: Float) { pool.play(slideForwardId, 1f, 1f, 1, 0, rate) }
-    fun magIn(rate: Float) { pool.play(magInId, 1f, 1f, 1, 0, rate) }
-    fun magOut(rate: Float) { pool.play(magOutId, 1f, 1f, 1, 0, rate) }
+    fun boltOpen(volume: Float) = mech(boltOpenId, 0.98f + Random.nextFloat() * 0.04f, volume)
+    fun boltClose(volume: Float) = mech(boltCloseId, 0.98f + Random.nextFloat() * 0.04f, volume)
+    fun slideForward(rate: Float, volume: Float = 1f) = mech(slideForwardId, rate, volume)
+    fun magIn(rate: Float, volume: Float = 1f) = mech(magInId, rate, volume)
+    fun magOut(rate: Float, volume: Float = 1f) = mech(magOutId, rate, volume)
     fun casing(volume: Float, rate: Float) {
         val id = casingIds[Random.nextInt(casingIds.size)]
         pool.play(id, volume, volume, 0, 0, rate * (0.92f + Random.nextFloat() * 0.16f))
     }
 
     /** Silah sesi, mesafeye göre kısılır: 0 tabanca, 1 makineli, 2 piyade tüfeği, 3 pompalı, 4 keskin nişancı. */
-    fun weapon(kind: Int, volume: Float) {
+    fun weapon(kind: Int, volume: Float, own: Boolean = false) {
         val v0 = volume.coerceIn(0f, 1f)
+        val prio = if (own) 4 else 3
+        if (!own && v0 < 0.45f) {
+            // Uzakta birkaç kişi birden tararken hepsini tek tek açmaya gerek yok
+            val now = System.nanoTime() / 1000000L
+            if (now - farAt in 0L until 55L) return
+            farAt = now
+        }
         val close = realClose.getOrNull(kind)
         if (close != null && close.isNotEmpty()) {
             // uzaktaki silah: boğuk uzak kayıt
             val id = if (v0 < 0.45f && realFar[kind] != 0) realFar[kind] else close[Random.nextInt(close.size)]
             val vv = if (v0 < 0.45f) (v0 * 1.8f).coerceAtMost(1f) else v0
-            pool.play(id, vv, vv, 3, 0, 0.97f + Random.nextFloat() * 0.06f)
+            pool.play(id, vv, vv, prio, 0, 0.97f + Random.nextFloat() * 0.06f)
             return
         }
         val id = when (kind) {
@@ -233,7 +239,7 @@ class Sounds(context: Context) {
             else -> sniperId
         }
         val v = volume.coerceIn(0f, 1f)
-        pool.play(id, v, v, 3, 0, 0.94f + Random.nextFloat() * 0.1f)
+        pool.play(id, v, v, prio, 0, 0.94f + Random.nextFloat() * 0.1f)
     }
 
     /** Atıştan sonra çevreden dönen ses: indoor 1 oda, 0 açık alan. Seri atışta üst üste yığılmaz. */
@@ -770,24 +776,47 @@ class Sounds(context: Context) {
     }
 }
 
-/** Çalma komutlarını ayrı iş parçacığında verir: çatışmada ses sistemi yavaşlarsa çizim onu beklemez. */
+/** Çalma komutlarını ayrı iş parçacığında, önem sırasıyla verir: ses sistemi yavaşlarsa ne çizim ne de silah sesi bekler. */
 private class Mixer(private val sp: SoundPool) {
-    private val exec = java.util.concurrent.ThreadPoolExecutor(
-        1, 1, 0L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.ArrayBlockingQueue(24),
-        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
-    )
+    private val queue = SoundQueue()
+    private val lock = Object()
+    private var closed = false
     private var voiceStream = 0
+    private val thread = Thread({
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+        run()
+    }, "ses").also { it.start() }
+
+    private fun run() {
+        while (true) {
+            val c = synchronized(lock) {
+                var x: SoundCmd? = null
+                while (!closed) {
+                    x = queue.take(now())
+                    if (x != null) break
+                    lock.wait()
+                }
+                x
+            } ?: return
+            if (c.voice && voiceStream != 0) sp.stop(voiceStream)
+            val s = sp.play(c.id, c.vol, c.vol, c.prio, 0, c.rate)
+            if (c.voice) voiceStream = s
+        }
+    }
+
+    private fun now() = System.nanoTime() / 1000000L
+    private fun add(id: Int, v: Float, prio: Int, rate: Float, voice: Boolean) = synchronized(lock) {
+        if (!closed) { queue.offer(SoundCmd(id, v, prio, rate, voice, now())); lock.notify() }
+    }
 
     fun load(c: Context, id: Int, p: Int) = sp.load(c, id, p)
     fun load(path: String, p: Int) = sp.load(path, p)
-    fun play(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = exec.execute { sp.play(id, l, r, prio, loop, rate) }
+    fun play(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = add(id, l, prio, rate, false)
     /** Konuşma: aynı anda tek ses. */
-    fun voice(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = exec.execute {
-        if (voiceStream != 0) sp.stop(voiceStream)
-        voiceStream = sp.play(id, l, r, prio, loop, rate)
-    }
+    fun voice(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = add(id, l, prio, rate, true)
     fun release() {
-        exec.shutdownNow()
+        synchronized(lock) { closed = true; lock.notifyAll() }
+        thread.join(300)
         sp.release()
     }
 }

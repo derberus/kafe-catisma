@@ -69,7 +69,7 @@ object HudSim {
             g.update(dt); shot("24_kur_dugmesi"); down(1575f, 420f); ok(g.input.use, "kur dugmesi basili")
             repeat(60) { g.player.hp = 100f; g.update(dt) }; shot("25_kuruluyor")
             repeat(90) { g.player.hp = 100f; g.update(dt) }; up(); ok(!g.input.use && g.bomb.state == Bomb.PLANTED, "dokunarak kuruldu")
-            g.marks[2].let { it.on = true; it.sx = 1000f; it.sy = 480f; it.dist = 1f }; g.messageT = 0f; shot("26_kuruldu")
+            g.marks[2].let { it.on = true; it.sx = 1000f; it.sy = 480f; it.dist = 1f }; g.messageT = 0f; g.useHint = "Emre bombayı imha ediyor"; shot("26_kuruldu"); g.useHint = ""
             g.input.commands.add(Input.TO_MENU); g.input.commands.add(Input.MODE); g.input.commands.add(Input.MAP); g.update(dt); for (m in g.marks) m.on = false
         }
         g.fpsAvg = 58; g.fpsLow = 47; g.viewW = 1280

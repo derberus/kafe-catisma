@@ -220,6 +220,8 @@ class Bomb {
     /** Işığın yanıp sönmesi. */
     var blink = 0f
     var site = 0
+    /** Oyuncu kurulu bombanın yerini biliyor mu (kendi kurdu ya da gözüyle gördü)? */
+    @Volatile var seen = false
     /** Kuranın / imha edenin kaçıncı saniyede olduğu: el hareketleri ve ekrandaki rakamlar buna bağlı. */
     @Volatile var useT = 0f
     /** Yeni kurulan bomba elden yere iner (1 -> 0). */
@@ -418,6 +420,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private var planSite = 0
     /** Oyuncunun şu an yapabileceği: 0 yok, 1 kur, 2 imha et; ve ilerlemesi (0..1). */
     @Volatile var canUse = 0
+    /** Yanındaki arkadaşın bombayla uğraşırken görünen yazı. */
+    @Volatile var useHint = ""
     @Volatile var useFrac = 0f
     private var useT = 0f
     /** Round başındaki görev yazısının kalan süresi. */
@@ -1120,6 +1124,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         bomb.carrier = null
         bomb.user = null
         bomb.planter = null
+        bomb.seen = false
+        useHint = ""
         for (m in marks) m.show = false
         if (mode != BOMB) return
         planSite = Random.nextInt(world.sites.size)
@@ -1158,12 +1164,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun usePlayer(dt: Float): Boolean {
         val p = player
         val plant = bomb.state == Bomb.CARRIED && bomb.carrier === p && p.onGround && siteAt(p.x, p.z) >= 0
-        val defuse = bomb.state == Bomb.PLANTED && p.team != atkTeam && dist(p.x, p.z, bomb.x, bomb.z) < 1.6f && abs(p.y - bomb.y) < 1f
+        val atBomb = bomb.state == Bomb.PLANTED && p.team != atkTeam && dist(p.x, p.z, bomb.x, bomb.z) < 1.6f && abs(p.y - bomb.y) < 1f
+        // Bombayla aynı anda tek kişi uğraşır: arkadaşın başladıysa düğme çıkmaz
+        val u = bomb.user
+        val taken = u != null && u !== p && u.alive && (u.ai?.useT ?: 0f) > 0f
+        val defuse = atBomb && !taken
+        useHint = if (taken && u!!.team == p.team && dist(p.x, p.z, u.x, u.z) < 4f) u.name + (if (bomb.state == Bomb.PLANTED) " bombayı imha ediyor" else " bombayı kuruyor") else ""
         canUse = if (plant) 1 else if (defuse) 2 else 0
         if (canUse == 0 || !input.use) {
             useT = 0f
             useFrac = 0f
-            if (bomb.user === p) bomb.user = null
+            if (u === p) bomb.user = null
             return false
         }
         if (useT == 0f) { cancelNade(); sounds.click(0.9f) }
@@ -1199,6 +1210,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun plantBomb(f: Fighter) {
+        // Önce kuran kazanır
+        if (bomb.state != Bomb.CARRIED) return
+        bomb.seen = f === player
         bomb.state = Bomb.PLANTED
         bomb.carrier = null
         bomb.user = null
@@ -1218,11 +1232,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         phaseT = BOMB_FUSE
         f.money = min(f.money + 300, 16000)
         voice(M_PLANTED, 0.15f)
-        showMsg("Bomba ${"AB"[bomb.site]} bölgesine kuruldu! " + if (attacking) "Patlayana kadar koru" else "İmha et!")
+        showMsg("Bomba kuruldu! " + if (attacking) "Patlayana kadar koru" else "Bul ve imha et!")
         retask()
     }
 
     private fun defuseBomb(f: Fighter) {
+        if (bomb.state != Bomb.PLANTED) return
         bomb.state = Bomb.DEFUSED
         bomb.user = null
         f.money = min(f.money + 300, 16000)
@@ -1274,6 +1289,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 b.fuse -= dt
                 b.blink -= dt
                 b.settle = max(0f, b.settle - dt * 5f)
+                // Yeri söylenmez: oyuncu bombayı kendi gözüyle görünce işaretlenir
+                val p = player
+                if (!b.seen && p.alive && dist(p.x, p.z, b.x, b.z) < 14f && (dist(p.x, p.z, b.x, b.z) < 2f || abs(angDiff(atan2(b.x - p.x, -(b.z - p.z)), p.yaw)) < 0.6f) &&
+                    world.clear(p.x, p.eyeY, p.z, b.x, b.y + 0.35f, b.z)) b.seen = true
                 b.beepT -= dt
                 if (b.beepT <= 0f) {
                     // Süre azaldıkça bip sesi sıklaşır
@@ -1286,10 +1305,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             }
         }
         // Simge bombanın üstünde değil, orada duran birinin başından yukarıda: arkasında kimse saklanmaz
-        m.show = b.state == Bomb.PLANTED && b.user !== player || b.state == Bomb.DROPPED && attacking
+        m.show = b.state == Bomb.PLANTED && b.seen && b.user !== player || b.state == Bomb.DROPPED && attacking
         m.x = b.x
         m.y = b.y + 2.15f
-        for (i in 0..1) marks[i].show = b.state == Bomb.CARRIED || b.state == Bomb.DROPPED
+        for (i in 0..1) marks[i].show = b.state == Bomb.CARRIED || b.state == Bomb.DROPPED || b.state == Bomb.PLANTED && !b.seen
         m.z = b.z
         // Oyuncu bombayı hangi bölgeye götürüyorsa takım da oraya gider
         val c = b.carrier
@@ -1565,18 +1584,18 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (f.cooldown > 0f) f.cooldown -= dt
         if (f.pumping && f.reloadT <= 0f) {
             // Pompanın çekilip itilme sesi (çizimdeki hareketle aynı anda)
-            val near = f === player || hearVol(f) > 0.3f
+            val vol = mechVol(f)
+            val near = vol > 0f
             if (f.weapon.scope) {
                 // Kurma kolu: kaldır ve çek, it ve kilitle (süreler araclar/handpose.py ile aynı)
-                val vol = if (f === player) 1f else hearVol(f)
                 val e0 = f.weapon.interval - cd0
                 val e1 = f.weapon.interval - f.cooldown
                 if (near && e0 < 0.42f && e1 >= 0.42f) sounds.boltOpen(vol)
                 if (near && e0 < 0.79f && e1 >= 0.79f) sounds.boltClose(vol)
                 if (e1 >= 1.12f) f.pumping = false
             } else {
-                if (near && cd0 > 0.60f && f.cooldown <= 0.60f) sounds.rackBack(1.05f)
-                if (cd0 > 0.38f && f.cooldown <= 0.38f) { f.pumping = false; if (near) sounds.slideForward(1.05f) }
+                if (near && cd0 > 0.60f && f.cooldown <= 0.60f) sounds.rackBack(1.05f, vol)
+                if (cd0 > 0.38f && f.cooldown <= 0.38f) { f.pumping = false; if (near) sounds.slideForward(1.05f, vol) }
             }
         }
         if (f.pumping && (f.reloadT > 0f || f.cooldown <= 0f)) f.pumping = false
@@ -1589,24 +1608,24 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val w = f.weapon
             f.reloadT -= dt
             val frac = 1f - f.reloadT / w.reload
-            val vol = if (f === player) 1f else hearVol(f)
+            val vol = mechVol(f)
             // Sesler çizimdeki el hareketiyle aynı anda: şarjör takılır, kurma kolu çekilir, bırakılır
             if (w.pellets > 1) {
                 // Dört fişek tek tek, sonra pompa
                 val at = SHELL_AT[min(f.reloadStage, SHELL_AT.size - 1)]
                 if (f.reloadStage < SHELL_AT.size && frac > at) {
                     f.reloadStage++
-                    if (vol > 0.05f) when (f.reloadStage) { 5 -> sounds.rackBack(1.05f); 6 -> sounds.slideForward(1.05f); else -> sounds.magIn(1.35f) }
+                    if (vol > 0f) when (f.reloadStage) { 5 -> sounds.rackBack(1.05f, vol); 6 -> sounds.slideForward(1.05f, vol); else -> sounds.magIn(1.35f, vol) }
                 }
             } else {
                 val ev = reloadEv(w.id)
                 val f0 = frac - dt / w.reload
                 fun at(k: Int) = ev[k] > f0 && ev[k] <= frac
-                if (vol > 0.05f) {
-                    if (at(0)) sounds.magOut(1f)
-                    if (at(1)) { sounds.magIn(1f); if (f === player) buzz(14, 70) }
-                    if (at(2)) { if (w.scope) sounds.boltOpen(vol) else sounds.rackBack(1.1f) }
-                    if (at(3)) { if (w.scope) sounds.boltClose(vol) else sounds.slideForward(1.1f); if (f === player) buzz(16, 90) }
+                if (vol > 0f) {
+                    if (at(0)) sounds.magOut(1f, vol)
+                    if (at(1)) { sounds.magIn(1f, vol); if (f === player) buzz(14, 70) }
+                    if (at(2)) { if (w.scope) sounds.boltOpen(vol) else sounds.rackBack(1.1f, vol) }
+                    if (at(3)) { if (w.scope) sounds.boltClose(vol) else sounds.slideForward(1.1f, vol); if (f === player) buzz(16, 90) }
                 }
             }
             if (f.reloadT <= 0f) {
@@ -1745,7 +1764,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             }
         }
         if (isPlayer) {
-            sounds.weapon(w.sound, 1f)
+            sounds.weapon(w.sound, 1f, true)
             sounds.tail(w.sound, indoorK, 1f)
             buzz((9f + w.kick * 7f).toInt(), (55f + w.kick * 42f).toInt())
             gunKick = 1f
@@ -2073,6 +2092,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     /** Bir savaşçının çıkardığı sesin oyuncunun kulağındaki şiddeti. */
+    /** Şarjör ve kurma sesi yalnızca birkaç metreden duyulur; kendi silahın tam ses. */
+    private fun mechVol(f: Fighter): Float {
+        if (f === player) return 1f
+        val k = 1f - earDist(f.x, f.z) / 9f
+        return if (k <= 0f) 0f else 0.7f * k * k
+    }
+
     private fun hearVol(f: Fighter): Float {
         return (1f - earDist(f.x, f.z) / 22f).coerceIn(0.08f, 1f)
     }
