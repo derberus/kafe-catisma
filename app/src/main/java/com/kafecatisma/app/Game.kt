@@ -1776,6 +1776,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Bomba iptal edilince basılı kalan parmak silahı ateşlemesin
         if (nadeFinger) { if (input.fire) { triggerHeld = true; return } else nadeFinger = false }
         if (p.melee) { updateKnife(p, dt); return }
+        // Şarjör bitince silah kendiliğinden dolar (son atışın tepmesi bitince, tuşa basmadan)
+        if (p.mag[p.slot] <= 0 && p.reloadT <= 0f && p.cooldown <= max(0f, w.interval - 0.25f)) startReload(p)
         if (input.fire) {
             if (p.mag[p.slot] <= 0 && p.reloadT <= 0f) {
                 if (!triggerHeld) {

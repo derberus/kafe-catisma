@@ -556,6 +556,17 @@ private fun bomba() {
         if (!g.aiming) early = true
     }
     ok(kurma == "akakak" && !early && p.mag[1] == 2, "kurma kolu ${kurma} erken=$early mermi=${p.mag[1]}")
+    // Mermi bitince her silah kendiliğinden dolar (parmak ateşte kalsa da, kalkmış olsa da); yedek yoksa dolmaz
+    for (w in Weapons.all) for (hold in listOf(false, true)) {
+        if (w.mag <= 0) continue
+        start(); val sl = w.slot.coerceIn(0, 1); if (sl == 0) p.side = w else p.primary = w
+        p.hp = 100f; p.slot = sl; p.mag[sl] = 1; p.reserve[sl] = w.mag * 2; p.cooldown = 0f; p.reloadT = 0f; g.input.aim = false; g.input.fire = false; step()
+        g.input.fire = true; step(); val bos = p.mag[sl]; if (!hold) g.input.fire = false
+        var t = 0f; while (p.reloadT <= 0f && t < 3f) { p.hp = 100f; step(); t += dt }
+        g.input.fire = false; var d = 0f; while (p.reloadT > 0f && d < 8f) { p.hp = 100f; step(); d += dt }
+        ok(bos == 0 && t < 1.1f && p.mag[sl] == w.mag, "kendi doldu: ${w.name} parmak=$hold bekleme=%.2f sn mermi=${p.mag[sl]}/${w.mag}".format(t))
+    }
+    start(); p.primary = Weapons.all[2]; p.slot = 1; p.mag[1] = 0; p.reserve[1] = 0; p.reloadT = 0f; p.cooldown = 0f; repeat(60) { p.hp = 100f; step() }; ok(p.reloadT <= 0f && p.mag[1] == 0, "yedek yoksa dolmaz")
 }
 
 /** Hızlı ışın hesabı, bütün kutuları deneyen yavaş hesapla aynı sonucu veriyor mu? */
@@ -580,7 +591,7 @@ private fun modKurallari() {
         dene(0, 600) { _, _ -> 60f }.let { ok(it.first.width == 1600 && it.second == 0, "hizli telefonda tam netlik") }
         dene(3, 600) { _, _ -> 60f }.let { ok(it.first.width == 1600, "dusuk kalmis netlik geri cikar (${it.first.width}, ${it.second} degisim)") }
         dene(0, 600) { w, _ -> minOf(60f, 60f * 1200f * 1200f / (w * w)) }.let { ok(it.first.width in 1100..1400 && it.second <= 6, "zorlanan telefon uygun netlikte durur (${it.first.width}, ${it.second} degisim)") }
-        dene(0, 600) { _, _ -> 40f }.let { ok(it.first.width == 1600 && it.second == 2, "ise yaramayan dusurme geri alinir (${it.first.width}, ${it.second} degisim)") }
+        dene(0, 600) { _, _ -> 40f }.let { ok(it.first.width >= 1360 && it.second <= 12, "ise yaramayan dusurme geri alinir (${it.first.width}, ${it.second} degisim)") }
         dene(0, 200) { w, _ -> 24f * 1600f * 1600f / (w * w) }.let { ok(it.first.width == 960, "cok yavas telefonda en alt kademe (${it.first.width})") }
     }
     // ---- Herkes tek ----

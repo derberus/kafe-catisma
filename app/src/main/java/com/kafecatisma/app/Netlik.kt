@@ -20,24 +20,26 @@ class Netlik(screen: Int, saved: Int = 0) {
     private var n = 0
     private var rose = false
     private var fails = 0
-    private var useless = false
+    private var useless = 0
+    private var again = 15
 
     /** İki saniyelik ölçüm; çözünürlük değiştiyse true. */
     fun measure(fps: Float): Boolean {
         if (wait > 0) { wait--; return false }
+        if (useless > 0) useless--
         if (from >= 0) {
             // Az önce düşürüldü: işe yaradı mı?
             sum += fps
             if (++n < 2) return false
             val old = from
             from = -1
-            if (sum / n < before + 3f) { useless = true; return go(old) }
+            if (sum / n < before + 3f) { useless = again; again *= 2; return go(old) }
             return false
         }
         if (fps < 48f) {
             good = 0
             slow++
-            if (useless || level == steps.size - 1 || slow < (if (fps < 36f) 2 else 3)) return false
+            if (useless > 0 || level == steps.size - 1 || slow < 2) return false
             if (rose) { fails++; rose = false }
             before = fps
             from = level
