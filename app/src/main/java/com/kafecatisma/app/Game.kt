@@ -2355,7 +2355,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             player.pitch = (player.pitch + kick).coerceIn(-1.45f, 1.45f)
             recoilView += kick * 0.6f
             player.yaw += (Random.nextFloat() - 0.5f) * kick * 0.5f
-            if (w.scope) { aiming = false; input.aim = false }
+            // Kurarken dürbün kapanır; 3. şahısta kamera omuza fırlamasın diye nişan bırakılmaz, kurma bitince dürbün geri açılır
+            if (w.scope) { aiming = false; if (!(thirdPerson && mode == DROP)) input.aim = false }
             // Silah sesi rakibe yerini belli eder
             botHear(player.x, player.z, player.team)
         } else {
