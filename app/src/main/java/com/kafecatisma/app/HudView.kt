@@ -810,7 +810,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             else c.drawText(when (win) { 1 -> "MAVİ TAKIM KAZANDI"; 2 -> "KIRMIZI TAKIM KAZANDI"; else -> "BERABERE" }, vw / 2f, 270f, big)
             big.color = Color.WHITE
         }
-        if (game.messageT > 0f && !(game.canBuy && game.buyOpen)) {
+        if (game.messageT > 0f && !mapOpen && !(game.canBuy && game.buyOpen)) {
             text.alpha = (255 * min(1f, game.messageT)).toInt()
             c.drawText(game.message, vw / 2f, 200f, text)
             text.alpha = 255
@@ -892,7 +892,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.textSize = 34f
         small.textAlign = Paint.Align.CENTER
         small.textSize = 21f
-        c.drawText(if (m.show) "Başka yere dokun: işareti taşı   •   İşarete dokun: kaldır" + (if (p.air > 0) "   •   Yükseklik ${p.y.toInt()} m" else "") else if (p.air > 0) "Yükseklik ${p.y.toInt()} m" else "İşaret ekranda uzaklığıyla görünür", vw / 2f, bigMap.bottom + 32f, small)
+        c.drawText(if (m.show) (if (p.air > 0) "Yükseklik ${p.y.toInt()} m   •   " else "") + "İşarete dokun: kaldır" else if (p.air > 0) "Yükseklik ${p.y.toInt()} m" else "İşaret ekranda uzaklığıyla görünür", vw / 2f, bigMap.bottom + 32f, small)
         spritePaint.isFilterBitmap = true
         c.drawBitmap(islandPic, null, bigMap, spritePaint)
         c.save()
@@ -907,7 +907,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (l.on) {
             c.drawLine(ox + (Hava.CX - l.dx * 120f) * k, oy + (Hava.CZ - l.dz * 120f) * k, ox + (Hava.CX + l.dx * 120f) * k, oy + (Hava.CZ + l.dz * 120f) * k, dash)
         }
-        for ((n, at) in PLACES) c.drawText(n, ox + at[0] * k, oy + at[1] * k, small)
+        text.textSize = 21f
+        for ((n, at) in PLACES) c.drawText(n, ox + at[0] * k, oy + at[1] * k, text)
+        text.textSize = 34f
         val a = if (l.on) l else game.cargo
         if (a.on) mapPlane(c, ox + a.x * k, oy + a.z * k, a.yaw, 2f)
         game.crate?.let { if (!it.opened) iconBox(c, ox + it.x * k, oy + it.z * k, 13f) }
@@ -1694,7 +1696,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             val r = if (k == 0) slotPrimary else slotPistol
             val w = if (k == 0) prim else if (race && (prim != null || knifeOnly)) null else p.side
             val active = (k == 0 && p.slot == 1) || (k == 1 && p.slot == 0)
-            fill.color = if (active) Color.argb(170, 25, 27, 32) else Color.argb(110, 10, 10, 12)
+            fill.color = if (active) Color.argb(185, 62, 68, 78) else Color.argb(130, 34, 37, 43)
             c.drawRect(r, fill)
             // üstteki ince çerçeve ve etkin yuvanın turuncu alt çizgisi
             stroke.color = Color.argb(if (active) 220 else 90, 255, 255, 255)
@@ -1717,7 +1719,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             val slot = if (k == 0) 1 else 0
             // Silahın kendi görüntüsü; altında küçük adı
             val pic = gunPic(w)
-            val f = min(186f / pic.width, 50f / pic.height)
+            val f = min(200f / pic.width, 54f / pic.height)
             iconPaint.alpha = if (active) 255 else 170
             iconRect.set(r.left + 12f, r.top + 28f - pic.height * f / 2f, r.left + 12f + pic.width * f, r.top + 28f + pic.height * f / 2f)
             c.drawBitmap(pic, null, iconRect, iconPaint)

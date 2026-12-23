@@ -2895,7 +2895,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         camR = 0f
         input.aim = false
         repeat(Hava.MED_SPOTS) { i -> meds.add(Med(if (i % 8 < 4) Hava.BANDAGE else if (i % 8 < 7) Hava.PAIN else Hava.KIT, 0f, 0f, 0f).also { moveMed(it) }) }
-        supplyT = 42f
+        supplyT = 58f
         phase = LIVE
         phaseT = roundTime
         buyOpen = false
