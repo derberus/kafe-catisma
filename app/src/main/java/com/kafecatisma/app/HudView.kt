@@ -92,7 +92,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val prefs = context.getSharedPreferences("ayarlar", Context.MODE_PRIVATE)
     private var settingsOpen = false
     private val bBuzz = RectF()
-    private val career = Career(object : Career.Store {
+    private val career = game.career ?: Career(object : Career.Store {
         override fun get(key: String, def: Float) = prefs.getFloat(key, def)
         override fun put(values: Map<String, Float>) { val e = prefs.edit(); for ((k, v) in values) e.putFloat(k, v); e.apply() }
     }).also { game.career = it }

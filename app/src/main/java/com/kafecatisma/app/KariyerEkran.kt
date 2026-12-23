@@ -123,7 +123,7 @@ class CareerView(private val context: Context, private val game: Game, val caree
         val left = career.tasks().withIndex().count { career.progress(it.index) < it.value.goal }
         if (career.fresh) {
             val g = 0.5f + 0.5f * sin(clock * 4f)
-            say(c, "YENİ ÖDÜL AÇILDI!", card.left + 130f, card.bottom - 16f, 24f, Color.argb(150 + (105 * g).toInt(), 140, 240, 150))
+            say(c, "YENİ ÖDÜL!", card.left + 130f, card.bottom - 16f, 24f, Color.argb(150 + (105 * g).toInt(), 140, 240, 150))
         } else say(c, if (left == 0) "Günün görevleri tamam" else "Bugün $left görev var", card.left + 130f, card.bottom - 16f, 23f, GREY, p = thin)
         say(c, "KARİYER  ›", card.right - 30f, card.bottom - 16f, 24f, Color.WHITE, Paint.Align.RIGHT)
     }
@@ -195,9 +195,9 @@ class CareerView(private val context: Context, private val game: Game, val caree
         if (b == null) {
             box(c, q.left, q.top, q.right, q.bottom, Color.rgb(58, 60, 64))
             box(c, q.left, q.top + q.height() * 0.62f, q.right, q.bottom, Color.rgb(116, 70, 34))
-        } else { pic.alpha = if (open) 255 else 110; c.drawBitmap(b, null, q, pic) }
+        } else { pic.alpha = if (open) 255 else 190; c.drawBitmap(b, null, q, pic) }
         if (!open) {
-            box(c, q.left, q.top, q.right, q.bottom, Color.argb(120, 6, 8, 12))
+            box(c, q.left, q.top, q.right, q.bottom, Color.argb(100, 6, 8, 12))
             // Kilit
             val x = q.centerX(); val y = q.centerY() - q.height() * 0.08f; val s = q.height() * 0.16f
             line.color = Color.WHITE; line.strokeWidth = s * 0.3f
