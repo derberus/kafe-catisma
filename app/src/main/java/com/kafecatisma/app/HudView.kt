@@ -1719,14 +1719,17 @@ class HudView(context: Context, private val game: Game) : View(context) {
             val slot = if (k == 0) 1 else 0
             // Silahın kendi görüntüsü; altında küçük adı
             val pic = gunPic(w)
-            val f = min(200f / pic.width, 54f / pic.height)
+            // Kısa silahlar (tabancalar) kutunun boyunca çizilir, adı yanına yazılır
+            val kisa = pic.width < pic.height * 1.9f
+            val f = if (kisa) 60f / pic.height else min(200f / pic.width, 50f / pic.height)
+            val py = r.top + if (kisa) 36f else 28f
             iconPaint.alpha = if (active) 255 else 170
-            iconRect.set(r.left + 12f, r.top + 28f - pic.height * f / 2f, r.left + 12f + pic.width * f, r.top + 28f + pic.height * f / 2f)
+            iconRect.set(r.left + 12f, py - pic.height * f / 2f, r.left + 12f + pic.width * f, py + pic.height * f / 2f)
             c.drawBitmap(pic, null, iconRect, iconPaint)
             small.textAlign = Paint.Align.LEFT
             small.textSize = 18f
             small.color = if (w.gold) Color.rgb(255, 214, 96) else Color.argb(if (active) 230 else 170, 255, 255, 255)
-            c.drawText(w.name, r.left + 13f, r.bottom - 10f, small)
+            c.drawText(w.name, if (kisa) iconRect.right + 8f else r.left + 13f, r.bottom - 11f, small)
             small.color = Color.argb(230, 255, 255, 255)
             // Otomatik silahta ateş biçimi düğmesi
             if (active && w.auto) {
