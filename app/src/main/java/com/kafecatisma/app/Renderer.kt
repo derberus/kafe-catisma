@@ -380,7 +380,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 float sp = pow(max(dot(n, normalize(uSun + V)), 0.0), 48.0);
                 col += vec3(1.0, 0.95, 0.85) * sp * spec * sh;
                 float gd = length(vW.xz - uGaz.xy) - uGaz.z;
-                col = mix(col, vec3(0.36, 0.44, 0.14) * (0.6 + 0.6 * dot(col, vec3(0.333))), smoothstep(-0.5, 7.0, gd) * uGaz.w * smoothstep(400.0, 90.0, gd));
+                col = mix(col, vec3(0.36, 0.44, 0.14) * (0.6 + 0.6 * dot(col, vec3(0.333))), smoothstep(-0.5, 7.0, gd) * uGaz.w * (1.0 - smoothstep(90.0, 400.0, gd)));
                 col = mix(col, uFogC, smoothstep(uFog.x, uFog.y, length(uCam - vW)) * uFog.z);
             }
             // Namlu ateşi ve patlamanın çevreyi aydınlatması
@@ -1300,7 +1300,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val hy = if (wd.id == World.ADA) ((eyeY - 8f) / 40f).coerceIn(0f, 1f) else 0f
             if (wd.id == World.ADA) GLES20.glUniform3f(l[5], 20f + 60f * hy, 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 130f, 0.75f)
             GLES20.glUniform3f(l[6], 0.74f, 0.81f, 0.90f)
-            if (wd.id == World.ADA) GLES20.glUniform4f(l[7], Hava.CX, Hava.CZ, Hava.GAS_R, 0.55f) else GLES20.glUniform4f(l[7], 0f, 0f, 1e5f, 0f)
+            if (wd.id == World.ADA) GLES20.glUniform4f(l[7], Hava.CX, Hava.CZ, Hava.GAS_R, 0.55f) else GLES20.glUniform4f(l[7], 0f, 0f, 1e4f, 0f)
         }
 
         // Harita (büyük haritada binalar önce: arkalarındaki yer boyanmaz)
@@ -1358,6 +1358,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (game.mode == Game.DROP) drawHava()
             drawBomb()
             fxBegin(ex, eyeY, ez)
+            if (game.world.id == World.ADA && eyeY < 30f) gasPuffs(ex, ez)
             game.fx.writeParts()
             if (game.world.id == World.KARLI) snow(ex, eyeY, ez)
             for (k in 0 until flashN) {
@@ -1965,6 +1966,29 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val d = abs(x - ex) + abs(y - ey) + abs(z - ez)
             if (d < 1.2f) continue
             game.fx.board(x, y, z, 0.028f + 0.022f * k, 0f, Fx.GLOW, 1f, 1f, 1f, min(0.9f, (10f - d) * 0.3f).coerceAtLeast(0f), 0f)
+        }
+    }
+
+    /** Adanın çevresinde yerde sürünen zehirli gaz: yalnız yakındaki kümeler çizilir. */
+    private fun gasPuffs(ex: Float, ez: Float) {
+        val rx = ex - Hava.CX
+        val rz = ez - Hava.CZ
+        if (sqrt(rx * rx + rz * rz) < Hava.GAS_R - 42f) return
+        val t = System.nanoTime() / 1000000 % 1000000 / 1000f
+        for (i in 0 until 180) {
+            // Üç sıra küme çemberin çevresinde yavaşça kayar
+            val row = i % 3
+            val h = (i * 7919 % 100) / 100f
+            val a = (i / 3 + h * 0.8f) * 0.10472f + t * (if (row == 1) -0.004f else 0.005f)
+            val r = Hava.GAS_R + 2.2f + row * 3.6f + 0.9f * sin(t * 0.35f + i)
+            val x = Hava.CX + cos(a) * r
+            val z = Hava.CZ + sin(a) * r
+            val dx = x - ex
+            val dz = z - ez
+            val d = sqrt(dx * dx + dz * dz)
+            if (d > 44f || d < 1.6f) continue
+            val k = min(1f, (44f - d) / 14f) * min(1f, (d - 1.6f) / 3f)
+            game.fx.board(x, 1.15f + 0.6f * h + 0.25f * sin(t * 0.5f + i * 2f), z, 2.3f + 1.1f * h, t * (0.06f + 0.05f * h) * (if (i % 2 == 0) 1f else -1f) + i, if (i % 2 == 0) Fx.SMOKE else Fx.SMOKE2, 0.50f, 0.66f, 0.16f, 0.36f * k, 0f)
         }
     }
 

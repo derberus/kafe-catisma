@@ -866,7 +866,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawText("Yükseklik  ${p.y.toInt()} m", vw / 2f, 803f, text)
         c.drawText(when (p.air) {
             Hava.IN_PLANE -> "Parmağınla bak, inmek istediğin yerin üstünde ATLA"
-            Hava.FALLING -> "Yürüme düğmesiyle süzül  •  paraşüt alçakta kendi açılır"
+            Hava.FALLING -> "Yürüme düğmesiyle süzül  •  paraşüt kendi açılır"
             else -> "Yürüme düğmesiyle ineceğin yeri seç"
         }, vw / 2f, 843f, small)
     }
