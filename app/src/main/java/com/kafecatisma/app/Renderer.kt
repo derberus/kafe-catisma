@@ -1975,11 +1975,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val rz = ez - Hava.CZ
         if (sqrt(rx * rx + rz * rz) < Hava.GAS_R - 42f) return
         val t = System.nanoTime() / 1000000 % 1000000 / 1000f
-        for (i in 0 until 180) {
+        for (i in 0 until 240) {
             // Üç sıra küme çemberin çevresinde yavaşça kayar
             val row = i % 3
             val h = (i * 7919 % 100) / 100f
-            val a = (i / 3 + h * 0.8f) * 0.10472f + t * (if (row == 1) -0.004f else 0.005f)
+            val a = (i / 3 + h * 0.8f) * 0.07854f + t * (if (row == 1) -0.004f else 0.005f)
             val r = Hava.GAS_R + 2.2f + row * 3.6f + 0.9f * sin(t * 0.35f + i)
             val x = Hava.CX + cos(a) * r
             val z = Hava.CZ + sin(a) * r
@@ -1988,7 +1988,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val d = sqrt(dx * dx + dz * dz)
             if (d > 44f || d < 1.6f) continue
             val k = min(1f, (44f - d) / 14f) * min(1f, (d - 1.6f) / 3f)
-            game.fx.board(x, 1.15f + 0.6f * h + 0.25f * sin(t * 0.5f + i * 2f), z, 2.3f + 1.1f * h, t * (0.06f + 0.05f * h) * (if (i % 2 == 0) 1f else -1f) + i, if (i % 2 == 0) Fx.SMOKE else Fx.SMOKE2, 0.50f, 0.66f, 0.16f, 0.36f * k, 0f)
+            game.fx.board(x, 1.15f + 0.6f * h + 0.25f * sin(t * 0.5f + i * 2f), z, 2.6f + 1.3f * h, t * (0.06f + 0.05f * h) * (if (i % 2 == 0) 1f else -1f) + i, if (i % 2 == 0) Fx.SMOKE else Fx.SMOKE2, 0.72f, 0.86f, 0.20f, 0.46f * k, 0f)
         }
     }
 
