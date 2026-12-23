@@ -643,7 +643,8 @@ private fun havaKurallari() {
     fun put(x: Float, z: Float) { g.phaseT = 500f; p.x = x; p.z = z; p.y = 0f; p.vx = 0f; p.vz = 0f; p.hp = 100f; p.protT = 0f; p.gasT = 0f }
     put(80f, 80f + 66f); calm(g, 5.05f) { p.z = 146f; p.x = 80f }; val h5 = p.hp; ok(h5 in 50f..90f && g.gasIn > 3f, "gaz 5 saniyede can %.0f".format(h5))
     var td = 5f; calm(g, 25f) { if (p.alive) { p.z = 146f; p.x = 80f; td += dt } }; ok(p.deaths == 1 && td in 8f..32f && g.fighters.none { it.kills > 0 }, "gazda %.0f sn sonra oldu, kimseye yazilmadi".format(td)); ok(g.feed.any { it.icon == Game.I_GAS } || g.diedInGas, "gaz mesaji")
-    calm(g, 1f); ok(p.alive, "yeniden dogdu"); calm(g, 16f); ok(p.air == 0 && rad(p) < Hava.GAS_R && p.hp == 100f, "parasutle geri indi")
+    calm(g, 1f); ok(p.alive, "yeniden dogdu"); calm(g, 16f); ok(p.air == 0 && rad(p) < Hava.GAS_R && p.hp == 100f, "parasutle geri indi (hava ${p.air}, r=${rad(p).toInt()}, can ${p.hp.toInt()})")
+    var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)"); calm(g, 12f)
     // Sağlık malzemeleri
     p.protT = 0f; g.meds.forEach { it.wait = 999f }; put(80f, 98f); p.hp = 40f; g.input.commands.add(Input.HEAL + 1); calm(g, Hava.MED_TIME[1] + 0.1f); ok(p.hp == 70f && p.meds[1] == 2, "sargi +30 (${p.hp})")
     g.input.commands.add(Input.HEAL); calm(g, Hava.MED_TIME[0] + 0.1f); val h1 = p.hp; calm(g, 4f); ok(h1 < 73f && p.hp > h1 + 12f && p.meds[0] == 1, "agri kesici yavas yavas (${h1.toInt()} -> ${p.hp.toInt()})")

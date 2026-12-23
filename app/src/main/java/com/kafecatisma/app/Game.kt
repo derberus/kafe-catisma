@@ -2851,6 +2851,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val a = Random.nextFloat() * 6.2832f
         x += sin(a) * 12f
         z -= cos(a) * 12f
+        // Yön verilmese bile gazın içine inilmesin
+        val rr = dist(x, z, Hava.CX, Hava.CZ)
+        if (rr > Hava.EJECT_R) {
+            x = Hava.CX + (x - Hava.CX) / rr * Hava.EJECT_R
+            z = Hava.CZ + (z - Hava.CZ) / rr * Hava.EJECT_R
+        }
         place(f, x, z, atan2(sp[0] - x, -(sp[1] - z)))
         shore(f)
         f.y = 46f
