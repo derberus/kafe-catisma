@@ -50,7 +50,7 @@ class Sounds {
 private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
-    if (args.isNotEmpty() && args[0] == "mod") { modKurallari(); modMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
     if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
@@ -61,6 +61,39 @@ fun main(args: Array<String>) {
     sesler()
     kontrol()
     takim()
+}
+
+/** Puan, seviye, günlük görev, ödül ve kaydın geri okunması. */
+private fun kariyer() {
+    fun ok(b: Boolean, n: String) = println("DBG kariyer ${if (b) "tamam" else "HATA"}: $n")
+    val m = HashMap<String, Float>()
+    val st = object : Career.Store { override fun get(key: String, def: Float) = m[key] ?: def; override fun put(values: Map<String, Float>) { m.putAll(values) } }
+    var gun = 20000
+    var k = Career(st) { gun }
+    ok(k.level == 1 && Career.rankOf(1) == 0 && Career.levelOf(299) == 1 && Career.levelOf(300) == 2, "bas")
+    for (l in 1 until Career.MAX_LEVEL) if (Career.start(l + 1) - Career.start(l) != Career.need(l) || Career.levelOf(Career.start(l + 1)) != l + 1 || Career.levelOf(Career.start(l + 1) - 1) != l) ok(false, "seviye $l")
+    ok(Career.levelOf(9_000_000) == Career.MAX_LEVEL && Career.part(9_000_000) == 1f && Career.rankOf(40) == Career.RANKS.lastIndex, "en ust seviye, toplam ${Career.start(40)} puan")
+    ok((0 until 60).all { val a = Career.pick(it); val b = Career.pick(it + 1); a.size == 3 && a[0] !== b[0] && a[1] !== b[1] && a[2] !== b[2] }, "gorevler her gun degisir")
+    ok(!k.wear(Career.SKINS[1]) && k.skin == 0, "kilitli kaplama takilmaz")
+    val t = Career.Tally(); repeat(15) { t.kill(Weapons.all[2], it < 5, false) }; t.rounds = 5
+    val g = k.finish(t, true, true, 1)
+    ok(g.lines.take(5).sumOf { it.second } == 300 + 50 + 75 + 60 + 120 && g.total == g.lines.sumOf { it.second } && k.xp == g.total && g.toLevel >= 2, "mac puani ${g.lines} = ${g.total}")
+    ok(k.progress(0) > 0 && k.fresh && g.unlocked.isNotEmpty() && k.wear(Career.SKINS[1]) && k.skin == 1, "odul acildi ve takildi")
+    k = Career(st) { gun }; ok(k.xp == g.total && k.skin == 1 && k.matches == 1 && k.wins == 1 && k.kills == 15 && k.progress(0) > 0, "kayit geri okundu")
+    // Biten görev ikinci kez puan vermez; ertesi gün yenisi gelir
+    val z = Career.Tally(); repeat(15) { z.kill(Weapons.all[2], false, false) }; repeat(4) { k.finish(z, true, true, 1) }
+    val a = k.progress(0); val r = k.finish(z, true, true, 1); ok(a == k.tasks()[0].goal && r.lines.none { it.first.contains(k.tasks()[0].text) }, "gorev bir kez odenir")
+    gun++; ok((0..2).all { k.progress(it) == 0 }, "yeni gun yeni gorev")
+    val q = k.finish(Career.Tally().also { it.kill(Weapons.all[0], false, false) }, false, false, 0); ok(q.lines[0].second == 20 && q.lines[1].second == -4 && k.matches == 6, "yarida birakilan mac ${q.lines}")
+    // Gerçek maç: puan bir kez yazılır, öldürme sayısı tutar
+    for ((mode, size) in listOf(Game.NORMAL to 2, Game.FFA to 4, Game.BOMB to 2)) {
+        val s = Career(object : Career.Store { val x = HashMap<String, Float>(); override fun get(key: String, def: Float) = x[key] ?: def; override fun put(values: Map<String, Float>) { x.putAll(values) } }) { gun }
+        val o = Game(Sounds()); o.career = s; o.wantMode = mode; o.wantMap = World.MEYDAN; o.teamSize = size; o.startMatch(0); o.player.ai = Brain()
+        var n = 0; while (o.phase != Game.MATCH_END && n++ < 60000) o.update(1f / 30f)
+        val e = s.last; val x = s.xp; repeat(30) { o.update(1f / 30f) }
+        ok(o.phase == Game.MATCH_END && e != null && e.total > 0 && s.xp == x && s.matches == 1 && s.kills == o.player.kills && o.tally.kills == o.player.kills && (o.ffa || o.tally.rounds == o.pScore), "mac turu $mode: ${e?.lines} oldurme=${o.player.kills}")
+        o.input.commands.add(Input.TO_MENU); o.update(1f / 30f); ok(s.xp == x && s.last == null, "menuye donunce iki kez yazilmaz")
+    }
 }
 
 /** Denenen harita. */

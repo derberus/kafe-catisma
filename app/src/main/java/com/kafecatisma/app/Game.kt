@@ -485,6 +485,28 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     val nextMap get() = if (wantMode == DROP) World.ADA else if (wantMap == World.ADA || wantMode == BOMB && wantMap == World.CARSI) World.MEYDAN else wantMap
     /** Ana menüde kameranın önünde duran asker. */
     val menuMan = Fighter().also { it.primary = Weapons.byId(2); it.slot = 1 }
+    /** Oyuncunun kariyeri (yoksa puan tutulmaz) ve bu maçta yaptıkları. */
+    @Volatile var career: Career? = null
+    val tally = Career.Tally()
+    private var tallied = true
+    /** Kariyer sayfasında denenen kaplama ve kıyafet; -1: takılı olan. */
+    @Volatile var tryGun = -1
+    @Volatile var tryKit = -1
+    val lookGun: Int get() = if (phase == MENU && tryGun >= 0) tryGun else career?.skin ?: 0
+    val lookKit: Int get() = if (phase == MENU && tryKit >= 0) tryKit else career?.kit ?: 0
+
+    /** Maçın puanını bir kez yazar. full: sonuna kadar oynandı. */
+    private fun settle(full: Boolean) {
+        if (tallied) return
+        tallied = true
+        val k = career ?: return
+        if (!full && tally.kills == 0 && tally.bombs == 0 && tally.rounds == 0) return
+        val place = if (ffa) ranking().indexOf(player) + 1 else 0
+        val g = k.finish(tally, full, if (ffa) champion === player else pScore > bScore, difficulty, if (ffa && fighters.size > 4) place else 0, mode == DROP)
+        k.last = if (full) g else null
+        if (full && g.toLevel > g.fromLevel) sounds.medal(3)
+    }
+
     /** Seçili oyun türü (menüde) ve oynanan maçınki. */
     @Volatile var wantMode = NORMAL
     @Volatile var mode = NORMAL
@@ -697,6 +719,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.voice = if (f === player) 1f else 0.93f + Random.nextFloat() * 0.13f
         }
         matchOver = false
+        settle(false)
+        tally.clear()
+        tallied = false
+        career?.last = null
         feed.clear()
         startRound()
     }
@@ -1005,7 +1031,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (phase != LIVE) return
         putAwayNade()
         lastWinner = winner
-        if (winner == 1) pScore++
+        if (winner == 1) { pScore++; tally.rounds++ }
         if (winner == 2) bScore++
         for (f in fighters) {
             val won = (winner == 1 && f.team == 0) || (winner == 2 && f.team == 1)
@@ -1142,7 +1168,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 phaseT -= dt
                 for (f in fighters) updateDeath(f, dt)
                 lookOnly()
-                if (phaseT <= 0f) { if (matchOver) { phase = MATCH_END; phaseT = 0f } else startRound() }
+                if (phaseT <= 0f) { if (matchOver) { settle(true); phase = MATCH_END; phaseT = 0f } else startRound() }
             }
             MATCH_END -> for (f in fighters) updateDeath(f, dt)
         }
@@ -1308,7 +1334,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c in Input.MODE until Input.MODE + MODES -> wantMode = c - Input.MODE
             c in Input.MAP until Input.MAP + World.COUNT -> wantMap = c - Input.MAP
             c in Input.TEAM..Input.TEAM + 3 -> teamSize = c - Input.TEAM + 1
-            c == Input.TO_MENU -> { phase = MENU; clearDrop(); player.air = 0; player.open = 0f; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
+            c == Input.TO_MENU -> { settle(matchOver); career?.last = null; phase = MENU; clearDrop(); player.air = 0; player.open = 0f; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
             c == Input.SPEC_NEXT -> specStep(1)
             c == Input.SPEC_PREV -> specStep(-1)
             c == Input.READY -> { buyOpen = false; if (phase == BUY) goLive() }
@@ -1474,6 +1500,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         bomb.carrier = null
         bomb.user = null
         bomb.planter = f
+        if (f === player) tally.bombs++
         // Boşsa ayağın altına değil, bir adım önüne konur
         val nx = f.x + sin(f.yaw) * 0.6f
         val nz = f.z - cos(f.yaw) * 0.6f
@@ -1496,6 +1523,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun defuseBomb(f: Fighter) {
         if (bomb.state != Bomb.PLANTED) return
         bomb.state = Bomb.DEFUSED
+        if (f === player) tally.bombs++
         bomb.user = null
         f.money = min(f.money + 300, 16000)
         voice(if (attacking) M_FAILED else M_DEFUSED, 0.15f)
@@ -2170,6 +2198,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (!f.alive && from !== f && from.team != f.team) {
             from.kills++
             from.money += 300
+            if (from === player) tally.kill(from.weapon, head && !nade, nade)
             val said = from === player && reward(head && !nade, nade, from.weapon.id)
             if (from === player) {
                 // Kimi vurduğu ekrandan ve sesten hemen anlaşılsın

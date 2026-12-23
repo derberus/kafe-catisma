@@ -219,6 +219,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         #endif
         uniform sampler2D uTop;
         uniform sampler2D uKum;
+        #ifndef KIND
+        // Silah kaplaması: desen ve sıklığı (0: kapalı)
+        uniform sampler2D uDesen;
+        uniform float uKap;
+        #endif
         varying vec3 vW;
         varying vec3 vN;
         varying vec3 vC;
@@ -279,7 +284,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 return;
             }
             if (m == 12.0 || m == 18.0) {
-                base = texture2D(uTex, vUV, -0.5).rgb * uTint.rgb * 1.25;
+                base = texture2D(uTex, vUV, -0.5).rgb;
+                #ifndef KIND
+                // Desenin üstünde silahın kendi çizgileri, yivleri ve gölgesi kalır
+                if (uKap > 0.0) base = texture2D(uDesen, vUV * uKap, -0.5).rgb * (0.18 + 1.1 * sqrt(dot(base, vec3(0.30, 0.59, 0.11))));
+                #endif
+                base *= uTint.rgb * 1.25;
                 spec = 0.35;
                 if (m == 18.0) refl = 0.10;
             } else if (m == 14.0 || m == 22.0) {
@@ -606,6 +616,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var uMVP = 0
     private var uModel = 0
     private var uMatU = 0
+    private var uKap = 0
     private var uTint = 0
     private var worldVbo = 0
     private var worldCount = 0
@@ -643,6 +654,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uMVP = GLES20.glGetUniformLocation(prog, "uMVP")
         uModel = GLES20.glGetUniformLocation(prog, "uModel")
         uMatU = GLES20.glGetUniformLocation(prog, "uMat")
+        uKap = GLES20.glGetUniformLocation(prog, "uKap")
         uTint = GLES20.glGetUniformLocation(prog, "uTint")
         uBlobU = GLES20.glGetUniformLocation(prog, "uBlob")
         fxProg = link(FX_VS, FX_FS)
@@ -714,6 +726,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
         // Askerlerin kumaş ve teçhizat dokusu (araclar/asker_giysi.py): mavi takım, kırmızı takım
         for (k in 0..1) picture(if (k == 0) "models/asker.jpg" else "models/asker2.jpg").let { soldierTex[k] = texture(it, true); it.recycle() }
+        // Ekran kartı baştan kurulunca seçili kaplama ve kıyafet yeniden yüklenir
+        skinTex = 0; skinNow = 0; kitTex = 0; kitNow = 0
         // Asker: köşeler ve üçgen listesi sabit, kemikler ekran kartında uygulanır
         val ids = IntArray(6)
         GLES20.glGenBuffers(6, ids, 0)
@@ -833,6 +847,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uShOn"), shOn)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uGer"), if (real) 1f else 0f)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uTop"), 3)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uDesen"), 5)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uKum"), 4)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uShN"), shN.toFloat())
             GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uMapS"), world.W, world.D)
@@ -1438,6 +1453,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         Matrix.setLookAtM(view, 0, ex, eyeY, ez, ex + fx + shx, eyeY + fy + shy, ez + fz, cos(p.yaw) * roll, 1f, sin(p.yaw) * roll)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         aimFrustum(ex, eyeY, ez)
+        dress()
 
         flashLight()
         for (sh in shadeList) {
@@ -1594,15 +1610,21 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Geçerli model matrisinde dokulu silahı çizer; sonra küp tamponuna döner. */
-    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, mag: FloatArray? = null, bolt: FloatArray? = null, hideMag: Boolean = false, bodyMat: Float = 12f, lod: Int = 0, gold: Boolean = false) {
+    private fun drawGun(m: TexModel, viewProj: FloatArray, bright: Float = 1f, mag: FloatArray? = null, bolt: FloatArray? = null, hideMag: Boolean = false, bodyMat: Float = 12f, lod: Int = 0, gold: Boolean = false, own: Boolean = false) {
+        val coat = own && !gold && skinTex != 0
+        if (coat) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, skinTex)
+            GLES20.glUniform1f(uKap, 2.2f)
+        }
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
         for (p in m.parts) {
             val role = p.mat / 10
             if (role == 1 && hideMag) continue
-            val own = if (role == 1) mag else if (role == 2) bolt else null
-            if (own != null) {
-                Matrix.multiplyMM(tmp, 0, model, 0, own, 0)
+            val move = if (role == 1) mag else if (role == 2) bolt else null
+            if (move != null) {
+                Matrix.multiplyMM(tmp, 0, model, 0, move, 0)
                 setModel(tmp, viewProj)
             } else {
                 setModel(model, viewProj)
@@ -1618,8 +1640,42 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             }
             drawModelPart(p, lod)
         }
+        if (coat) GLES20.glUniform1f(uKap, 0f)
         bindVbo(cubeVbo)
     }
+
+    /** Oyuncunun seçtiği kaplama ve kıyafet değiştiyse dokularını yükler. */
+    private fun dress() {
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        val s = game.lookGun
+        if (s != skinNow) {
+            skinNow = s
+            if (skinTex != 0) GLES20.glDeleteTextures(1, intArrayOf(skinTex), 0)
+            skinTex = if (s == 0) 0 else picture("desen/s$s.jpg").let { b -> texture(b, true, true).also { b.recycle() } }
+        }
+        val k = game.lookKit
+        if (k != kitNow) {
+            kitNow = k
+            if (kitTex != 0) GLES20.glDeleteTextures(1, intArrayOf(kitTex), 0)
+            kitTex = if (k == 0) 0 else picture("models/kit$k.jpg").let { b -> texture(b, true).also { b.recycle() } }
+            // Birinci kişi kolları: yalnız kumaş (mavi köşeler) boyanır, eldiven kalır
+            val c = armColors ?: FloatArray(arms.nv * 3) { arms.base[it / 3 * 17 + 6 + it % 3] }.also { armColors = it }
+            for (i in 0 until arms.nv) {
+                val cloth = c[i * 3 + 2] - c[i * 3] > 0.055f
+                val l = (c[i * 3] + c[i * 3 + 1] + c[i * 3 + 2]) / 3f
+                for (j in 0..2) arms.base[i * 17 + 6 + j] = if (k == 0 || !cloth) c[i * 3 + j] else min(0.95f, l * SLEEVE[k][j])
+            }
+            armKey = null
+        }
+    }
+    private var skinTex = 0
+    private var skinNow = 0
+    private var kitTex = 0
+    private var kitNow = 0
+    private var armColors: FloatArray? = null
+    /** Kıyafetlerin kol rengi (köşe parlaklığıyla çarpılır). */
+    private val SLEEVE = arrayOf(floatArrayOf(1f, 1f, 1f), floatArrayOf(1.0f, 1.2f, 0.65f), floatArrayOf(2.3f, 1.9f, 1.25f), floatArrayOf(2.9f, 3.0f, 3.1f),
+        floatArrayOf(0.42f, 0.44f, 0.5f), floatArrayOf(1.5f, 1.6f, 1.72f), floatArrayOf(1.9f, 1.4f, 0.5f))
 
     /** lod: 0 yakın, 1 orta, 2 uzak (hafif) hâl. */
     private fun drawModelPart(p: TexModel.Part, lod: Int) {
@@ -1760,7 +1816,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(aUV)
         GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 76, 68)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, soldierTex[kit])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (kit == 0 && kitTex != 0 && (f === game.player || f === game.menuMan)) kitTex else soldierTex[kit])
         GLES20.glUniform1f(sMat, 14f)
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 76, 0)
         GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 76, 12)
@@ -1815,7 +1871,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 // kabza elin içinde
                 if (w.id == 10) Matrix.rotateM(model, 0, -62f, 1f, 0f, 0f) // bıçağın ucu ileri bakar
                 Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-                drawGun(gm, vp, lod = lodAt(f.x, f.z, 3.5f, 14f), gold = w.gold)
+                drawGun(gm, vp, lod = lodAt(f.x, f.z, 3.5f, 14f), gold = w.gold, own = f === game.player || f === game.menuMan)
                 if (f.flash > 0f) {
                     addFlash(w, gm, f)
                 }
@@ -2412,7 +2468,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val gm = gunModels[w.id]
         if (gm != null) {
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
-            drawGun(gm, vv, 1.1f, magMat, boltMat, gold = w.gold)
+            drawGun(gm, vv, 1.1f, magMat, boltMat, gold = w.gold, own = true)
             // Kırmızı nokta yalnızca göz nişangâhın arkasındayken görünür
             if (w.id == 8 && adsK > 0.75f) part(0f, DOT_Y, DOT_Z, 0.0017f, 0.0017f, 0.0004f, rgb(255, 36, 24), 10f, vv)
             if (relF >= 0f && (w.id == 3 || w.id == 0)) {

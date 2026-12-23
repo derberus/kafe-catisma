@@ -39,6 +39,13 @@ object HudSim {
         hud.menu.settle(); shot("0_menu")
         tap(285f, 457f); hud.menu.settle(); shot("0_silahlar"); tap(150f, 60f); ok(hud.menu.page == Menu.HOME, "geri")
         tap(285f, 641f); hud.menu.settle(); shot("0_nasil"); ok(hud.back() && hud.menu.page == Menu.HOME, "geri tusu")
+        // Kariyer: kart, kilitli ve açık ödül, geri
+        val kr = g.career!!; shot("35_kart"); tap(W - 300f, 97f); hud.menu.settle(); ok(hud.menu.page == Menu.CAREER, "kariyer sayfasi"); shot("35_kariyer_bas")
+        tap(230f, 575f); ok(g.lookGun == 1 && kr.skin == 0, "kilitli kaplama yalniz denenir"); shot("35_kariyer_kilitli"); hud.back(); ok(g.lookGun == 0 && hud.menu.page == Menu.HOME, "geri donunce takili olan")
+        val tl = Career.Tally(); repeat(16) { tl.kill(Weapons.all[2], it < 6, false) }; tl.rounds = 5; repeat(14) { kr.finish(tl, true, true, 2) }; ok(kr.level > 12, "seviye ${kr.level}")
+        shot("35_kart_yeni"); tap(W - 300f, 97f); tap(230f, 575f); tap(230f, 760f); ok(kr.skin == 1 && kr.kit == 1 && !kr.fresh, "acik odul takilir"); shot("35_kariyer")
+        HudView(ctx, g).also { it.size(1600, 900); it.menu.seek(6f); shot("35_x", it, 1600, 900); it.menu.settle(); shot("35_kart_dar", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 1300f, 97f)); shot("35_kariyer_dar", it, 1600, 900) }
+        g.career = kr; g.tryGun = -1; g.tryKit = -1; hud.back()
         var bye = false; hud.menu.onExit = { bye = true }
         tap(285f, 733f); shot("0_cikis"); tap(1150f, 545f); ok(!bye && hud.menu.page == Menu.HOME, "vazgec"); hud.back(); tap(850f, 545f); ok(bye, "cikis"); tap(1150f, 545f)
 
@@ -129,7 +136,8 @@ object HudSim {
         repeat(8) { g.update(dt) }; shot("10_round_sonu")
         n = 0
         while (g.phase != Game.MATCH_END && n++ < 90000) g.update(dt)
-        shot("11_mac_sonu")
+        val gk = g.career!!.last; ok(gk != null, "kazanc ekrani"); shot("11_kazanc_ilk"); hud.careerView.skipAnim = true; shot("11_kazanc"); g.career!!.last = Career.Gain(gk!!.lines + listOf("Kafadan  ×6" to 60, "Galibiyet" to 120, "Zor rakip" to 90, "Görev: Bombayı 1 kez kur ya da imha et" to 220, "Görev: 15 rakip vur" to 150), 900, 0, 1500, listOf(Career.SKINS[1], Career.KITS[1])); shot("11_kazanc_seviye")
+        tap(1000f, 823f); ok(g.career!!.last == null && g.phase == Game.MATCH_END, "DEVAM"); shot("11_mac_sonu")
         // Eski hâline döndür
         g.input.commands.add(Input.TO_MENU); g.update(dt)
         tap(285f, 549f); tap(1000f, 580f); tap(1160f, 50f); tap(850f, 50f); tap(1200f, 725f)

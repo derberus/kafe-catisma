@@ -20,7 +20,7 @@ import kotlin.math.sin
  * Açılış animasyonu, ana menü, oyun kurma sayfası ve yükleme ekranı. Ölçüler HudView ile aynı: yükseklik 900, genişlik vw.
  * Yazı ve harf resimleri: araclar/build_logo.py; açılışın sesi: araclar/build_intro.py.
  */
-class Menu(private val context: Context, private val game: Game, private val prefs: SharedPreferences) {
+class Menu(private val context: Context, private val game: Game, private val prefs: SharedPreferences, private val cv: CareerView) {
 
     companion object {
         const val HOME = 0
@@ -28,6 +28,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
         const val GUNS = 2
         const val HELP = 3
         const val EXIT = 4
+        const val CAREER = 5
 
         // Açılışın zamanları (saniye); ses dosyasıyla aynı
         private val HIT = floatArrayOf(0.95f, 1.2f, 1.45f, 1.7f, 1.95f)
@@ -100,6 +101,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     fun layout(w: Float) {
         vw = w
+        cv.layout(w)
         home[0].set(70f, 296f, 620f, 402f)
         for (i in 1..4) home[i].set(70f, 418f + (i - 1) * 92f, 500f, 496f + (i - 1) * 92f)
         val n = cards.size
@@ -118,7 +120,9 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private fun go(p: Int) {
         // Çıkış sorusu ana sayfanın üstünde açılır: düğmeler yeniden kaymaz
         if (p != EXIT && page != EXIT) pageT = 0f
+        if (page == CAREER) cv.leave()
         page = p
+        if (p == CAREER) cv.enter()
     }
 
     /** Geri tuşu: açık sayfayı kapatır, ana sayfadaysa çıkışı sorar. */
@@ -138,7 +142,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     fun tap(x: Float, y: Float) {
         if (introT >= 0f) { skip(); return }
         when (page) {
-            HOME -> for (i in home.indices) if (home[i].contains(x, y)) {
+            HOME -> if (cv.card.contains(x, y)) { game.uiClick(); go(CAREER) } else for (i in home.indices) if (home[i].contains(x, y)) {
                 game.uiClick()
                 when (i) {
                     0 -> go(PLAY)
@@ -155,7 +159,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             }
             else -> {
                 if (bBack.contains(x, y)) { game.uiClick(); go(HOME); return }
-                if (page == PLAY) tapPlay(x, y)
+                if (page == PLAY) tapPlay(x, y) else if (page == CAREER) cv.tapPage(x, y)
             }
         }
     }
@@ -260,6 +264,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             PLAY -> drawPlay(c)
             GUNS -> drawGuns(c)
             HELP -> drawHelp(c)
+            CAREER -> { head(c, "KARİYER", vw * 0.6f); cv.drawPage(c) }
             else -> { drawHome(c, 1f); if (page == EXIT) drawExit(c) }
         }
     }
@@ -290,6 +295,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
                 say(c, names[i], q.left + dx + 40f, q.centerY() + 12f, 34f, Color.argb((240 * a).toInt(), 236, 240, 246))
             }
         }
+        cv.drawCard(c, k, clock)
         // Sağ altta: son seçilen oyun
         val s = World.NAMES[game.nextMap] + "  •  " + Game.MODE_NAMES[game.wantMode] + "  •  " + crowd(game.teamSize)
         val a = (k * 255).toInt()
@@ -299,8 +305,9 @@ class Menu(private val context: Context, private val game: Game, private val pre
         fit(c, s, vw - 60f, 860f, 26f, 560f, Color.argb(a * 230 / 255, 236, 240, 246), Paint.Align.RIGHT)
     }
 
-    private fun head(c: Canvas, title: String) {
-        c.drawColor(Color.argb(216, 9, 11, 16))
+    /** side verilirse sayfa yalnız solu kaplar: sağda duran asker görünür. */
+    private fun head(c: Canvas, title: String, side: Float = 0f) {
+        if (side > 0f) { fill.color = Color.argb(226, 9, 11, 16); c.drawRect(0f, 0f, side, 900f, fill) } else c.drawColor(Color.argb(216, 9, 11, 16))
         slab(c, bBack, DARK, ORANGE)
         path.reset()
         path.moveTo(104f, 42f); path.lineTo(84f, 59f); path.lineTo(104f, 76f)

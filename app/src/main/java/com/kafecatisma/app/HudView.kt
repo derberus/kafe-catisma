@@ -92,7 +92,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val prefs = context.getSharedPreferences("ayarlar", Context.MODE_PRIVATE)
     private var settingsOpen = false
     private val bBuzz = RectF()
-    val menu = Menu(context, game, prefs).also { it.onSettings = { settingsOpen = true } }
+    private val career = Career(object : Career.Store {
+        override fun get(key: String, def: Float) = prefs.getFloat(key, def)
+        override fun put(values: Map<String, Float>) { val e = prefs.edit(); for ((k, v) in values) e.putFloat(k, v); e.apply() }
+    }).also { game.career = it }
+    val careerView = CareerView(context, game, career)
+    val menu = Menu(context, game, prefs, careerView).also { it.onSettings = { settingsOpen = true } }
     private val sliders = Array(2) { RectF() }
     private val bResume = RectF()
     private val bQuit = RectF()
@@ -361,6 +366,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 return
             }
             Game.MATCH_END -> {
+                if (career.last != null) { if (careerView.bNext.contains(x, y)) { career.last = null; game.uiClick() }; return }
                 if (endBtns[0].contains(x, y)) input.commands.add(Input.START_EASY + game.difficulty)
                 if (endBtns[1].contains(x, y)) input.commands.add(Input.TO_MENU)
                 return
@@ -623,8 +629,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         when (game.phase) {
             Game.MENU -> menu.draw(c)
             Game.MATCH_END -> {
-                drawTop(c)
-                drawMatchEnd(c)
+                val g = career.last
+                if (g != null) drawEarned(c, g) else { drawTop(c); drawMatchEnd(c) }
             }
             else -> drawPlay(c)
         }
@@ -1916,14 +1922,23 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.color = Color.WHITE
     }
 
-    private fun drawMatchEnd(c: Canvas) {
-        fill.color = Color.argb(170, 0, 0, 0)
-        c.drawRect(0f, 0f, vw, 900f, fill)
+    /** Maçın sonucu: yazı ve rengi. */
+    private fun verdict(): Pair<String, Int> {
         val place = if (game.ffa) game.ranking().indexOf(game.player) + 1 else 0
         val win = if (game.ffa) game.champion === game.player else game.pScore > game.bScore
         val even = !game.ffa && game.pScore == game.bScore
-        big.color = if (even) Color.WHITE else if (win) Color.rgb(120, 230, 140) else Color.rgb(255, 100, 90)
-        c.drawText(if (game.ffa) (if (win) "BİRİNCİ OLDUN!" else "$place. OLDUN  •  Kazanan: ${game.champion?.name}") else if (even) "MAÇ BERABERE" else if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN", vw / 2f, 215f, big)
+        val col = if (even) Color.WHITE else if (win) Color.rgb(120, 230, 140) else Color.rgb(255, 100, 90)
+        return (if (game.ffa) (if (win) "BİRİNCİ OLDUN!" else "$place. OLDUN  •  Kazanan: ${game.champion?.name}") else if (even) "MAÇ BERABERE" else if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN") to col
+    }
+
+    private fun drawEarned(c: Canvas, g: Career.Gain) { val v = verdict(); careerView.drawGain(c, g, v.first, v.second) }
+
+    private fun drawMatchEnd(c: Canvas) {
+        fill.color = Color.argb(170, 0, 0, 0)
+        c.drawRect(0f, 0f, vw, 900f, fill)
+        val v = verdict()
+        big.color = v.second
+        c.drawText(v.first, vw / 2f, 215f, big)
         big.color = Color.WHITE
         drawScores(c, 290f)
         button(c, endBtns[0], "TEKRAR OYNA", Color.argb(220, 40, 120, 60), 34f)
