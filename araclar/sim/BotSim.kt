@@ -776,7 +776,7 @@ private fun ucuncuSahis() {
     ok(shots == 30 && hits >= 28, "omuzdan isabet $hits/$shots")
     // Duvar arkası: gözü duvarı görür, kamera üstünden rakibi görür
     px = 80f; pz = 98f; ex = 80f; ez = 84f; step(0.2f); val box = Box(78f, 0f, 96.6f, 82f, 1.86f, 96.9f, 0, 0f); w.put(box, true); p.yaw = 0f; p.pitch = -0.02f; step(0.8f)
-    ok(!w.clear(p.x, p.eyeY, p.z, ex, 1.5f, ez) && w.clear(g.camX, g.camY, g.camZ, ex, 1.6f, ez), "duvar arkasindan rakip gorunur (kamera y=%.2f)".format(g.camY)); face(0f); ok(g.tpWall && g.blocked, "rakibin onunde duvar yazisi"); p.yaw = 0.5f; step(0.1f); ok(!g.blocked, "rakip ortada degilken yazi yok"); w.put(box, false)
+    ok(!w.clear(p.x, p.eyeY, p.z, ex, 1.5f, ez) && w.clear(g.camX, g.camY, g.camZ, ex, 1.6f, ez), "duvar arkasindan rakip gorunur (kamera y=%.2f)".format(g.camY)); face(0f); ok(g.tpWall, "mermi yolu kapali"); run { val bx = ex - (px + Game.TP_SIDE); val bz = pz - ez; p.yaw = kotlin.math.atan2(bx, bz); p.pitch = kotlin.math.atan2(1.55f - (p.eyeY + Game.TP_UP), hypot(bx, bz)) }; step(0.1f); ok(g.tpWall && g.blocked, "rakibin onunde duvar yazisi"); p.yaw = 0.5f; step(0.1f); ok(!g.blocked, "rakip ortada degilken yazi yok"); w.put(box, false)
     // Kamera hiçbir yerde duvarın içine girmez
     var bad = 0; var close = 0; var worst = ""; var cn = 0
     repeat(500) {
@@ -787,9 +787,9 @@ private fun ucuncuSahis() {
     }
     ok(bad == 0 && close < cn / 5, "kamera duvara girmez: $cn yer, icinde $bad, cok yakin $close$worst")
     // Kartal: dürbün kamera göze varınca açılır; kurma kolu çekilirken kamera omuza çıkmaz
-    px = 80f; pz = 98f; p.y = 0f; p.yaw = 0f; p.pitch = 0f; p.primary = Weapons.byId(4); p.mag[1] = 5; p.mag[0] = 30; g.input.commands.add(Input.SLOT_PRIMARY); step(1.2f); val ks = p.slot; p.mag[ks] = 5
+    px = 80f; pz = 98f; ex = 60f; ez = 120f; p.y = 0f; p.yaw = 0f; p.pitch = 0f; p.primary = Weapons.byId(4); p.mag[1] = 5; p.mag[0] = 30; g.input.commands.add(Input.SLOT_PRIMARY); step(1.2f); val ks = p.slot; p.mag[ks] = 5
     var erken = false; var acildi = false; g.input.aim = true; repeat(20) { step(dt); if (g.scoped && g.spec != null) erken = true; if (g.scoped) acildi = true }; ok(!erken && acildi && p.weapon.scope, "durbun gozde acilir")
-    g.input.fire = true; step(dt); g.input.fire = false; var cikti = false; var kurma = false; repeat(110) { step(dt); if (g.spec != null) cikti = true; if (p.pumping) kurma = true }; ok(!cikti && kurma && g.scoped, "kurarken kamera gozde kalir"); g.input.aim = false; step(0.5f); ok(g.spec === p && !g.scoped, "durbun kapandi")
+    g.input.fire = true; step(dt); g.input.fire = false; var cikti = false; var kurma = false; repeat(110) { step(dt); if (g.spec != null) cikti = true; if (p.pumping) kurma = true }; ok(!cikti && kurma && g.scoped, "kurarken kamera gozde kalir (cikti=$cikti kurma=$kurma acik=${g.scoped} nisan=${g.input.aim} mermi=${p.mag[ks]} yuva=${p.slot} can=${p.alive} sure=${p.cooldown} dolum=${p.reloadT})"); g.input.aim = false; step(0.5f); ok(g.spec === p && !g.scoped, "durbun kapandi")
     // Az itince yürür, sürükleyince koşar
     fun hiz(run: Boolean, my: Float): Float { p.x = 80f; p.z = 98f; g.input.run = run; g.input.moveY = my; var v = 0f; repeat(40) { g.phaseT = 500f; p.hp = 100f; e.blindT = 1f; e.cooldown = 1f; g.update(dt); v = maxOf(v, p.speedNow) }; g.input.moveY = 0f; g.input.run = false; return v }
     g.input.commands.add(Input.SLOT_PISTOL); step(0.5f); val yv = hiz(false, -1f); val kv = hiz(true, -1f); ok(yv in 1.2f..2.1f && kv > 3.4f, "yurume %.1f, kosu %.1f m/sn".format(yv, kv))
