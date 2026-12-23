@@ -51,7 +51,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { modKurallari(); modMaclari(); return }
-    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); kitler(); inisler(); havaMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
@@ -626,7 +626,7 @@ private fun havaKurallari() {
     }
     fun hurt(g: Game, f: Fighter, d: Float, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, d, by, false, false, 1f, 0f, 2, false) }
     fun rad(f: Fighter) = hypot(f.x - Hava.CX, f.z - Hava.CZ)
-    fun calm(g: Game, sec: Float, each: () -> Unit = {}) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f } }; g.update(dt); each(); t += dt } }
+    fun calm(g: Game, sec: Float, each: () -> Unit = {}) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.nades.fill(0); f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f } }; g.update(dt); each(); t += dt } }
     // Oyuncu hiç atlamaz: alanın sonunda atılır, kendi paraşütüyle iner
     var g = start(4); var p = g.player
     ok(g.world.id == World.ADA && g.phase == Game.LIVE && g.fighters.size == 8 && g.fighters.all { it.air == Hava.IN_PLANE }, "herkes ucakta basladi")
@@ -659,10 +659,10 @@ private fun havaKurallari() {
     p.protT = 0f; g.meds.forEach { it.wait = 999f }; put(80f, 98f); p.hp = 40f; g.input.commands.add(Input.HEAL + 1); calm(g, Hava.MED_TIME[1] + 0.1f); ok(p.hp == 70f && p.meds[1] == 2, "sargi +30 (${p.hp})")
     g.input.commands.add(Input.HEAL); calm(g, Hava.MED_TIME[0] + 0.1f); val h1 = p.hp; calm(g, 4f); ok(h1 < 73f && p.hp > h1 + 12f && p.meds[0] == 1, "agri kesici yavas yavas (${h1.toInt()} -> ${p.hp.toInt()})")
     p.regen = 0f; p.hp = 20f; g.input.commands.add(Input.HEAL + 2); calm(g, 1f); ok(p.healT > 0f && p.hp == 20f, "kit zaman alir"); g.input.fire = true; calm(g, 0.1f); g.input.fire = false; calm(g, 0.1f); ok(p.healT <= 0f && p.meds[2] == 1, "atese basinca iptal, malzeme durur")
-    g.input.commands.add(Input.HEAL + 2); calm(g, Hava.MED_TIME[2] + 0.1f); ok(p.hp == 100f && p.meds[2] == 0, "kit cani doldurur"); g.input.commands.add(Input.HEAL + 1); calm(g, 0.1f); ok(p.healT <= 0f && g.medNote == "Canın dolu", "dolu canda kullanilmaz")
+    g.input.commands.add(Input.HEAL + 2); calm(g, Hava.MED_TIME[2] + 0.1f); ok(p.hp == 100f && p.meds[2] == 0, "kit cani doldurur (can=%.0f kit=%d hava=%d olum=%d simge=%s)".format(p.hp, p.meds[2], p.air, p.deaths, g.feed.lastOrNull()?.icon)); g.input.commands.add(Input.HEAL + 1); calm(g, 0.1f); ok(p.healT <= 0f && g.medNote == "Canın dolu", "dolu canda kullanilmaz")
     val md = g.meds.first(); md.wait = 0f; md.x = p.x; md.z = p.z; md.y = p.y; val k0 = p.meds[md.kind]; calm(g, 0.1f); ok(p.meds[md.kind] == k0 + 1 && md.wait > 0f, "yerden malzeme alindi")
     // Yardım sandığı
-    var wait = 0f; var hi = 0f; while (g.crate == null && wait < 120f) { calm(g, 0.5f) { p.hp = 100f }; wait += 0.5f }; val c = g.crate!!; ok(c.y > 40f && g.marks[3].dist >= 0f, "sandik ucaktan atildi (%.0f sn bekledi)".format(wait))
+    var wait = 0f; var hi = 0f; var eski = 0f; while (g.crate != null && eski < 60f) { calm(g, 0.5f) { p.hp = 100f }; eski += 0.5f }; while (g.crate == null && wait < 120f) { calm(g, 0.5f) { p.hp = 100f }; wait += 0.5f }; val c = g.crate!!; ok(c.y > 40f && g.marks[3].dist >= 0f, "sandik ucaktan atildi (%.0f sn bekledi)".format(wait))
     var ft = 0f; while (!c.landed && ft < 30f) { calm(g, 0.1f) { p.hp = 100f }; hi = maxOf(hi, c.y); ft += 0.1f }; ok(c.landed && c.y < 0.3f && g.world.blocked(c.x, c.z, 0.3f, 0f, 1f), "sandik indi (%.0f sn), icinden gecilmez".format(ft))
     val side = listOf(0f to 1.3f, 1.3f to 0f, 0f to -1.3f, -1.3f to 0f).first { !g.world.blocked(c.x + it.first, c.z + it.second, 0.34f, 0f, 1.75f) }
     if (!c.opened) { put(c.x + side.first, c.z + side.second); g.input.commands.add(Input.SLOT_PISTOL); calm(g, 0.05f); ok(g.nearCrate, "yaninda AC dugmesi"); g.input.commands.add(Input.PICK); calm(g, 0.05f)
