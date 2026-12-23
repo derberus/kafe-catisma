@@ -144,7 +144,10 @@ object HudSim {
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == (W - 205f) / W, "eski haline dondu")
     }
 
-    private fun calmBots(g: Game) { for (f in g.fighters) if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f } }
+    private fun calmBots(g: Game) {
+        // Botlar yardım sandığını oyuncudan önce açmasın: yaklaşan uzağa alınır
+        g.crate?.let { c -> for (f in g.fighters) if (f.ai != null && f.air == 0 && kotlin.math.hypot(f.x - c.x, f.z - c.z) < 6f) g.world.nodes.maxByOrNull { kotlin.math.hypot(it[0] - c.x, it[1] - c.z) }!!.let { f.x = it[0]; f.z = it[1]; f.y = g.world.groundAt(it[0], it[1], 0.3f, 0.2f) } }
+        for (f in g.fighters) if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f } }
 
     /** Herkes tek, tabanca ve yarış ekranları: üst kutu, mağaza, ölüm, tablo, maç sonu. */
     private fun modlar(g: Game, hud: HudView, shot: (String, HudView, Int, Int) -> Unit, tap: (Float, Float) -> Unit) {
