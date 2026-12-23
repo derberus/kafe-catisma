@@ -696,7 +696,7 @@ private fun havaKurallari() {
     // Alçak çıkıntının kenarından inince gövde kenara gömülmez, yürüyebilir
     for (off in listOf(0.272f, 0.28f, 0.29f, 0.298f)) {
         calm(g, 1f); p.x = 41.25f + off; p.z = 117.3f; p.y = 0.74f; p.vx = 0f; p.vz = 0f; p.vy = 0f; p.onGround = false; calm(g, 0.8f)
-        val bos = !g.world.blocked(p.x, p.z, 0.299f, p.y, p.y + 1.7f); val x0 = p.x; val z0 = p.z; p.yaw = 0f; g.input.moveY = -1f; calm(g, 0.3f); g.input.moveY = 0f
+        val bos = !g.world.blocked(p.x, p.z, 0.299f, p.y, p.y + 1.7f); val x0 = p.x; val z0 = p.z; p.yaw = 0f; g.input.moveY = -1f; g.input.run = true; calm(g, 0.3f); g.input.moveY = 0f; g.input.run = false
         ok(p.y < 0.1f && bos && hypot(p.x - x0, p.z - z0) > 0.5f, "kenardan inen takilmaz ($off) y=%.2f bos=$bos yol=%.2f".format(p.y, hypot(p.x - x0, p.z - z0)))
     }
     var near = 99f; for (a in g.fighters) for (b in g.fighters) if (a !== b) near = minOf(near, hypot(a.x - b.x, a.z - b.z)); println("DBG hava en yakin iki kisi %.0f m".format(near))
@@ -747,7 +747,7 @@ private fun ucuncuSahis() {
     fun step(sec: Float, hp: Boolean = true) { var t = 0f; while (t < sec) { g.phaseT = 500f; e.x = ex; e.z = ez; e.y = 0f; e.vx = 0f; e.vz = 0f; e.crouch = 0f; e.blindT = 1f; e.cooldown = 1f; e.nades.fill(0); e.protT = 0f; if (hp) { e.hp = 100f; e.vest = 0; e.helmet = 0; p.hp = 100f }; p.x = px; p.z = pz; p.vx = 0f; p.vz = 0f; p.regen = 0f; g.update(dt); t += dt } }
     var n = 0; while ((p.air > 0 || p.landT > 0f || e.air > 0 || e.landT > 0f) && n++ < 6000) { g.phaseT = 500f; p.hp = 100f; e.hp = 100f; e.blindT = 1f; e.cooldown = 1f; g.update(dt) }
     // Birbirini gören düz yerler
-    val r = java.util.Random(4); var shots = 0; var hits = 0; var back = 0; var far = 0f; var tries = 0
+    val r = java.util.Random(4); var shots = 0; var hits = 0; var back = 0; var far = 0f; var tries = 0; var kayma = 0f
     fun face(yaw0: Float) { p.yaw = yaw0; p.pitch = 0f; repeat(14) { step(dt); val h = hypot(ex - p.x, ez - p.z); val ty = kotlin.math.atan2(ex - p.x, -(ez - p.z)); val tp = kotlin.math.atan2(1.05f - p.eyeY, h); p.yaw += ang(ty, g.tpYaw); p.pitch += (tp - g.tpPitch) } }
     g.input.commands.add(Input.SLOT_PISTOL); step(0.6f)
     while (shots < 40 && tries++ < 2000) {
@@ -756,12 +756,14 @@ private fun ucuncuSahis() {
         px = a[0]; pz = a[1]; ex = b[0]; ez = b[1]; p.y = 0f; p.vy = 0f; step(0.1f); if (w.groundAt(px, pz, 0.3f, 0.2f) > 0.1f || w.groundAt(ex, ez, 0.3f, 0.2f) > 0.1f) continue
         face(kotlin.math.atan2(ex - px, -(ez - pz))); if (kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), g.tpYaw)) * d > 0.12f || !w.clear(g.camX, g.camY, g.camZ, ex, 1.05f, ez)) continue; val y0 = p.yaw; val q0 = p.pitch
         // Nişana geçince göz de aynı yere bakar; bırakınca omuz bakışı eski yerine döner
-        g.input.aim = true; step(0.3f); val ay = kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), p.yaw)) * d; far = maxOf(far, ay); val goz = g.spec == null
+        // Geçişin her karesinde ekranın ortası hedefte kalır, dürbün göze varmadan açılmaz
+        fun kay(): Float { val tx = ex - g.camX; val ty = 1.05f - g.camY; val tz = ez - g.camZ; val l = kotlin.math.sqrt(tx * tx + ty * ty + tz * tz); return kotlin.math.acos(((tx * g.camDX + ty * g.camDY + tz * g.camDZ) / l).coerceIn(-1f, 1f)) }
+        val k0 = kay(); g.input.aim = true; repeat(18) { step(dt); if (g.spec === p) kayma = maxOf(kayma, kay() - k0) }; val ay = kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), p.yaw)) * d; far = maxOf(far, ay); val goz = g.spec == null
         p.mag[0] = 30; g.input.fire = true; step(dt); g.input.fire = false; if (e.hp >= 100f) { /* can her adımda dolar; isabet işaretine bakılır */ }; val hit = g.hitMark > 0f
         shots++; if (hit && goz) hits++ else println("DBG sahis iska d=%.1f goz=$goz sapma=%.2f duvar=${g.tpWall} (%.1f,%.1f)".format(d, ay, px, pz)); step(0.4f); g.hitMark = 0f
-        p.pitch = q0 - (q0 - p.pitch); g.input.aim = false; step(0.4f); if (g.spec === p && kotlin.math.abs(ang(p.yaw, y0)) < 0.05f) back++ else println("DBG sahis donus d=%.1f fark=%.3f".format(d, ang(p.yaw, y0)))
+        p.pitch = q0 - (q0 - p.pitch); g.input.aim = false; repeat(24) { step(dt); if (g.spec === p) kayma = maxOf(kayma, kay() - k0) }; if (g.spec === p && kotlin.math.abs(ang(p.yaw, y0)) < 0.05f) back++ else println("DBG sahis donus d=%.1f fark=%.3f".format(d, ang(p.yaw, y0)))
     }
-    ok(hits == shots && shots == 40, "nisanda isabet $hits/$shots, en cok sapma %.2f m".format(far)); ok(back >= shots - 2, "birakinca omza ayni bakisla doner $back/$shots")
+    ok(kayma < 0.03f, "gecis boyunca hedef ortada (en cok %.3f radyan)".format(kayma)); ok(hits == shots && shots == 40, "nisanda isabet $hits/$shots, en cok sapma %.2f m".format(far)); ok(back >= shots - 2, "birakinca omza ayni bakisla doner $back/$shots")
     // Omuzdan (nişansız) atış: ortadaki rakibe gider
     shots = 0; hits = 0; tries = 0
     while (shots < 30 && tries++ < 9000) {
@@ -774,7 +776,7 @@ private fun ucuncuSahis() {
     ok(shots == 30 && hits >= 28, "omuzdan isabet $hits/$shots")
     // Duvar arkası: gözü duvarı görür, kamera üstünden rakibi görür
     px = 80f; pz = 98f; ex = 80f; ez = 84f; step(0.2f); val box = Box(78f, 0f, 96.6f, 82f, 1.86f, 96.9f, 0, 0f); w.put(box, true); p.yaw = 0f; p.pitch = -0.02f; step(0.8f)
-    ok(!w.clear(p.x, p.eyeY, p.z, ex, 1.5f, ez) && w.clear(g.camX, g.camY, g.camZ, ex, 1.6f, ez), "duvar arkasindan rakip gorunur (kamera y=%.2f)".format(g.camY)); face(0f); ok(g.tpWall, "mermi yolu kapali isareti"); w.put(box, false)
+    ok(!w.clear(p.x, p.eyeY, p.z, ex, 1.5f, ez) && w.clear(g.camX, g.camY, g.camZ, ex, 1.6f, ez), "duvar arkasindan rakip gorunur (kamera y=%.2f)".format(g.camY)); face(0f); ok(g.tpWall && g.blocked, "rakibin onunde duvar yazisi"); p.yaw = 0.5f; step(0.1f); ok(!g.blocked, "rakip ortada degilken yazi yok"); w.put(box, false)
     // Kamera hiçbir yerde duvarın içine girmez
     var bad = 0; var close = 0; var worst = ""; var cn = 0
     repeat(500) {
@@ -784,6 +786,13 @@ private fun ucuncuSahis() {
         if (g.spec !== p || w.blocked(g.camX, g.camZ, 0.05f, g.camY - 0.4f, g.camY)) { bad++; worst += " (%.1f,%.1f yaw %.2f kam %.1f,%.1f,%.1f)".format(px, pz, p.yaw, g.camX, g.camY, g.camZ) }
     }
     ok(bad == 0 && close < cn / 5, "kamera duvara girmez: $cn yer, icinde $bad, cok yakin $close$worst")
+    // Kartal: dürbün kamera göze varınca açılır; kurma kolu çekilirken kamera omuza çıkmaz
+    px = 80f; pz = 98f; p.y = 0f; p.yaw = 0f; p.pitch = 0f; p.primary = Weapons.byId(4); p.mag[1] = 5; p.mag[0] = 30; g.input.commands.add(Input.SLOT_PRIMARY); step(1.2f); val ks = p.slot; p.mag[ks] = 5
+    var erken = false; var acildi = false; g.input.aim = true; repeat(20) { step(dt); if (g.scoped && g.spec != null) erken = true; if (g.scoped) acildi = true }; ok(!erken && acildi && p.weapon.scope, "durbun gozde acilir")
+    g.input.fire = true; step(dt); g.input.fire = false; var cikti = false; var kurma = false; repeat(110) { step(dt); if (g.spec != null) cikti = true; if (p.pumping) kurma = true }; ok(!cikti && kurma && g.scoped, "kurarken kamera gozde kalir"); g.input.aim = false; step(0.5f); ok(g.spec === p && !g.scoped, "durbun kapandi")
+    // Az itince yürür, sürükleyince koşar
+    fun hiz(run: Boolean, my: Float): Float { p.x = 80f; p.z = 98f; g.input.run = run; g.input.moveY = my; var v = 0f; repeat(40) { g.phaseT = 500f; p.hp = 100f; e.blindT = 1f; e.cooldown = 1f; g.update(dt); v = maxOf(v, p.speedNow) }; g.input.moveY = 0f; g.input.run = false; return v }
+    g.input.commands.add(Input.SLOT_PISTOL); step(0.5f); val yv = hiz(false, -1f); val kv = hiz(true, -1f); ok(yv in 1.2f..2.1f && kv > 3.4f, "yurume %.1f, kosu %.1f m/sn".format(yv, kv))
     // Seçim
     px = 80f; pz = 98f; p.y = 0f; g.thirdPerson = false; step(0.4f); ok(g.spec == null && !g.tpOut, "1. sahis secilir"); g.thirdPerson = true; step(0.4f); ok(g.spec === p && g.tpK == 1f, "3. sahsa doner")
     g.input.commands.add(Input.JUMP); step(0.1f); ok(p.hop, "ziplama"); step(1.2f); ok(!p.hop, "yere degdi")

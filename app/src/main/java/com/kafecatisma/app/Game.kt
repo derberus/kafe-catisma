@@ -206,6 +206,8 @@ class Brain {
 class Input {
     @Volatile var moveX = 0f
     @Volatile var moveY = 0f
+    /** Yürüme çubuğu sonuna kadar sürüklendi: koşar. */
+    @Volatile var run = false
     @Volatile var fire = false
     @Volatile var aim = false
     @Volatile var crouch = false
@@ -459,6 +461,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val FUSE = 6f
         /** Fırlatmada bombanın elden çıktığı an ve ondan sonra kolun inişi (araclar/handpose.py THROW ile aynı). */
         /** Omuz kamerası: gözün üstü, sağı ve arkası (metre). */
+        /** Yürüme ve ileri koşu, normal hızın katı. */
+        const val WALK = 0.46f
+        const val SPRINT = 1.14f
         const val TP_UP = 0.30f
         const val TP_SIDE = 0.58f
         const val TP_BACK = 4.0f
@@ -1253,6 +1258,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** Oyuncunun seçimi: omuz arkası (varsayılan) ya da göz. */
     @Volatile var thirdPerson = true
+    var running = false
+        private set
+    /** Dürbün ekranı açık mı? Omuzdan göze inilmeden açılmaz. */
+    val scoped get() = aiming && player.weapon.scope && tpK <= 0f
     /** Kamera omuzda mı? Nişan alınca göze iner, bırakınca omuza döner. */
     var tpOut = false
         private set
@@ -1266,13 +1275,15 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         private set
     /** Kamera hedefi görüyor ama oyuncunun önünde engel var: merminin çarpacağı yer. */
     @Volatile var tpWall = false
-    val tpHit = FloatArray(3)
-    /** Bu yerin ekrandaki karşılığı (Renderer yazar). */
-    val wallMark = Mark("")
+    /** Ekranın ortasında rakip var ama arada duvar olduğu için vurulamaz. */
+    val blocked get() = tpWall && tpFoe && player.air == 0
+    private var tpFoe = false
     private val tpPiv = FloatArray(3)
     private val tpAt = FloatArray(3)
     private var tpEye = 0f
     private var tpD = 0f
+    /** Geçiş boyunca ekranın ortasında kalan nokta. */
+    private val tpLock = FloatArray(3)
     private var tpTurnY = 0f
     private var tpTurnP = 0f
     private var tpJX = 0f
@@ -1300,9 +1311,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val dz = -cos(yaw) * cos(pitch)
         world.raycast(ox, oy, oz, dx, dy, dz, 80f, camHit)
         var t = if (camHit.hit) camHit.t else 80f
+        tpFoe = false
         for (o in fighters) {
             if (o === player || o.team == player.team || !o.alive || o.air > 0) continue
-            if (hitBody(o, ox, oy, oz, dx, dy, dz, t) > 0) t = lastBodyT
+            if (hitBody(o, ox, oy, oz, dx, dy, dz, t) > 0) { t = lastBodyT; tpFoe = true }
         }
         t = max(t, 1.5f)
         tpAt[0] = ox + dx * t
@@ -1334,19 +1346,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         world.raycast(p.x, p.eyeY, p.z, dx / l, dy / l, dz / l, l, camHit)
         if (camHit.hit && camHit.t < l - 0.4f) {
             tpWall = true
-            tpHit[0] = p.x + dx / l * camHit.t
-            tpHit[1] = p.eyeY + dy / l * camHit.t
-            tpHit[2] = p.z + dz / l * camHit.t
         }
     }
 
     /** Göze inerken ve omuza çıkarken bakış öyle döner ki ekranın ortası aynı noktada kalır. */
     private fun tpSwitch() {
-        val out = thirdPerson && mode == DROP && !aiming
+        // Kurma kolu çekilirken ya da şarjör değişirken kamera omuza çıkıp geri gelmez: nişan bırakılana kadar gözde kalır
+        val out = thirdPerson && mode == DROP && !input.aim
         if (out == tpOut) return
         val p = player
-        val y0 = p.yaw
-        val p0 = p.pitch
+        val y0 = if (tpK > 0f) atan2(camDX, -camDZ) else p.yaw
+        val p0 = if (tpK > 0f) kotlin.math.asin(camDY.coerceIn(-1f, 1f)) else p.pitch
         if (!out) {
             p.yaw += angDiff(tpYaw, p.yaw)
             p.pitch = tpPitch.coerceIn(-1.45f, 1.45f)
@@ -1366,10 +1376,36 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             p.yaw += angDiff(yaw, p.yaw)
             p.pitch = pitch.coerceIn(-1.45f, 1.45f)
         }
-        tpTurnY = angDiff(y0 + tpTurnY, p.yaw)
-        tpTurnP = p0 + tpTurnP - p.pitch
+        System.arraycopy(tpAt, 0, tpLock, 0, 3)
         tpOut = out
+        // Bakış bu karede olduğu yerde kalır; kalan ufak fark süzülerek kapanır
+        tpTurnY = 0f
+        tpTurnP = 0f
+        if (tpK > 0f) {
+            tpAim(camX, camY, camZ)
+            tpTurnY = angDiff(y0, tpDirY)
+            tpTurnP = p0 - tpDirP
+        }
         tpSight()
+    }
+
+    private var tpDirY = 0f
+    private var tpDirP = 0f
+
+    /** Bir yerden kilit noktasına bakış; oyuncunun geçiş sırasında parmağıyla çevirdiği kadarı eklenir. */
+    private fun tpAim(x: Float, y: Float, z: Float) {
+        val p = player
+        val bx = if (tpOut) tpPiv[0] else p.x
+        val by = if (tpOut) tpPiv[1] else p.eyeY
+        val bz = if (tpOut) tpPiv[2] else p.z
+        val dx = tpLock[0] - x
+        val dy = tpLock[1] - y
+        val dz = tpLock[2] - z
+        val ex = tpLock[0] - bx
+        val ey = tpLock[1] - by
+        val ez = tpLock[2] - bz
+        tpDirY = p.yaw + angDiff(atan2(dx, -dz), atan2(ex, -ez))
+        tpDirP = p.pitch + atan2(dy, max(0.01f, sqrt(dx * dx + dz * dz))) - atan2(ey, max(0.01f, sqrt(ex * ex + ez * ez)))
     }
 
     /** Yere inince ya da yeniden başlayınca: geçişsiz. */
@@ -1398,8 +1434,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         spec = p
         followEye(dt)
         shoulder(p.yaw)
-        val yaw = p.yaw + tpTurnY
-        val pitch = p.pitch + tpTurnP
+        // Kameranın arkaya uzandığı yön: geçişte omuzdan kilit noktasına bakış
+        val moving = tpK < 1f
+        if (moving) tpAim(tpPiv[0], tpPiv[1], tpPiv[2])
+        val yaw = (if (moving) tpDirY else p.yaw) + tpTurnY
+        val pitch = (if (moving) tpDirP else p.pitch) + tpTurnP
         val cp = cos(pitch)
         val dx = sin(yaw) * cp
         val dy = sin(pitch)
@@ -1434,6 +1473,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         camDX = dx
         camDY = dy
         camDZ = dz
+        if (moving) {
+            tpAim(x, y, z)
+            val a = tpDirY + tpTurnY
+            val b = tpDirP + tpTurnP
+            camDX = sin(a) * cos(b)
+            camDY = sin(b)
+            camDZ = -cos(a) * cos(b)
+        }
         // Kamera başının içindeyse gövde çizilmez
         val ex = x - p.x
         val ey = y - p.eyeY
@@ -1999,13 +2046,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (p.melee) input.aim = false
         aiming = input.aim && p.reloadT <= 0f && !(p.pumping && p.weapon.scope)
         tpSwitch()
-        move(p, input.moveX, input.moveY, dt, p.weapon.speed * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
+        // Çubuk az itilince yürür, sürüklenince koşar; ileri doğru koşu biraz daha hızlıdır
+        running = input.run && !aiming && p.healT <= 0f && p.crouch < 0.5f
+        val pace = if (!input.run) (if (aiming || p.crouch > 0.5f) 0.75f else WALK) else if (running && -input.moveY > 0.6f) SPRINT else 1f
+        move(p, input.moveX, input.moveY, dt, p.weapon.speed * pace * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
         // Ayak sesi
-        if (p.onGround && p.speedNow > 2.2f && p.crouch < 0.5f) {
+        if (p.onGround && p.speedNow > 1f && p.crouch < 0.5f) {
             p.stepDist += p.speedNow * dt
-            if (p.stepDist > 1.6f) {
+            val fast = p.speedNow > 2.4f
+            if (p.stepDist > (if (fast) 1.6f else 0.95f)) {
                 p.stepDist = 0f
-                sounds.step(0.32f)
+                sounds.step(if (fast) 0.32f else 0.13f)
             }
         }
         bob += p.speedNow * dt * 1.9f

@@ -1408,6 +1408,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    private var fovNow = 72f
+    private var scopeWas = false
+
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
         val dt = if (lastNanos == 0L) 0f else ((now - lastNanos) / 1e9f)
@@ -1423,7 +1426,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val p = game.player
         val w = p.weapon
         // Omuz kamerası biraz daha geniş görür
-        val fov = if (game.aiming) w.zoomFov else if (p.alive && p.air == 0 && p.landT <= 0f && game.phase != Game.MENU) 72f + 10f * game.tpK else 72f
+        val tk = if (p.alive && p.air == 0 && p.landT <= 0f && game.phase != Game.MENU) game.tpK else 0f
+        val scope = game.scoped
+        // Omuzdan göze inerken görüş yavaşça daralır; dürbün ancak kamera göze varınca açılır
+        val want = if (scope) w.zoomFov else if (game.aiming) (if (w.scope) 60f else w.zoomFov) * (1f - tk) + 82f * tk else 72f + 10f * tk
+        fovNow = if (scope || scopeWas || game.phase == Game.MENU) want else fovNow + (want - fovNow) * min(1f, dt * 20f)
+        scopeWas = scope
+        val fov = fovNow
         Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, if (p.air > 0) 0.3f else 0.08f, if (wd.id == World.ADA) 1400f else if (wd.id >= World.LIMAN) 320f else 150f)
         Matrix.perspectiveM(projVm, 0, 52f, aspect, 0.01f, 10f)
 
@@ -1440,6 +1449,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Ölüm kamerası: öldüreni ya da izlenen takım arkadaşını dışarıdan gösterir
         val spec = if (game.phase == Game.MENU) null else game.spec
         if (spec != null) {
+            // Göze varınca silah belden kalkmaz, nişana hazır gelir
+            if (spec === p) adsK = if (game.aiming) 0.7f else 0f
             ex = game.camX
             eyeY = game.camY
             ez = game.camZ
@@ -1550,11 +1561,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             projectDamageTexts()
             projectTags()
             projectMarks()
-            projectBlock()
         }
 
         // Eldeki silah: kendi derinliğiyle, duvara girmesin
-        if (game.phase != Game.MENU && p.alive && spec == null && p.air == 0 && !(game.aiming && w.scope) && game.useFrac <= 0f) {
+        if (game.phase != Game.MENU && p.alive && spec == null && p.air == 0 && !game.scoped && game.useFrac <= 0f) {
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
             Matrix.invertM(camWorld, 0, view, 0)
             if (game.nadeOut || game.throwT > 0f) { game.gunDrawn = false; drawNadeView() }
@@ -1749,7 +1759,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f.air == Hava.CHUTE -> "chute"
             f.landT > 0f -> "land"
             f.crouch > 0.5f -> (if (moving) "crouchwalk" else "crouch") + hold
-            f.speedNow > 3.4f -> "run$hold"
+            f.speedNow > 3.4f || f === game.player && game.running && f.speedNow > 2.6f -> "run$hold"
             f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
             else -> "idle$hold"
@@ -2353,21 +2363,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             m.dist = dst
             m.on = true
         }
-    }
-
-    /** 3. şahısta merminin önündeki engele çarpacağı yer. */
-    private fun projectBlock() {
-        val m = game.wallMark
-        if (!game.tpWall || game.spec !== game.player || game.player.air > 0) { m.on = false; return }
-        projIn[0] = game.tpHit[0]
-        projIn[1] = game.tpHit[1]
-        projIn[2] = game.tpHit[2]
-        projIn[3] = 1f
-        Matrix.multiplyMV(projOut, 0, vp, 0, projIn, 0)
-        if (projOut[3] <= 0.05f) { m.on = false; return }
-        m.sx = (projOut[0] / projOut[3] * 0.5f + 0.5f) * 900f * aspect
-        m.sy = (0.5f - projOut[1] / projOut[3] * 0.5f) * 900f
-        m.on = true
     }
 
     /** Takım arkadaşlarının başındaki isimlerin ekrandaki yeri. */

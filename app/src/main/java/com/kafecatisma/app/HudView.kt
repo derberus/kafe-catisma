@@ -457,6 +457,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 input.fire = false
                 input.use = false
                 input.moveX = 0f
+                input.run = false
                 input.moveY = 0f
                 return
             }
@@ -507,12 +508,22 @@ class HudView(context: Context, private val game: Game) : View(context) {
             joyKy = y
             val dx = x - joyX
             val dy = y - joyY
-            val d = max(JOY_R, hypot(dx, dy))
-            input.moveX = if (hypot(dx, dy) > 18f) dx / d else 0f
-            input.moveY = if (hypot(dx, dy) > 18f) dy / d else 0f
+            input.run = false
+            joyMove(dx, dy)
         } else {
             roles[id] = ROLE_LOOK
         }
+    }
+
+    /** Az itince yürür, çubuk kenara kadar sürüklenince koşar. Hız elle titremez: iki kademelidir. */
+    private fun joyMove(dx: Float, dy: Float) {
+        val d = hypot(dx, dy)
+        if (d < 18f) { input.moveX = 0f; input.moveY = 0f; input.run = false; return }
+        input.run = d > JOY_R * (if (input.run) 0.72f else 0.88f)
+        // Paraşütte yön yine itildiği kadar verilir
+        val k = if (game.player.air > 0) max(JOY_R, d) else d
+        input.moveX = dx / k
+        input.moveY = dy / k
     }
 
     /** Ateş düğmesinin kenarını kıl payı kaçıran parmak. */
@@ -558,11 +569,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 // Taban yerinden oynamaz; parmak dışarı taşsa da yön korunur
                 val dx = x - joyX
                 val dy = y - joyY
-                val d = max(JOY_R, hypot(dx, dy))
                 joyKx = x
                 joyKy = y
-                input.moveX = dx / d
-                input.moveY = dy / d
+                joyMove(dx, dy)
             }
             ROLE_LOOK -> input.look(x - lx, y - ly)
             ROLE_FIRE -> {
@@ -583,6 +592,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             ROLE_JOY -> {
                 joyOn = false
                 input.moveX = 0f
+                input.run = false
                 input.moveY = 0f
             }
             ROLE_USE -> input.use = false
@@ -800,7 +810,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (game.mode == Game.BOMB || game.mode == Game.DROP) drawMarks(c)
         if (game.gasIn > 0f && p.alive) drawGas(c)
         val w = p.weapon
-        val scoped = game.aiming && w.scope && p.alive
+        val scoped = game.scoped && p.alive
 
         if (scoped) drawScope(c)
         // Vurulma: ekran kenarları kızarır, saldırganın yönünde ok
@@ -833,15 +843,6 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Nişan alınca artı kaybolur: hedef arpacıkla alınır
         if (p.alive && !scoped && !game.aiming && game.useFrac <= 0f && p.air == 0 && p.landT <= 0f && p.healT <= 0f) {
             drawCrosshair(c)
-            // Omuz kamerası hedefi görüyor ama merminin yolu kapalı: çarpacağı yere kırmızı çarpı
-            val m = game.wallMark
-            if (m.on && !p.melee && !game.nadeOut) {
-                cross.color = Color.rgb(255, 70, 60)
-                cross.strokeWidth = 5f
-                c.drawLine(m.sx - 11f, m.sy - 11f, m.sx + 11f, m.sy + 11f, cross)
-                c.drawLine(m.sx - 11f, m.sy + 11f, m.sx + 11f, m.sy - 11f, cross)
-                cross.strokeWidth = 3f
-            }
         }
         if (game.hitMark > 0f) {
             // Öldüren isabette işaret kırmızı ve büyüktür, açılarak söner
@@ -1603,6 +1604,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawCircle(jx, jy, 110f, fill)
         stroke.color = Color.argb(120, 255, 255, 255)
         c.drawCircle(jx, jy, 110f, stroke)
+        // Koşarken çubuğun kenarı turuncu yanar
+        val runs = joyOn && input.run && p.air == 0
+        if (runs) {
+            stroke.color = Color.rgb(255, 160, 50)
+            stroke.strokeWidth = 8f
+            c.drawCircle(jx, jy, 110f, stroke)
+            stroke.strokeWidth = 3f
+        }
         fill.color = Color.argb(170, 255, 255, 255)
         for (k in 0 until 4) {
             c.save()
@@ -1613,7 +1622,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawPath(tri, fill)
             c.restore()
         }
-        fill.color = Color.argb(if (joyOn) 200 else 120, 230, 230, 235)
+        fill.color = if (runs) Color.argb(225, 255, 170, 70) else Color.argb(if (joyOn) 200 else 120, 230, 230, 235)
         c.drawCircle(kx, ky, 48f, fill)
         stroke.color = Color.argb(200, 255, 255, 255)
 
@@ -2072,7 +2081,15 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val cx = vw / 2f
         val cy = 450f
         val gap = 8f + game.spreadNow * 7f
-        cross.color = Color.rgb(120, 255, 140)
+        // Ortadaki rakibin önünde duvar varsa nişangâh solar ve altında nedeni yazar
+        val shut = game.blocked && !game.player.melee && !game.nadeOut
+        cross.color = if (shut) Color.argb(150, 210, 210, 210) else Color.rgb(120, 255, 140)
+        if (shut) {
+            small.textAlign = Paint.Align.CENTER
+            small.textSize = 22f
+            c.drawText("Arada duvar var", cx, cy + 76f, small)
+            small.textSize = 26f
+        }
         c.drawLine(cx - gap - 16f, cy, cx - gap, cy, cross)
         c.drawLine(cx + gap, cy, cx + gap + 16f, cy, cross)
         c.drawLine(cx, cy - gap - 16f, cx, cy - gap, cross)
