@@ -51,7 +51,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { modKurallari(); modMaclari(); return }
-    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); inisler(); havaMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
@@ -676,6 +676,24 @@ private fun havaKurallari() {
     g = start(1); g.fighters[1].kills = 3; g.phaseT = 1f; calm(g, 1.2f); ok(g.champion === g.fighters[1] && g.phase == Game.ROUND_END, "sure dolunca en cok vuran kazanir")
     g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 200f, "parasut elle acildi (%.0f m)".format(p.y)); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; calm(g, 3f); ok(p.z < z0 - 12f, "ileri suzuldu %.0f m".format(z0 - p.z)); val lf = p.leanF; g.input.moveY = 0f; g.input.moveX = 1f; calm(g, 2.5f); val lr = p.leanR; g.input.moveX = 0f; calm(g, 6f); ok(lf > 8f && lr > 12f && kotlin.math.abs(p.leanF) < 4f && kotlin.math.abs(p.leanR) < 4f, "yatma: one %.0f, saga %.0f, birakinca %.0f/%.0f".format(lf, lr, p.leanF, p.leanR)); g.input.markX = 90f; g.input.markZ = 70f; g.input.commands.add(Input.MARK); calm(g, 0.1f); ok(g.marks[4].show, "yer isareti"); g.input.commands.add(Input.SLOT_KNIFE); calm(g, 0.1f); ok(p.slot != 2, "parasutte bicak yok"); println("DBG hava sesler=${g.sounds()} y0=$a0")
     var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)")
+}
+/** Sağlık çantası 60 ayrı oyunda: dolmadıysa sebebi (kim vurdu, nerede, ne oldu) yazılır. */
+private fun kitler() {
+    val dt = 1f / 60f; val bad = java.util.Collections.synchronizedList(ArrayList<String>()); val died = java.util.concurrent.atomic.AtomicInteger()
+    (0 until 60).toList().parallelStream().forEach { _ ->
+        val g = Game(Sounds()); g.teamSize = 4; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+        fun calm(sec: Float) { var t = 0f; while (t < sec) { for (f in g.fighters) if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f }; g.update(dt); t += dt } }
+        val p = g.player; var w = 0; while (p.air > 0 && w++ < 60) calm(1f); calm(2f)
+        for (k in 0 until 4) {
+            if (!p.alive || p.air > 0) { calm(20f) }
+            p.x = 80f; p.z = 98f; p.y = 0f; p.vx = 0f; p.vz = 0f; p.protT = 0f; p.hp = 20f; p.regen = 0f; p.meds[2] = 1; val d0 = p.deaths; g.phaseT = 500f
+            g.input.commands.add(Input.HEAL + 2); var t = 0f; var low = 20f; var stop = -1f
+            while (t < Hava.MED_TIME[2] + 0.1f) { calm(dt * 0.5f); t += dt; low = minOf(low, p.hp); if (p.healT <= 0f && stop < 0f) stop = t }
+            if (p.deaths > d0) died.incrementAndGet()
+            if (p.hp != 100f || p.meds[2] != 0) bad.add("olum=%d hava=%d can=%.0f enaz=%.0f kesildi=%.2f kit=%d not=%s faz=%d vuran=%s sandik=%s".format(p.deaths - d0, p.air, p.hp, low, stop, p.meds[2], g.medNote, g.phase, g.feed.lastOrNull()?.let { "${it.icon}" }, g.crate?.let { "%.0f,%.0f,%.0f".format(it.x, it.y, it.z) }))
+        }
+    }
+    println("DBG kit ${if (bad.size == died.get()) "tamam" else "HATA"}: 240 deneme, dolmayan ${bad.size}, olen ${died.get()} ${bad.take(8)}")
 }
 /** 40 ayrı başlangıçta her botun inişi: gazın dışında mı, bir şeyin içinde mi, sonra yürüyebiliyor mu? */
 private fun inisler() {
