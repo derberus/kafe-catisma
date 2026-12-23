@@ -551,7 +551,7 @@ private fun modKurallari() {
     }
     fun kill(g: Game, f: Fighter, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, 500f, by, false, false, 1f, 0f, 2) }
     /** Botlar kör ve uzakta bekler. */
-    fun calm(g: Game, sec: Float) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; f.hp = 100f }; g.update(dt); t += dt } }
+    fun calm(g: Game, sec: Float) { var t = 0f; while (t < sec) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; if (f.alive) f.hp = 100f }; g.update(dt); t += dt } }
 
     // ---- Herkes tek ----
     var g = start(Game.FFA, 4, live = false); var p = g.player
@@ -606,9 +606,9 @@ private fun modMaclari() {
         while (g.phase != Game.MATCH_END && guard++ < 60000) {
             val lv = g.fighters.map { it.level }
             g.update(dt)
+            if (m == Game.RACE) g.fighters.forEachIndexed { i, f -> if (f.level > lv[i] && lv[i] == Game.LADDER.size - 1) knife++ }
             if (g.phase != Game.LIVE) continue
             t += dt
-            if (m == Game.RACE) g.fighters.forEachIndexed { i, f -> if (f.level > lv[i] && lv[i] == Game.LADDER.size - 1) knife++ }
             for (f in g.fighters) {
                 if (f.alive && was[f] == false) {
                     spawns++; pos.remove(f)

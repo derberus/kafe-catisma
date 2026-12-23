@@ -612,7 +612,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.color = Color.WHITE
         val t = max(0f, game.phaseT).toInt()
         val time = when (game.phase) {
-            Game.BUY -> if (game.ffa) "Başlıyor: $t" else if (solo) "Satın alma: $t" else "$t sn"
+            Game.BUY -> if (game.ffa) "$t sn" else if (solo) "Satın alma: $t" else "$t sn"
             Game.LIVE -> "%d:%02d".format(t / 60, t % 60)
             else -> ""
         }
@@ -737,7 +737,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (p.protT > 0f && game.phase == Game.LIVE && !game.buyOpen) {
                 small.textAlign = Paint.Align.CENTER
                 small.color = Color.rgb(150, 230, 255)
-                c.drawText("Koruma: ${kotlin.math.ceil(p.protT).toInt()} sn", vw / 2f, 832f, small)
+                c.drawText("Koruma: ${kotlin.math.ceil(p.protT).toInt()} sn", vw / 2f, 747f, small)
                 small.color = Color.argb(230, 255, 255, 255)
             }
             val an = game.aimName
@@ -1566,6 +1566,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.textAlign = Paint.Align.LEFT
             small.textSize = 19f
             fitText(c, "$n / ${Weapons.NADE_MAX[k]}  •  ${Weapons.NADE_NOTES[k]}", r.left + 78f, r.top + 66f, 19f, 306f)
+            if (game.mode == Game.FFA) text.textSize = 20f
             price(c, r.right - 16f, r.top + 36f, if (full) "DOLU" else if (game.mode == Game.FFA) "BEDAVA" else "$${Weapons.NADE_PRICE[k]}", can || full)
         }
         text.textSize = 34f

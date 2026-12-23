@@ -200,7 +200,7 @@ def heli(x, z, y=0.):
             for up, h in ((1, .02), (-1, -.02)): quad('esya', o + d * r0 - s + (0, y0 + h, 0), o + d * r1 - s + (0, y1 + h, 0), o + d * r1 + s + (0, y1 + h, 0), o + d * r0 + s + (0, y0 + h, 0), uv=[SWU['koyu']] * 4, n=(0, up, 0))
     for a in (.3, 1.87): d = f3((math.cos(a), math.sin(a), 0)) * .85; s = f3((-math.sin(a), math.cos(a), 0)) * .07; o = f3((x + 7.55, y + 3.2, z + .16)); [quad('esya', o - d - s, o + d - s, o + d + s, o - d + s, uv=[SWU['koyu']] * 4, n=(0, 0, k)) for k in (1, -1)]
     kapak(x - 1., z - .5, x + 1.3, z + .5, y + 3.08, .1, .0); kapak(x - 2.2, z - .4, x - 1.35, z + .4, y + 2.5, .08, .0)
-    solid(x - 3.4, .35, z - .75, x - 2.4, y + 2.1, z + .75); solid(x - 2.4, .35, z - 1.05, x + 2., y + 2.65, z + 1.05); solid(x + 2., 1.2, z - .5, x + 3.6, y + 2.55, z + .5); solid(x + 3.6, 1.75, z - .25, x + 7.2, y + 2.55, z + .25); solid(x - 1.2, y + 2.65, z - .5, x + 2.2, y + 3.15, z + .5); solid(x + 6.6, 2.3, z - .08, x + 7.9, 3.7, z + .08); [solid(x - 2.9, 0, z + s * 1.25 - .06, x + 1.9, .16, z + s * 1.25 + .06) for s in (-1, 1)]
+    solid(x - 3.4, .35, z - .75, x - 2.4, y + 2.1, z + .75); solid(x - 2.4, .35, z - 1.05, x + 2., y + 2.65, z + 1.05); solid(x + 2., 1.2, z - .5, x + 3.6, y + 2.55, z + .5); solid(x + 3.6, 1.95, z - .25, x + 7.2, y + 2.55, z + .25); solid(x - 1.2, y + 2.65, z - .5, x + 2.2, y + 3.15, z + .5); solid(x + 6.6, 2.3, z - .08, x + 7.9, 3.7, z + .08); [solid(x - 2.9, 0, z + s * 1.25 - .06, x + 1.9, .16, z + s * 1.25 + .06) for s in (-1, 1)]
 def odun(x, z, n=7, kat=4, L=2.2):
     """Kesilmiş odun yığını (tomruklar x boyunca)."""
     r = .16

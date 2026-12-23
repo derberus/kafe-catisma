@@ -60,7 +60,7 @@ object HudSim {
         tap(513f, 650f); tap(1235f, 250f); ok(g.teamSize == 4 && g.nextMap == World.LIMAN && g.wantMode == Game.BOMB, "liman secildi"); shot("20_menu_liman")
         for ((i, n) in listOf("takim", "bomba", "tek", "tabanca", "yaris").withIndex()) { tap(250f + i * 375f, 514f); ok(g.wantMode == i, "tur $n"); shot("30_menu_$n") }
         tap(1000f, 514f); tap(1700f, 250f); ok(g.wantMap == World.KARLI && g.wantMode == Game.FFA, "karli us secildi"); shot("30_menu_karli")
-        HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); shot("30_menu_dar", it, 1600, 900) }
+        HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); shot("20_y", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); shot("30_menu_dar", it, 1600, 900) }
         modlar(g, hud, ::shot, ::tap)
         tap(300f, 350f); hud.menu.settle(); tap(620f, 514f); tap(1235f, 250f); ok(g.wantMode == Game.BOMB && g.wantMap == World.LIMAN && g.phase == Game.MENU, "bombaya geri donuldu")
         HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); shot("20_x", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); g.wantMap = World.LIMAN; g.wantMode = Game.BOMB; g.teamSize = 4; shot("20_dar", it, 1600, 900) }
@@ -141,7 +141,7 @@ object HudSim {
         fun ok(b: Boolean, n: String) = println("DBG hud ${if (b) "tamam" else "HATA"}: $n")
         fun s(n: String) = shot(n, hud, W, H)
         val kill = Game::class.java.declaredMethods.first { it.name == "damage" }.also { it.isAccessible = true }
-        fun calm(n: Int) = repeat(n) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; f.hp = 100f }; g.update(dt) }
+        fun calm(n: Int) = repeat(n) { for (f in g.fighters) { if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f }; if (f.alive) f.hp = 100f }; g.update(dt) }
         fun start(m: Int) { g.teamSize = 4; g.input.commands.add(Input.MODE + m); g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }; g.mapReady = true }
         start(Game.FFA); g.messageT = 0f; s("31_tek_magaza"); g.buyOpen = false; g.input.commands.add(Input.READY); calm(3)
         for ((i, f) in g.fighters.withIndex()) { f.kills = (i * 5) % 13; f.deaths = i }
