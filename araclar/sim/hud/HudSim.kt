@@ -162,7 +162,7 @@ object HudSim {
         // Paraşüt türü
         tap(300f, 350f); hud.menu.settle(); g.teamSize = 1; tap(1754f, 200f); ok(g.wantMode == Game.DROP && g.wantMap == World.ADA && g.teamSize == 4, "ada karti parasut turunu secer"); s("34_menu"); g.teamSize = 1; tap(1000f, 200f); ok(g.wantMode == Game.NORMAL && g.wantMap == World.LIMAN, "baska harita normale doner"); hud.back(); s("34_ana")
         start(Game.DROP); ok(g.player.air == Hava.IN_PLANE, "ucakta"); s("34_ucak"); repeat(290) { g.update(dt) }; g.messageT = 0f; s("34_ucak2")
-        val y0 = g.player.air; tap(1795f, 615f); g.update(dt); ok(y0 == 1 && g.player.air == Hava.FALLING, "ATLA dugmesi"); repeat(50) { g.update(dt) }; s("34_dusus"); tap(1795f, 615f); g.update(dt); ok(g.player.air == Hava.CHUTE, "PARASUT dugmesi"); g.messageT = 0f; s("34_parasut")
+        val y0 = g.player.air; tap(1600f, 420f); g.update(dt); ok(y0 == 1 && g.player.air == Hava.FALLING, "ATLA dugmesi"); repeat(50) { g.update(dt) }; s("34_dusus"); tap(1600f, 420f); g.update(dt); ok(g.player.air == Hava.CHUTE, "PARASUT dugmesi"); g.messageT = 0f; s("34_parasut")
         var n = 0; while (g.player.air > 0 && n++ < 3000) g.update(dt); g.messageT = 0f; val p = g.player; p.hp = 45f; calmBots(g); s("34_yerde")
         tap(608f, 661f); g.update(dt); ok(p.healT > 0f && p.healKind == 1, "sargi dugmesi"); repeat(80) { calmBots(g); g.update(dt) }; g.messageT = 0f; s("34_sarma"); repeat(140) { calmBots(g); p.hp = maxOf(p.hp, 50f); g.update(dt) }; ok(p.meds[1] == 2, "sargi bitti"); s("34_sardi")
         p.x = 80f; p.z = 147f; p.y = 0f; repeat(90) { p.x = 80f; p.z = 147f; calmBots(g); p.hp = 60f; g.update(dt) }; g.messageT = 0f; s("34_gaz")

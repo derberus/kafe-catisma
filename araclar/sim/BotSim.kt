@@ -175,7 +175,7 @@ private fun bombaKurallari() {
     g.input.use = true; freeze(g, 5f); ok(g.bomb.state == Bomb.CARRIED && g.canUse == 0, "bolge disinda kurulmaz"); g.input.use = false
     go(g, 0); freeze(g, 0.1f); ok(g.canUse == 1, "bolgede KUR dugmesi"); g.input.use = true; freeze(g, 2f); g.input.use = false; freeze(g, 0.2f)
     ok(g.bomb.state == Bomb.CARRIED && g.useFrac == 0f, "yarida birakinca sifirlanir")
-    plant(g, 0); ok(g.bomb.state == Bomb.PLANTED && g.bomb.site == 0, "kuruldu")
+    plant(g, 0); ok(g.bomb.state == Bomb.PLANTED && g.bomb.site == 0, "kuruldu (can ${g.player.hp.toInt()}, durum ${g.bomb.state}, evre ${g.phase}, kullanan ${g.bomb.user?.name}, pay ${g.useFrac})")
     g.player.x = 10f; g.player.z = 47f; g.player.y = 0f
     val e = g.fighters.first { it.team == 1 }
     for (f in g.fighters.filter { it.team == 0 }) kill(g, f, e)
@@ -630,13 +630,14 @@ private fun havaKurallari() {
     var bad = 0; var worst = ""; val tops = ArrayList<Float>(); val rnd = java.util.Random(5)
     (0 until 220).forEach { _ ->
         p.x = 20f + rnd.nextFloat() * 120f; p.z = 20f + rnd.nextFloat() * 120f; p.y = 16f; p.vx = 0f; p.vz = 0f; p.vy = -5f; p.air = Hava.CHUTE; p.open = 1f
+        g.phaseT = 500f
         if (rad(p) > Hava.SHORE) return@forEach
         val x0 = p.x; val z0 = p.z; var n = 0; while (p.air > 0 && n++ < 600) { g.fighters.forEach { it.blindT = 1f }; p.hp = 100f; g.update(dt) }
         tops.add(p.y); if (p.air > 0 || g.world.blocked(p.x, p.z, 0.33f, p.y, p.y + 1.75f)) { bad++; worst = "%.1f,%.1f -> %.1f,%.1f,%.1f".format(x0, z0, p.x, p.y, p.z) }
     }
     ok(bad == 0, "her yere inilir (${tops.size} deneme, cati ${tops.count { it > 1f }}, sikisan $bad $worst)")
     // Çatıdan düşünce ölünmez, gaz can alır
-    fun put(x: Float, z: Float) { p.x = x; p.z = z; p.y = 0f; p.vx = 0f; p.vz = 0f; p.hp = 100f; p.protT = 0f; p.gasT = 0f }
+    fun put(x: Float, z: Float) { g.phaseT = 500f; p.x = x; p.z = z; p.y = 0f; p.vx = 0f; p.vz = 0f; p.hp = 100f; p.protT = 0f; p.gasT = 0f }
     put(80f, 80f + 66f); calm(g, 5.05f) { p.z = 146f; p.x = 80f }; val h5 = p.hp; ok(h5 in 50f..90f && g.gasIn > 3f, "gaz 5 saniyede can %.0f".format(h5))
     var td = 5f; calm(g, 25f) { if (p.alive) { p.z = 146f; p.x = 80f; td += dt } }; ok(p.deaths == 1 && td in 8f..25f && g.fighters.none { it.kills > 0 }, "gazda %.0f sn sonra oldu, kimseye yazilmadi".format(td)); ok(g.feed.any { it.icon == Game.I_GAS } || g.diedInGas, "gaz mesaji")
     calm(g, 1f); ok(p.alive, "yeniden dogdu"); calm(g, 16f); ok(p.air == 0 && rad(p) < Hava.GAS_R && p.hp == 100f, "parasutle geri indi")

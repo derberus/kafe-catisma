@@ -862,7 +862,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val p = game.player
         small.textAlign = Paint.Align.CENTER
         fill.color = Color.argb(150, 10, 14, 20)
-        c.drawRoundRect(vw / 2f - 330f, 762f, vw / 2f + 330f, 862f, 16f, 16f, fill)
+        c.drawRoundRect(vw / 2f - 365f, 762f, vw / 2f + 365f, 862f, 16f, 16f, fill)
         c.drawText("Yükseklik  ${p.y.toInt()} m", vw / 2f, 803f, text)
         c.drawText(when (p.air) {
             Hava.IN_PLANE -> "Parmağınla bak, inmek istediğin yerin üstünde ATLA"
@@ -1561,8 +1561,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText(mode, r.left + 14f, r.top + 30f, small)
             small.color = Color.argb(230, 255, 255, 255)
             text.textAlign = Paint.Align.LEFT
-            text.textSize = 30f
+            text.textSize = if (w.name.length > 10) 25f else 30f
+            if (w.gold) text.color = Color.rgb(255, 214, 96)
             c.drawText(w.name, r.left + 14f, r.bottom - 18f, text)
+            text.textSize = if (w.name.length > 10) 26f else 30f
             text.textAlign = Paint.Align.RIGHT
             val ammo = if (active && p.reloadT > 0f) "DOLUYOR" else if (game.ffa) "${p.mag[slot]} / ∞" else "${p.mag[slot]} / ${p.reserve[slot]}"
             text.color = if (p.mag[slot] == 0) Color.rgb(255, 110, 100) else Color.WHITE
@@ -1789,7 +1791,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 q.fillType = Path.FillType.EVEN_ODD
                 q.addRect(0f, 0f, world.W, world.D, Path.Direction.CW)
                 q.addCircle(Hava.CX, Hava.CZ, Hava.GAS_R, Path.Direction.CW)
-                fill.color = Color.argb(110, 120, 190, 30)
+                fill.color = Color.argb(80, 120, 190, 30)
                 m.drawPath(q, fill)
             }
             mapBmp = it
