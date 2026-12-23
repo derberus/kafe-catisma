@@ -235,7 +235,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
 
     private fun defaults() {
         put(bFire, vw - 205f, 615f)
-        put(bFire2, 120f, 455f)
+        put(bFire2, 120f, 464f)
         put(bAim, vw - 105f, 400f)
         put(bNade, vw - 250f, 330f)
         put(bReload, vw - 375f, 590f)
@@ -392,7 +392,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 if (bNext.contains(x, y)) input.commands.add(Input.SPEC_NEXT)
                 return
             }
-            game.mode == Game.DROP && miniArea.contains(x, y) -> { mapOpen = !mapOpen; return }
+            // Küçük harita: üstüne ya da kenarına gelen ateş düğmesi her zaman önce gelir
+            game.mode == Game.DROP && miniArea.contains(x, y) && !onButton(x, y) -> { mapOpen = !mapOpen; return }
             game.player.air > 0 -> {
                 // Havada yalnız yön, bakış ve ATLA / PARAŞÜT düğmesi vardır
                 if (bFire.hit(x, y) || bJump.hit(x, y)) { input.commands.add(Input.LEAP); return }
@@ -402,7 +403,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             game.canUse > 0 && bUse.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
             (game.pick != null || game.nearCrate) && bPick.hit(x, y) -> { input.commands.add(Input.PICK); return }
             game.nadeOut && bCancel.hit(x, y) -> { input.commands.add(Input.CANCEL_NADE); return }
-            bFire.hit(x, y) || bFire2.hit(x, y) -> {
+            bFire.hit(x, y) || bFire2.hit(x, y) || game.mode == Game.DROP && miniArea.contains(x, y) && nearFire(x, y) -> {
                 roles[id] = ROLE_FIRE
                 input.fire = true
                 return
@@ -437,6 +438,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
             roles[id] = ROLE_LOOK
         }
     }
+
+    /** Ateş düğmesinin kenarını kıl payı kaçıran parmak. */
+    private fun nearFire(x: Float, y: Float) = hypot(x - bFire2.x, y - bFire2.y) <= bFire2.r + 45f || hypot(x - bFire.x, y - bFire.y) <= bFire.r + 45f
+
+    /** Dokunulan yerde (yerdeyken) harita yerine çalışması gereken bir düğme var mı? */
+    private fun onButton(x: Float, y: Float) = game.player.air == 0 && (nearFire(x, y) || ctl.any { it !== bJoy && it !== bBuy && it !== bCancel && it !== bUse && it !== bPick && it !== bKnife && it.hit(x, y) })
 
     private fun slotTap(slot: Int) {
         if (game.player.slot != slot) input.commands.add(if (slot == 1) Input.SLOT_PRIMARY else Input.SLOT_PISTOL)

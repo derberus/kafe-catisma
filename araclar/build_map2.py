@@ -17,7 +17,7 @@ f3 = lambda v: np.asarray(v, float)
 # ---------------- Geometri ----------------
 def add(tex, flag, P, N, U, C, I):
     """Köşeler ve sıra; merkezine göre 32 m'lik kareye yazılır."""
-    P = f3(P).reshape(-1, 3); n = len(P); c = P.mean(0); K_ = CELL // 2 if tex in ('esya', 'esya2') and flag == 0 else CELL; q_ = CELL // K_; k = (tex, flag, int(np.clip(c[0] // K_, 0, NX * q_ - 1)), int(np.clip(c[2] // K_, 0, NZ * q_ - 1)))   # eşyalar daha küçük bölgelere ayrılır
+    P = f3(P).reshape(-1, 3); n = len(P); c = P.mean(0); K_ = CELL // 2 if tex in ('esya', 'esya2') and flag == 0 or flag in (8, 20, 21, 22) else CELL; q_ = CELL // K_; k = (tex, flag, int(np.clip(c[0] // K_, 0, NX * q_ - 1)), int(np.clip(c[2] // K_, 0, NZ * q_ - 1)))   # eşyalar daha küçük bölgelere ayrılır
     N = np.broadcast_to(f3(N), (n, 3)); C = np.broadcast_to(f3(C), (n, 3)); Q.setdefault(k, []).append((np.hstack([P, N, f3(U).reshape(-1, 2), C]), np.asarray(I, int).ravel()))
 def quad(tex, a, b, c, d, uv=None, col=(1, 1, 1), flag=0, n=None):
     a, b, c, d = map(f3, (a, b, c, d))

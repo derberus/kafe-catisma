@@ -1,5 +1,5 @@
 # "Zehirli Ada" haritasının yerleşimi (build_map2.py ... ada): paraşütle inilen yuvarlak ada. x doğu, z güney; ortası (80, 80).
-# Toprak, çimen, kum ve yaz çamı görüntüleri burada üretilir (hiçbiri indirilmez). Çadır, kule, konteyner, tank gibi parçalar öteki haritalardan alınır.
+# Toprak, çimen, kum, ağaç, ot ve kayalar fotoğraf taramasıdır (Poly Haven, CC0): doku5.py ve build_doga.py. Çadır, kule, konteyner, tank gibi parçalar öteki haritalardan alınır.
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'map4_yerlesim.py'), encoding='utf8').read().split('\n# ---------------- zemin')[0])
 W, D = 160, 160; CX, CZ = 80., 80.; RG = 62.   # RG: gazın başladığı yarıçap (Game.kt GAS_R ile aynı)
 r5 = np.random.default_rng(55); Y5 = lambda a, b: float(r5.uniform(a, b))
@@ -27,38 +27,7 @@ def lab(n, x, y, z, face, w, col=(1, 1, 1), d=.03):
     u, k = I3U[n]; _, e, nn = AX[face]; o = f3((x, y, z)) + f3(nn) * d; e = f3(e); h = w / k; quad('isaret5', o - e * w / 2, o + e * w / 2, o + e * w / 2 + (0, h, 0), o - e * w / 2 + (0, h, 0), uv=u, col=col, flag=1)
 RENK = [(.62, .20, .15), (.17, .33, .52), (.72, .50, .16), (.22, .42, .32), (.46, .47, .48), (.70, .34, .14)]
 # ---------------- dokular ----------------
-# zemin5: tek resimde üç ayrıntı: kırmızı çimen, yeşil toprak, mavi kum. Renkleri gölgelendirici verir (malzeme 20).
-N5 = 1024; ot = np.zeros((N5, N5)); rr_ = np.random.default_rng(70); im_ = Image.new('L', (N5 * 2, N5 * 2), 60); dd_ = ImageDraw.Draw(im_)
-for i in range(52000):   # üstten görünen ot yaprakları
-    x, y, a, l = rr_.uniform(0, N5 * 2), rr_.uniform(0, N5 * 2), rr_.uniform(0, 6.283), rr_.uniform(14, 44); c = int(np.clip(60 + 150 * i / 52000 + rr_.normal(0, 26), 20, 250)); x1, y1 = x + l * math.cos(a), y + l * math.sin(a)
-    for ox in ((0, -N5 * 2) if x1 > N5 * 2 - 50 or x > N5 * 2 - 50 else (0, N5 * 2) if x1 < 50 else (0,)):
-        for oy in ((0, -N5 * 2) if y1 > N5 * 2 - 50 or y > N5 * 2 - 50 else (0, N5 * 2) if y1 < 50 else (0,)): dd_.line((x + ox, y + oy, x1 + ox, y1 + oy), fill=c, width=int(rr_.integers(2, 5)))
-ot = np.asarray(im_.resize((N5, N5), Image.LANCZOS)).astype(float) / 255; ot = np.clip(.5 + (ot - ot.mean()) / ot.std() * .16 + .05 * gurultu(N5, 40, 300, 71), 0, 1)
-tp = .5 + .09 * gurultu(N5, 3, 14, 72) + .06 * gurultu(N5, 20, 200, 73); tk = gurultu(N5, 6, 22, 74); tp = np.clip(tp + .22 * (tk > 1.9) - .10 * (np.roll(tk, 4, 0) > 1.9) * (tk <= 1.9), 0, 1)
-u_ = np.linspace(0, 2 * np.pi, N5, endpoint=False); km = np.clip(.5 + .10 * np.sin(u_[:, None] * 14 + 1.5 * gurultu(N5, 90, 500, 75)) + .06 * gurultu(N5, 2, 8, 76), 0, 1)
-Image.fromarray((np.stack([ot, tp, km], 2) * 255).astype('u1')).save(A + '/tex/zemin5.jpg', quality=90, subsampling=0)
-def dal5(d, p, a, L, g, rr):   # iğneli dal, karsız
-    p = np.array(p, float); n = int(L / 3); Q_ = [p.copy()]
-    for i in range(n): a += rr.uniform(-.03, .03); p = p + 3 * np.array([math.cos(a), math.sin(a)]); Q_.append(p.copy())
-    d.line([tuple(q) for q in Q_], fill=(74, 60, 47, 255), width=4)
-    for i, q in enumerate(Q_):
-        gg = g * (1 - .75 * (i / n) ** 2)
-        for s in (-1, 1):
-            for _ in range(3): b = a + s * rr.uniform(.5, 1.2); k = rr.uniform(.6, 1.35); d.line((*q, *(q + gg * rr.uniform(.7, 1.1) * np.array([math.cos(b), math.sin(b)]))), fill=(int(56 * k), int(69 * k), int(42 * k), 255), width=3)
-CM = Image.new('RGBA', (1024, 1024), (56, 68, 43, 0)); cd_ = ImageDraw.Draw(CM); cr_ = np.random.default_rng(23); cd_.rectangle((248, 900, 264, 1016), fill=(70, 54, 40, 255))
-for y in np.arange(930, 20, -15.):
-    w = (y / 930) ** .9 * 215 + 8
-    for s in (-1, 1):
-        for _ in range(2): dal5(cd_, (256, y), (.42 if s > 0 else math.pi - .42) + cr_.uniform(-.22, .22), w * cr_.uniform(.7, 1.08), 24, cr_)
-for y in (256, 768):
-    for t in range(10): x = 548 + t * 36; [dal5(cd_, (x, y), s * cr_.uniform(.45, .75), (205 - t * 17) * cr_.uniform(.8, 1.05), 30, cr_) for s in (-1, 1)]
-    dal5(cd_, (520, y), 0., 480, 34, cr_)
-a_ = np.asarray(CM).copy(); m_ = a_[..., 3] > 100; a_[..., 3] = m_ * 255; a_[~m_, :3] = a_[m_, :3].mean(0); Image.fromarray(a_).resize((512, 512), Image.LANCZOS).save(A + '/tex/yaprak_cam5.png', optimize=True)
-
-# kiremit5: sıra sıra yuvarlak kiremit; her kiremidin tonu ayrı, üstünde yosun lekesi (2.4 m'lik parça)
-KR = 'kiremit5'; TS[KR] = 2.4; n_ = 512; yy_, xx_ = np.mgrid[0:n_, 0:n_]; rw = 8; cl_ = 12; ry = yy_ * rw / n_; ri = ry.astype(int); fy = ry % 1; cx = xx_ * cl_ / n_; ci_ = cx.astype(int); fx = cx % 1
-tn = np.random.default_rng(90).normal(1, .10, (rw, cl_))[ri % rw, ci_ % cl_]; yv = np.sin(np.pi * fx); L_ = (.50 + .55 * yv ** .7 + .10 * (fx - .5)) * (1 - .55 * np.exp(-((fy) / .07) ** 2)) * (.88 + .16 * fy) * tn * (1 + .05 * gurultu(n_, 2, 8, 91)); ys = np.clip((gurultu(n_, 14, 70, 92) - 1.0) * .5, 0, .55)[..., None]
-KM = f3((.46, .285, .215)) * L_[..., None]; KM = KM * (1 - ys) + f3((.36, .36, .25)) * L_[..., None] * ys; Image.fromarray((np.clip(KM, 0, 1) * 255).astype('u1')).save(A + '/tex/kiremit5.jpg', quality=88)
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doku5.py'), encoding='utf8').read())
 
 # ---------------- zemin: tek örgü, köşe rengi = (toprak, kum, parlaklık) ----------------
 YOL = [[(80, 17), (80.5, 34), (78.5, 50), (80, 64), (80, 80), (81, 98), (79, 112), (81, 128), (80, 143)], [(17, 81), (34, 82), (50, 79), (64, 80), (80, 80), (97, 80), (110, 79), (126, 81), (143, 80)],
@@ -169,8 +138,8 @@ def depo5(x0, z0, x1, z1, h, kapi, c, cat, tex=FW, yon='x', ad=None, g=.36):
     if ad: lab(ad[0], *ad[1:], (.95, .94, .9), .05)
 def saman(x, z, yon=0, k=1.):
     """Yuvarlak saman balyası."""
-    r = .72 * k; L = 1.25 * k; n = 14; t = np.linspace(0, 2 * np.pi, n + 1); d = f3((1, 0, 0)) if yon == 0 else f3((0, 0, 1)); s = f3((0, 0, 1)) if yon == 0 else f3((1, 0, 0)); o = f3((x, r, z)); tube(CI, [o - d * L / 2, o + d * L / 2], r, (1.36, 1.12, .68), n)
-    for q in (-1, 1): add(CI, 0, [o + d * q * L / 2] + [o + d * q * L / 2 + (s * math.cos(a) + f3((0, 1, 0)) * math.sin(a)) * r for a in t], d * q, [(.5, .5)] + [(.5 + .35 * math.cos(a), .5 + .35 * math.sin(a)) for a in t], (1.2, .98, .58), [v for i in range(n) for v in ((0, i + 1, i + 2) if (q > 0) == (yon == 1) else (0, i + 2, i + 1))])
+    r = .72 * k; L = 1.25 * k; n = 14; t = np.linspace(0, 2 * np.pi, n + 1); d = f3((1, 0, 0)) if yon == 0 else f3((0, 0, 1)); s = f3((0, 0, 1)) if yon == 0 else f3((1, 0, 0)); o = f3((x, r, z)); tube('saman5', [o - d * L / 2, o + d * L / 2], r, (.95, .93, .90), n)
+    for q in (-1, 1): add('saman5', 0, [o + d * q * L / 2] + [o + d * q * L / 2 + (s * math.cos(a) + f3((0, 1, 0)) * math.sin(a)) * r for a in t], d * q, [(.5, .5)] + [(.5 + .35 * math.cos(a), .5 + .35 * math.sin(a)) for a in t], (1., .97, .92), [v for i in range(n) for v in ((0, i + 1, i + 2) if (q > 0) == (yon == 1) else (0, i + 2, i + 1))])
     a, b = (L / 2, r * .85) if yon == 0 else (r * .85, L / 2); solid(x - a, 0, z - b, x + a, r * 1.85, z + b)
 def cit(pts, h=1.05):
     """Tahta çit: arasından ateş edilir, üstünden atlanır."""
@@ -194,28 +163,44 @@ def yikik(x0, z0, x1, z1, H, tex=BR, c=(205, 196, 186)):
         for _ in range(2 if h < 2. else 0): u, v = a + Y6(0, s), Y6(.25, .8) * (1 if r6.random() < .5 else -1); q = Y6(0, 180); rbox('pas', -.11, 0, -.055, .11, .07, .055, r=.008, col=(1.05, .8, .72), F=(x0 + v, u, q) if al else (u, z0 + v, q))
 def moloz(x, z, r=.8, k=9):
     for _ in range(k): a, q, s = Y5(0, 6.28), Y5(0, r), Y5(.10, .26); rbox('gri', -s, 0, -s * .7, s, s * 1.1, s * .7, r=.03, col=(.95, .82, .72), F=(x + q * math.cos(a), z + q * math.sin(a), Y5(0, 180)))
-def cali(x, z, r=.55): leafs((x, r * .55, z), (r, r * .55, r), 9, .75 * r / .55, (1.05, 1.1, .8))
+def kart(ad, p, s, w, y0, h, n=(0, 1, 0), k=1., alt=None, flag=1, yat=0., ters=False):
+    """Saydam fotoğraf kartı. p: dip ortası, s: yatay yön, yat: yukarı gittikçe kayma; alt: dipteki parlaklık."""
+    u0, v0, u1, v1 = AT5[ad]['uv']; u0, u1 = (u1, u0) if ters else (u0, u1); s = f3(s); o = f3((p[0], y0, p[1])); d = f3((-s[2], 0, s[0])) * yat; c = f3((k, k, k)); a = c if alt is None else c * alt / k
+    add('yaprak5', flag, [o - s * w / 2, o + s * w / 2, o + s * w / 2 + d + (0, h, 0), o - s * w / 2 + d + (0, h, 0)], n, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], [a, a, c, c], [0, 1, 2, 0, 2, 3])
+yon5 = lambda a: f3((math.cos(a), 0, math.sin(a)))
+def cali(x, z, r=.55):
+    o = Y6(0, 3.14); e = r6.random() < .35; w = r * (2.5 if e else 2.9); ad = 'egrelti%d' % r6.integers(2) if e else 'cali%d' % r6.integers(3); h = w * AT5[ad]['h'] / AT5[ad]['w']; g = Y6(.9, 1.15)
+    for i in range(3): kart(ad, (x, z), yon5(o + i * 1.047), w, -.03, h, (0, 1, 0), g, g * .6, ters=i == 1)
 def agac5(x, z, h=6., r=2.1):
-    """Geniş yapraklı ağaç: birkaç yaprak öbeği; dalların altı göz hizasının üstünde kalır."""
+    """Geniş yapraklı ağaç: gerçek dal öbeklerinin fotoğrafı; dalların altı göz hizasının üstünde kalır."""
     q = [(x, -.1, z)]; dx, dz = r6.uniform(-.3, .3, 2)
     for t in (.3, .52): q.append((x + dx * t * 2, h * t, z + dz * t * 2))
-    tube(TH, q, .21, (.78, .72, .66), 9, .12); top = f3(q[-1]); t0 = Y6(.82, 1.08); renk = (.84 * t0 * Y6(.94, 1.12), 1.00 * t0, .74 * t0); o = Y6(0, 6.28); K = [(top + (0, h * .30, 0), (r * .80, h * .20, r * .80), 42)]
-    for i in range(5): a = o + i * 1.2566 + Y6(-.25, .25); e = top + (math.cos(a) * r * .62, h * Y6(.10, .26), math.sin(a) * r * .62); tube(TH, [top - (0, .35 * (i % 3), 0), (top + e) / 2 + (0, .12, 0), e], .065, (.62, .56, .50), 5, .02); w = Y6(.42, .56); K.append((e + (0, .15, 0), (r * w, h * .15, r * w), 19))
-    for c_, r_, n in K: leafs(c_, r_, n, 1.12, renk)
+    tube('kabuk5', q, .21, (1.05, 1.02, 1.), 9, .12); top = f3(q[-1]); t0 = Y6(.92, 1.14); o = Y6(0, 6.28); K = [(top + (0, h * .27, 0), (r * .62, h * .15, r * .62), 13)]
+    for i in range(5): a = o + i * 1.2566 + Y6(-.25, .25); e = top + (math.cos(a) * r * .62, h * Y6(.12, .26), math.sin(a) * r * .62); tube('kabuk5', [top - (0, .35 * (i % 3), 0), (top + e) / 2 + (0, .12, 0), e], .065, (.95, .92, .9), 5, .02); K.append((e + (0, .12, 0), (r * .36, h * .09, r * .36), 5))
+    mer = top + (0, h * .16, 0)
+    for c_, r_, n in K:
+        for i in range(n):
+            v = r6.normal(size=3); v /= np.linalg.norm(v); p = c_ + v * r_ * Y6(.45, 1.); w = r * Y6(.72, .95); a = Y6(0, 6.283); nn = p - mer; nn = nn / (np.linalg.norm(nn) + 1e-6) + (0, .55, 0); nn /= np.linalg.norm(nn)
+            s = yon5(a); t = f3((-s[2] * Y6(-.7, .7), 1., s[0] * Y6(-.7, .7))); t /= np.linalg.norm(t); u0, v0, u1, v1 = AT5['agac%d' % r6.integers(4)]['uv']; u0, u1 = (u0, u1) if r6.random() < .5 else (u1, u0); der = float(np.clip(np.linalg.norm((p - mer) / (r, h * .3, r)), 0, 1)); k = t0 * (.62 + .46 * der) * (1.06 if p[1] > mer[1] else .86)
+            add('yaprak5', 1, [p - s * w / 2 - t * w / 2, p + s * w / 2 - t * w / 2, p + s * w / 2 + t * w / 2, p - s * w / 2 + t * w / 2], nn, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], [(k * .86,) * 3] * 2 + [(k * 1.05,) * 3] * 2, [0, 1, 2, 0, 2, 3])
     solid(x - .17, 0, z - .17, x + .17, h * .6, z + .17)
 def kaya(x, z, r, h, y0=0., kati=True):
-    """Yuvarlak hatlı, üstü yosunlu kaya; çarpışması kutu."""
-    nj, ni = 12, 6; o = r6.uniform(0, 6.28, 6); P = np.zeros((ni + 1, nj, 3)); yan = Y6(.88, 1.12)
-    for i in range(ni + 1):
-        f = i / ni * 1.5708
-        for j in range(nj):
-            a = 2 * math.pi * j / nj; b = 1 + .10 * math.sin(2 * a + o[0]) + .10 * math.sin(3 * a + o[1] + 2 * f) + .07 * math.sin(5 * a + o[2] - 3 * f); q = r * b * max(.0, math.cos(f)) ** .62; P[i, j] = (x + q * math.cos(a) * yan, y0 - .06 + h * (math.sin(f) ** .85) * (1 + .09 * math.sin(2 * a + o[3]) * math.cos(f) + .05 * math.sin(4 * a + o[4])), z + q * math.sin(a) / yan)
-    V = P.reshape(-1, 3); T_ = [t for i in range(ni) for j in range(nj) for a, b, c, d in ((i * nj + j, i * nj + (j + 1) % nj, (i + 1) * nj + (j + 1) % nj, (i + 1) * nj + j),) for t in ((a, c, b), (a, d, c))]; N = np.zeros_like(V)
-    for a, b, c in T_: n = np.cross(V[b] - V[a], V[c] - V[a]); N[a] += n; N[b] += n; N[c] += n
-    N[-nj:] = N[-nj:].sum(0); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; N = N if N[-1, 1] > 0 else -N; g = Y6(.88, 1.08); C = np.array([(f3((.66, .65, .62)) * (1 - m_) + f3((.46, .54, .30)) * m_) * g * (.62 + .38 * min(1, (v[1] - y0) / .5)) for v, n in zip(V, N) for m_ in (float(np.clip((n[1] - .62) * 2.4 + .35 * math.sin(v[0] * 3 + o[5]) + .2 * math.sin(v[2] * 4), 0, .85)),)])
-    U = np.stack([(V[:, 0] - V[:, 2] * .6) / 1.9, (V[:, 1] * 1.1 + V[:, 2] * .5) / 1.9], 1); add(GP, 0, V, N, U, C, np.array(T_)[:, ::-1] if np.dot(np.cross(V[T_[0][1]] - V[T_[0][0]], V[T_[0][2]] - V[T_[0][0]]), N[T_[0][0]]) < 0 else T_)
+    """Taranmış gerçek kaya, istenen boya getirilir; çarpışması kutu."""
+    i = int(r6.integers(len(KAYA5))); a = Y6(0, 6.283); C_, S_ = math.cos(a), math.sin(a); M = f3([(C_, 0, S_), (0, 1, 0), (-S_, 0, C_)]); g = Y6(.9, 1.12)
+    for f, L in zip((20, 21, 22), (0, 1, 1)) if max(x, z) + r * 1.4 < 163 else ((5, 0),):   # açık denizdekiler uzak arazi ölçeğiyle
+        v = KAYA5[i][L]; P = v[:, :3] @ M.T; e = np.ptp(KAYA5[i][0][:, :3] @ M.T, 0); k = f3((r * 1.9 / e[0], h * 1.06 / e[1], r * 1.9 / e[2])); N = (v[:, 3:6] @ M.T) / k; N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; P = P * k + (x, y0 - h * .06, z)
+        C = np.repeat((g * (.66 + .34 * np.clip((P[:, 1] - y0) / .45, 0, 1)))[:, None], 3, 1); add('kaya5', f, P, N, v[:, 6:8], C, np.arange(len(P)))
     if kati: solid(x - r * .72, 0, z - r * .72, x + r * .72, h * .92, z + r * .72)
-def cam5(x, z, h=8.): cam(x, z, h, 0., True, 7, 6)
+def cam5(x, z, h=8., kati=True):
+    """Çam: çevresinde dönen fotoğraf kartları ve dışa uzanan dallar; dallar göz hizasının üstünde başlar."""
+    tube('camkabuk5', [(x, -.1, z), (x, h * .5, z), (x, h * .93, z)], .17 * h / 8, (1, .97, .94), 8, .03); y0 = max(h * .17, 2.7) if kati else h * .15; H = h - y0; w = H * .80; o = Y6(0, 6.28); g = Y6(.92, 1.16)
+    for i in range(4): a = o + i * .7854; s = yon5(a); ad = 'cam%d' % (i % 2); D = AT5[ad]['dolu']; hh = H / (D[3] - D[1]); ww = hh * AT5[ad]['w'] / AT5[ad]['h'] * 1.12; kart(ad, (x, z), s, ww, y0 - hh * (1 - D[3]), hh, (.0, .85, .0), g, g * .72, ters=bool(r6.random() < .5))
+    for i in range(4):
+        t = .02 + i * .19; L = H * .42 * (1 - t) ** .9 + .2
+        for j in range(5):
+            a = o + j * 1.2566 + i * .6 + Y6(-.2, .2); d = yon5(a); s = f3((-d[2], 0, d[0])); p = f3((x, y0 + H * t + .25, z)); l = L * Y6(.9, 1.15); b = l * .40; u0, v0, u1, v1 = AT5['camdal%d' % r6.integers(2)]['uv']; c = g * Y6(.8, 1.05) * (.80 + .3 * t); q = p + d * l - (0, l * .22, 0)
+            add('yaprak5', 1, [p - s * b, q - s * b - (0, b * .25, 0), q + s * b - (0, b * .25, 0), p + s * b], (d[0] * .45, .85, d[2] * .45), [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], (c, c, c), [0, 1, 2, 0, 2, 3])
+    if kati: solid(x - .17, 0, z - .17, x + .17, h * .6, z + .17)
 def masa(x, z, al=False):
     a, b = (.35, .7) if al else (.7, .35); vbox(TH, x - a, .74, z - b, x + a, .8, z + b, (.9, .78, .66), skip=''); [cbox('tahta', x + s * (a - .06) - .03, .05, z + t * (b - .06) - .03, x + s * (a - .06) + .03, .74, z + t * (b - .06) + .03, skip='tb') for s in (-1, 1) for t in (-1, 1)]; solid(x - a, 0, z - b, x + a, .8, z + b)
 def yatak(x, z, al=False):
@@ -256,7 +241,7 @@ tube('esya', [(80.6, 0, 124.6), (80.6, 8.6, 124.6)], .06, uv=SWU['acik'], n=7, r
 for p, q in zip(FL, FL[1:]): [quad('esya', (p[0], 7.1, p[2]), (q[0], 7.1, q[2]), (q[0], 8.4, q[2]), (p[0], 8.4, p[2]), uv=[SWU['bordo']] * 4, n=(0, 0, s)) for s in (1, -1)]
 car(1, 97.6, 128.6, True); lab('KARAKOL', 80, .4, 114.4, 'n', .01)
 # ---------------- ÇİFTLİK (batı) ----------------
-depo5(28.4, 66.4, 42.4, 76.4, 3.9, [('e', 71.4, 4.2), ('w', 71.4, 3.4)], (176, 74, 60), (.36, .36, .38), TH, 'x', ('ÇİFTLİK', 42.4, 3.55, 71.4, 'e', 3.4), .5)
+depo5(28.4, 66.4, 42.4, 76.4, 3.9, [('e', 71.4, 4.2), ('w', 71.4, 3.4)], (158, 82, 66), (.36, .36, .38), TH, 'x', ('ÇİFTLİK', 42.4, 3.55, 71.4, 'e', 3.4), .5)
 saman(30.6, 68.2); saman(32.4, 68.2); saman(31.5, 74.8); saman(38.6, 68.); SD(39.6, 74.2, 1, 2, 1); SD(35.4, 74.8, 1, 1, 1); tyres(29.4, 73.8 - .2, 3)
 ev(30.2, 86.8, 38.8, 94.2, [('n', 35.8), ('e', 91.6)], [('n', 32.4), ('w', 90.4), ('s', 34.4), ('e', 88.6)], (220, 214, 198), (.44, .30, .22)); masa(32.6, 92.4); yatak(31.6, 88.4); dolap(37.2, 93.3, 38.4, 93.9)
 cit([(24.8, 50.6), (41.4, 50.6)]); cit([(24.8, 63.6), (34.4, 63.6)]); cit([(41.4, 50.6), (41.4, 58.8)]); cit([(44.6, 87.2), (44.6, 95.6)]); cit([(26., 97.6), (37., 97.6)])
@@ -266,7 +251,7 @@ for i in range(6):   # tarla: toprak sırtlar ve üstünde ekin (diz boyu: kimse
     for s_ in (-1, 1): dq(GP, (25.2, 0, z + s_ * .42), (40.8, 0, z + s_ * .42), (40.8, .13, z), (25.2, .13, z), (0, .9, s_ * .4), (.44, .355, .28))
     for x in np.arange(25.6, 40.6, .62):
         a = Y6(0, 3.14); k = Y6(.8, 1.1); w = .33
-        for q in (a, a + 1.57): d = f3((math.cos(q) * w, 0, math.sin(q) * w)); p = f3((x + Y6(-.1, .1), .08, z)); quad('yaprak', p - d, p + d, p + d + (0, .46, 0), p - d + (0, .46, 0), uv=[(0, 1), (1, 1), (1, 0), (0, 0)], col=(1.02 * k, 1.05 * k, .52 * k), flag=1, n=(0, 1, 0))
+        for q in (a, a + 1.57): kart('ot1', (x + Y6(-.1, .1), z), yon5(q), w * 2.4, .0, w * 1.5, (0, 1, 0), k * 1.1, k * .7)
 car(3, 46.8, 83.6, False, True); odun(40.4, 86.6, 6, 3, 1.9); SD(27.2, 79.6, 1, 2, 1); wall(56.4, 72.8, 56.4, 76.4, h=1.05, tex=PK, col=(200, 192, 180)); barrel((43.2, 67.4), (43.3, 75.8))
 # ---------------- ORMAN (kuzeybatı) ----------------
 ev(44.2, 32.6, 51.6, 39.4, [('s', 46.4), ('e', 35.6)], [('n', 47.8), ('w', 36.), ('s', 49.4)], (150, 118, 90), (.30, .30, .30), tex=TH); masa(49.6, 33.8); yatak(45.2, 34.2, True)
@@ -311,7 +296,7 @@ def dolu(x, z, d=.1): return any(b[0] - d < x < b[3] + d and b[2] - d < z < b[5]
 for i in range(64):
     a = Y6(0, 6.283); k = float(kiyi(a)); q = Y6(69, k - 4.5) if k > 80 else 0
     x, z = CX + q * math.cos(a), CZ + q * math.sin(a)
-    if q and max(x, z) < 158: (cam(x, z, Y6(6, 10), 0., True, 6, 6) if i % 4 else agac5(x, z, Y6(5, 7), Y6(1.7, 2.3)))
+    if q and max(x, z) < 156: (cam5(x, z, Y6(6, 10)) if i % 4 else agac5(x, z, Y6(5, 7), Y6(1.7, 2.3)))
 for a, q, r_, h in ((.95, 10, 2.6, 3.4), (1.08, 14, 1.5, 2.), (2.3, 9, 2.2, 3.), (2.42, 15, 3., 4.4), (2.55, 11, 1.4, 1.9), (3.6, 10, 2.4, 3.2), (3.72, 16, 1.6, 2.2), (4.5, 12, 2.8, 3.8), (5.3, 9, 1.8, 2.6), (5.42, 14, 2.8, 4.), (.45, 11, 1.7, 2.4)): q += float(kiyi(a)); kaya(CX + q * math.cos(a), CZ + q * math.sin(a), r_, h, -2.2, False)
 # elektrik direkleri: yol kenarında, köyü ambara, çiftliğe ve sahaya bağlar
 def bos(x, z):
@@ -330,18 +315,15 @@ def elektrik(D_, al):
 elektrik([(24., 85.4), (41.8, 84.6), (58.4, 84.2), (74., 83.8), (92.4, 84.2), (107.4, 82.2)], True); elektrik([(84.4, 23.4), (84.6, 44.4), (84.2, 60.), (84.4, 74.6), (84.4, 101.4), (85.2, 115.)], False)
 # yakından görünen ayrıntı (bayrak 10: 24 m içinde çizilir): ot tutamları, çiçekler, çakıllar
 def tutam(x, z, h, k, sari=0.):
-    P, C, I = [], [], []
-    for _ in range(8):
-        a, l = Y6(0, 6.283), Y6(.55, 1.) * h; b = a + 1.5708 + Y6(-.5, .5); w = Y6(.014, .026); u, v = x + math.cos(a) * h * .22, z + math.sin(a) * h * .22; g = Y6(.8, 1.15) * k; i = len(P)
-        P += [(u - math.cos(b) * w, -.01, v - math.sin(b) * w), (u + math.cos(b) * w, -.01, v + math.sin(b) * w), (u + math.cos(a) * l * .45, l, v + math.sin(a) * l * .45)]; c = f3((.40 + .28 * sari, .50 + .06 * sari, .20 + .06 * sari)) * g; C += [c * .42, c * .42, c * 1.05]; I += [i, i + 1, i + 2]
-    add('esya', 10, P, (0, 1, 0), [SWU['kum']] * len(P), C, I)
+    ad = ('ot2' if r6.random() < sari * .8 else ('ot0', 'ot0', 'ot1', 'ot3', 'ot4')[int(r6.integers(5))]); w = h * Y6(4., 5.2); hh = w * AT5[ad]['h'] / AT5[ad]['w']; o = Y6(0, 3.14); g = k * Y6(1., 1.25)
+    for i in range(2): kart(ad, (x, z), yon5(o + i * 1.5708), w, -.02 - hh * (1 - AT5[ad]['dolu'][3]), hh, (0, 1, 0), g, g * .62, 8, Y6(-.06, .06), bool(i))
 def cicek(x, z):
     h = Y6(.12, .24); c = [('beyaz', (1, 1, 1)), ('sari', (1.1, 1.05, .8)), ('kum', (.85, .55, 1.05))][int(lk(ns_, f3([(x, z)]))[0] * 7) % 3]; tutam(x, z, h * .8, .9)
     for a in (0, 1.05, 2.1): d = f3((math.cos(a) * .032, .006, math.sin(a) * .032)); e = f3((-math.sin(a) * .013, 0, math.cos(a) * .013)); p = f3((x, h, z)); quad('esya', p - d - e, p + d - e, p + d + e, p - d + e, uv=[SWU[c[0]]] * 4, col=c[1], flag=10, n=(0, 1, 0))
 def cakil(x, z):
     s = Y6(.018, .065); t = Y6(0, 6.28); R_ = [(x + math.cos(t + i * 1.5708) * s * Y6(.8, 1.3), 0, z + math.sin(t + i * 1.5708) * s * Y6(.8, 1.3)) for i in range(4)]; o = (x, s * Y6(.6, 1.), z); g = Y6(.7, 1.15); add('esya', 10, R_ + [o], [(math.cos(t + i * 1.5708), .7, math.sin(t + i * 1.5708)) for i in range(4)] + [(0, 1, 0)], [SWU['gri']] * 5, (g, g * .97, g * .92), [0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0])
 nt = 0
-for _ in range(9000):   # çimenlikte öbek öbek ot
+for _ in range(24000):   # çimenlikte öbek öbek ot
     a, q = Y6(0, 6.283), 73.5 * math.sqrt(Y6(0, 1)); x, z = CX + q * math.cos(a), CZ + q * math.sin(a); t, k, _g = agirlik([(x, z)])[0]; y = float(lk(ns_, f3([(x, z)]))[0])
     if t > .42 or k > .3 or y < -.35 or dolu(x, z, .02): continue
     tutam(x, z, Y6(.12, .27) * (1.15 if y > .9 else 1), Y6(.85, 1.1), float(np.clip(lk(nb_, f3([(x, z)]))[0] * .5, 0, 1))); nt += 1
