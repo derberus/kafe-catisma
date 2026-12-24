@@ -53,7 +53,6 @@ class Sounds(context: Context) {
     private val killId: Int
     private val thudId: Int
     private val crateId: Int
-    private val healIds: IntArray
     private val stepIds: IntArray
     private val tickId: Int
     private val dingId: Int
@@ -184,7 +183,6 @@ class Sounds(context: Context) {
         killId = load(dir, "oldurdun.wav", synthKill())
         thudId = load(dir, "yere_inis.wav", synthThud())
         crateId = load(dir, "sandik.wav", synthCrate())
-        healIds = IntArray(3) { load(dir, "ilac_$it.wav", synthHeal(it)) }
     }
 
     /** Uçak ve rüzgâr kısa parçalar hâlinde art arda çalınır; uçları yumuşaktır, birbirine karışır. */
@@ -201,8 +199,18 @@ class Sounds(context: Context) {
     /** Paraşütle yere iniş: iki botun toprağa oturması, donanımın sallanması. */
     fun thud(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(thudId, v, v, 3, 0, 0.96f + Random.nextFloat() * 0.08f) }
     fun crate(volume: Float) { pool.play(crateId, volume, volume, 2, 0, 1f) }
-    /** Sağlık malzemesi: 0 hap, 1 sargı, 2 çanta. */
-    fun heal(kind: Int, volume: Float) { pool.play(healIds[kind.coerceIn(0, 2)], volume, volume, 2, 0, 1f) }
+    /** İlk yardım sesleri (araclar/build_ilac.py): 0 hap, 1 sargı, 2 iğne; her el hareketinin kendi sesi (sıra Game.HEAL_AT ile aynı). */
+    private val healIds = run {
+        fun l(id: Int) = pool.load(context, id, 1)
+        val tap = l(R.raw.s_igne_fiske)
+        val a = l(R.raw.s_sargi_1)
+        val b = l(R.raw.s_sargi_2)
+        arrayOf(
+            intArrayOf(l(R.raw.s_hap_kapak), l(R.raw.s_hap_salla), l(R.raw.s_hap_dok), l(R.raw.s_hap_yut)),
+            intArrayOf(a, b, a, b, l(R.raw.s_sargi_yirt)),
+            intArrayOf(l(R.raw.s_igne_kapak), tap, tap, l(R.raw.s_igne_bat), l(R.raw.s_igne_bas), l(R.raw.s_igne_cek)))
+    }
+    fun heal(kind: Int, step: Int, volume: Float) { pool.play(healIds[kind][step], volume, volume, 3, 0, 0.97f + Random.nextFloat() * 0.06f) }
 
     fun shot() { pool.play(shotId, 1f, 1f, 3, 0, 0.9f + Random.nextFloat() * 0.08f) }
     fun click(volume: Float = 1f) { pool.play(clickId, volume, volume, 1, 0, 1f) }
@@ -843,29 +851,6 @@ class Sounds(context: Context) {
         hit(out, 0.01f, floatArrayOf(310f, 455f, 720f), 26f, 0.6f, 0.6f, rnd)
         hit(out, 0.17f, floatArrayOf(75f, 240f, 390f), 20f, 0.5f, 0.5f, rnd)
         return normalize(out, 1.8f)
-    }
-
-    private fun synthHeal(kind: Int): FloatArray {
-        val out = FloatArray(((if (kind == 0) 0.9f else 1.6f) * sr).toInt())
-        val rnd = Random(75 + kind)
-        when (kind) {
-            // Hap kutusunun tıkırtısı ve kapağı
-            0 -> {
-                for (k in 0..8) hit(out, 0.03f + k * 0.045f + rnd.nextFloat() * 0.02f, floatArrayOf(1900f + rnd.nextFloat() * 900f, 3100f), 90f, 0.6f, 0.35f + rnd.nextFloat() * 0.3f, rnd)
-                hit(out, 0.62f, floatArrayOf(850f, 1500f), 60f, 0.9f, 0.9f, rnd)
-            }
-            // Bezin sarılışı
-            1 -> for (k in 0..4) swish(out, 0.02f + k * 0.3f, 0.24f, 0.7f + (k % 2) * 0.25f, rnd)
-            // Çantanın mandalı, fermuar
-            else -> {
-                hit(out, 0f, floatArrayOf(1200f, 2300f), 70f, 0.8f, 0.9f, rnd)
-                hit(out, 0.12f, floatArrayOf(1050f, 2050f), 70f, 0.8f, 0.8f, rnd)
-                for (k in 0..15) swish(out, 0.3f + k * 0.03f, 0.028f, 0.8f, rnd)
-                swish(out, 0.95f, 0.3f, 0.8f, rnd)
-                swish(out, 1.25f, 0.3f, 0.7f, rnd)
-            }
-        }
-        return normalize(out, 1.3f)
     }
 
     /** Metal parçaların çarpması: sönümlenen sinüsler + kısa gürültü. */

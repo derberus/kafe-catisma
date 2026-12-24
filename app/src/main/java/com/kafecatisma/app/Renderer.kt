@@ -1206,7 +1206,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** Sokak ve eşyalar: yalnız ekrana giren bölgeler, yakından uzağa (arkada kalan pikseller boşuna boyanmaz). */
     private fun sortCity() {
         // Deniz dokusunun kayması (bayrak 4)
-        if (!lensPass) seaT = (seaT + lastDt * 0.02f) % 10f
+        seaT = (seaT + lastDt * 0.02f) % 10f
         val a = cityParts
         for (c in a) {
             val b = c.box!!
@@ -1421,13 +1421,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     private var fovNow = 72f
     private var dotK = 0f
-    private var frameNo = 0
-    /** Camın içi çizilirken: görünmeyen askerlerin süresi öbür geçişe kalır. */
-    private var lensPass = false
-    private val lensVp = FloatArray(16)
     private var lensOn = false
-    /** Dürbün takılıyken çevrenin görüş açısı. */
-    private val GOZ_DIS = 64f
 
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
@@ -1447,12 +1441,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val tk = if (p.alive && p.air == 0 && p.landT <= 0f && game.phase != Game.MENU) game.tpK else 0f
         val scope = game.scoped && p.alive && game.spec == null
         // Omuzdan göze inerken görüş yavaşça daralır; dürbün ancak kamera göze varınca açılır
-        val want = if (scope) GOZ_DIS else if (game.aiming) (if (game.optic(p) >= 1) 60f else game.aimFov()) * (1f - tk) + 82f * tk else 72f + 10f * tk
+        val want = if (scope) game.aimFov() else if (game.aiming) (if (game.optic(p) >= 1) 60f else game.aimFov()) * (1f - tk) + 82f * tk else 72f + 10f * tk
         fovNow = if (game.phase == Game.MENU) want else fovNow + (want - fovNow) * min(1f, dt * 20f)
         val fov = fovNow
         val farZ = if (wd.id == World.ADA) 1400f else if (wd.id >= World.LIMAN) 320f else 150f
-        // Dürbünde önce camın içi yakınlaştırılarak çizilir, sonra çevresi olağan görüşle
-        Matrix.perspectiveM(proj, 0, (if (scope) game.aimFov() else fov) / aspect.coerceAtLeast(1f) * 1.25f, aspect, if (p.air > 0) 0.3f else 0.08f, farZ)
+        // Dürbünde bütün görüntü birlikte yakınlaşır: camın içi ile çevresi kesintisiz sürer, büyüteç gibi durmaz
+        Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, if (p.air > 0) 0.3f else 0.08f, farZ)
         // 1x takılıyken göz cama yaklaşır
         dotK += ((if (game.aiming && game.optic(p) == 0) 1f else 0f) - dotK) * min(1f, dt * 14f)
         Matrix.perspectiveM(projVm, 0, 52f - 17f * dotK, aspect, 0.01f, 10f)
@@ -1507,24 +1501,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
 
         GLES20.glUseProgram(prog)
-        frameNo++
         lensOn = scope
-        if (scope) {
-            System.arraycopy(vp, 0, lensVp, 0, 16)
-            val r = Weapons.LENS[game.optic(p).coerceIn(1, 5)] * 1.05f * scrH * 0.5f
-            GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
-            GLES20.glScissor((scrW * 0.5f - r).toInt(), (scrH * 0.5f - r).toInt(), (r * 2f).toInt() + 1, (r * 2f).toInt() + 1)
-            lensPass = true
-            scene(ex, eyeY, ez, dt, spec)
-            lensPass = false
-            GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
-            GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
-            Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, 0.08f, farZ)
-            Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-            aimFrustum(ex, eyeY, ez)
-            lensMask()
-            flashN = 0
-        }
         scene(ex, eyeY, ez, dt, spec)
         if (game.phase != Game.MENU) {
             projectDamageTexts()
@@ -1870,10 +1847,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val GAIT_V = mapOf("walk" to 1.5f, "jog" to 2.7f, "run" to 4.2f, "crouchwalk" to 1.3f)
 
     /** İskeletli asker: hıza göre yürür/koşar, eğilir, ölünce yere yığılır; elinde gerçek silah modeli. */
-    private fun drawFighter(f: Fighter, step: Float) {
-        // Dürbünde bir karede iki kez çizilebilir: hareketi bir kez ilerler
-        val dt = if (f.drawnAt == frameNo) 0f else step
-        f.drawnAt = frameNo
+    private fun drawFighter(f: Fighter, dt: Float) {
         val using = f.alive && game.bomb.user === f
         val moving = f.speedNow > 0.4f && !using && f.air == 0 && f.landT <= 0f
         val aloft = f.alive && (f.air > 0 || f.landT > 0f)
@@ -1914,13 +1888,24 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Kendi ilk yardımını arkadan izlerken yana döner: elleri ve malzeme görünür
         val show = own && game.tpOut && f.healT > 0f && !moving
         val turnTo = if (sprint && abs(way) < 2.45f) way else if (show) (if (f.healKind == 1) 0.95f else 1.15f) else 0f
-        f.bodyOff += (turnTo - f.bodyOff) * min(1f, dt * (if (aimed) 18f else if (show) 6f else 9f))
+        // Gövde koşarken yaylanarak döner: önce ağır girer, sonra hızlanır, hafifçe taşıp oturur
+        if (aimed || show || !moving) { f.bodyOff += (turnTo - f.bodyOff) * min(1f, dt * (if (aimed) 18f else if (show) 6f else 7f)); f.bodyV = 0f }
+        else {
+            val h = min(dt, 0.033f)
+            f.bodyV += ((turnTo - f.bodyOff) * 130f - 17f * f.bodyV) * h
+            f.bodyOff += f.bodyV * h
+        }
+        // Kalkışta öne atılır, dururken geriye yaslanır
+        val push = if (own || f.ai != null || f.net) ((f.speedNow - f.speedWas) / max(dt, 0.004f) * 0.03f).coerceIn(-0.16f, 0.16f) else 0f
+        f.speedWas = f.speedNow
+        f.pushK += ((if (aimed || aloft) 0f else push) - f.pushK) * min(1f, dt * 6f)
+        f.runK += ((if (sprint) 1f else if (moving && !aimed && f.crouch < 0.5f) 0.35f else 0f) - f.runK) * min(1f, dt * 7f)
         // Ateş etmiyor, nişan almıyorsa silah göğsün önünde, namlu yana ve aşağı
         val slung = !aimed && !menu && !using && f.reloadT <= 0f && !(f.rack && f.drawT > f.inT) && f.slot < 2 && !Durus.healing(f) && !(own && (game.nadeOut || game.throwT > 0f))
         // Koşarken gövde öne yatar, omuzlar adımla döner, dönüşte içe yatar; dururken yan durur
         val low = f.crouch > 0.5f
         val still = f.healT > 0f || menu || using
-        val be = if (still) 0f else if (sprint) 0.42f else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
+        val be = f.pushK + if (still) 0f else if (sprint) 0.46f else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
         val bd = if (still || !slung || moving) 0f else if (low) 0.20f else 0.42f
         f.bendE += (be - f.bendE) * min(1f, dt * (if (aimed) 16f else 8f))
         f.bendD += (bd - f.bendD) * min(1f, dt * (if (aimed) 16f else 6f))
@@ -1928,7 +1913,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var hv = head - f.lastWay
         f.lastWay = head
         if (hv > 3.1416f) hv -= 6.2832f else if (hv < -3.1416f) hv += 6.2832f
-        val bk = if (sprint) (hv / max(dt, 0.004f) * 0.07f).coerceIn(-0.20f, 0.20f) else 0f
+        val bk = if (sprint) (hv / max(dt, 0.004f) * 0.09f).coerceIn(-0.28f, 0.28f) else 0f
         f.bank += (bk - f.bank) * min(1f, dt * 7f)
         f.carry += ((if (slung) 1f else 0f) - f.carry) * min(1f, dt * (if (aimed) 20f else 8f))
         if (f.carry < 0.004f) f.carry = 0f
@@ -1964,7 +1949,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         soldier.flinchA = hk * when (f.hitPart) { 3 -> 0.12f; 1 -> 0.16f; else -> 0.27f }
         soldier.flinchHead = if (f.hitPart == 3) hk * 0.5f else hk * -0.1f
         val busy = f.alive && !aloft && !using
-        f.sway = if (busy && moving && !aimed) (if (sprint) 0.17f else 0.07f) * cos(f.animT / clip.duration * 6.2832f) else 0f
+        f.sway = if (busy && moving && !aimed) (if (sprint) 0.24f else 0.10f) * cos(f.animT / clip.duration * 6.2832f) else 0f
         // Silahın klipteki yeri; gövdenin bütün hareketleri SkinModel.bones içinde buna da işlenir
         soldier.gun(clip, f.animT, loop, soldier.grip)
         val fc0 = soldier.fadeClip
@@ -1999,8 +1984,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             }
             Matrix.translateM(model, 0, 0f, -h, 0f)
         } else {
-            Matrix.translateM(model, 0, f.x, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f) + 0.42f * f.tuck, f.z)
+            // Koşu: her adımda gövde yükselip alçalır, ağırlık basan ayağa kayar
+            val st = f.animT / clip.duration * 6.2832f
+            val run = f.runK
+            Matrix.translateM(model, 0, f.x, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f) + 0.42f * f.tuck + run * 0.028f * (0.4f - cos(st * 2f + 0.6f)), f.z)
             Matrix.rotateM(model, 0, -Math.toDegrees((if (aloft) f.airYaw else f.yaw + f.bodyOff).toDouble()).toFloat(), 0f, 1f, 0f)
+            if (run > 0.01f) Matrix.rotateM(model, 0, run * 2.6f * sin(st), 0f, 0f, 1f)
         }
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
         val ally = f.team == game.player.team
@@ -2122,6 +2111,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Durus.place(side, f.bagSeen, slungRest)
             Matrix.multiplyMM(tmp2, 0, slungBody, 0, slungBone, 0)
             Matrix.multiplyMM(model, 0, tmp2, 0, slungRest, 0)
+            // Sırttaki silah adımla hafifçe sallanır
+            if (f.runK > 0.01f && side != Durus.HIP) {
+                val a = f.animT / (soldier.clips[f.clip]?.duration ?: 1f) * 6.2832f + k
+                Matrix.rotateM(model, 0, f.runK * 2.4f * sin(a * 2f), 1f, 0f, 0f)
+                Matrix.rotateM(model, 0, f.runK * 2.0f * sin(a), 0f, 0f, 1f)
+            }
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
             drawGun(gm, vp, lod = max(1, lodAt(f.x, f.z, 3.5f, 14f)), gold = w.gold, own = f === game.player || f === game.menuMan)
             if (near(f.x, f.z)) drawOptic(w.id, game.optic(f, if (k == 0) 1 else 0), vp)
@@ -2145,7 +2140,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (i.ready) continue
             i.ready = true
             if (!surfaces.settle(i, game.world, texFiles)) { list.removeAt(k); continue }
-            if (lensPass || inView(i.x, i.y, i.z, 0.5f)) game.fx.chip(i.x, i.y, i.z, i.nx, i.ny, i.nz, i.kind)
+            if (inView(i.x, i.y, i.z, 0.5f)) game.fx.chip(i.x, i.y, i.z, i.nx, i.ny, i.nz, i.kind)
         }
         var n = 0
         var solid = 0
@@ -2713,17 +2708,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Takım arkadaşlarının başındaki isimlerin ekrandaki yeri. */
-    /** projIn'in ekrandaki yeri; dürbünde camın içine düşen nokta yakınlaştırılmış görüntüye göre, camın arkasında kalan ekran dışında. */
+    /** projIn'in ekrandaki yeri; dürbünün gövdesinin arkasında kalan nokta gösterilmez. */
     private fun toScreen() {
-        if (lensOn) {
-            val r = Weapons.LENS[game.optic(game.player).coerceIn(1, 5)]
-            Matrix.multiplyMV(projOut, 0, lensVp, 0, projIn, 0)
-            if (projOut[3] > 0.05f && hypot(projOut[0] / projOut[3] * aspect, projOut[1] / projOut[3]) < r * 0.96f) return
-            Matrix.multiplyMV(projOut, 0, vp, 0, projIn, 0)
-            if (projOut[3] > 0.05f && hypot(projOut[0] / projOut[3] * aspect, projOut[1] / projOut[3]) < r * 1.35f) projOut[3] = 0f
-            return
-        }
         Matrix.multiplyMV(projOut, 0, vp, 0, projIn, 0)
+        if (!lensOn || projOut[3] <= 0.05f) return
+        val r = Weapons.LENS[game.optic(game.player).coerceIn(1, 5)]
+        if (hypot(projOut[0] / projOut[3] * aspect, projOut[1] / projOut[3]) in r * 0.96f..r * 1.35f) projOut[3] = 0f
     }
 
     private fun projectTags() {

@@ -141,7 +141,11 @@ class Fighter {
     var sway = 0f
     /** Silahların sırtta duracağı çantanın seviyesi. */
     var bagSeen = 2
-    var drawnAt = -1
+    /** Koşunun gövdeye yansıması: yaylanma payı, dönüş hızı, kalkış/duruş eğilmesi. */
+    var runK = 0f
+    var bodyV = 0f
+    var speedWas = 0f
+    var pushK = 0f
     /** Zıpladı, henüz yere değmedi (dışarıdan bakarken bacakları toplanır). */
     var hop = false
     var tuck = 0f
@@ -538,9 +542,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Silah değiştirme: eski silah sırta gider, yenisi alınır, kurma kolu çekilip bırakılır (saniye)
         const val DRAW_OUT = 0.28f
         const val DRAW_IN = 0.56f
+        /** İlk yardım seslerinin anları (hareketin payı): hap: kapak, çalkalama, dökme, yutma; sargı: dört tur, yırtma; iğne: kapak, iki fiske, batma, basma, çekme. */
+        private val HEAL_AT = arrayOf(floatArrayOf(0.06f, 0.24f, 0.44f, 0.70f), floatArrayOf(0.13f, 0.31f, 0.49f, 0.67f, 0.86f), floatArrayOf(0.03f, 0.12f, 0.17f, 0.335f, 0.40f, 0.72f))
         /** Paraşüt türünde kurma yoktur; silah omzun üstünden sırta gidip gelir. */
-        const val DROP_OUT = 0.44f
-        const val DROP_IN = 0.94f
+        const val DROP_OUT = 0.60f
+        const val DROP_IN = 1.24f
         fun rackLen(w: Weapon) = if (w.slot >= 2) 0f else if (w.scope) 1.0f else 0.62f
         /** Kolun çekildiği ve bırakıldığı an (kurma süresinin oranı; çizimdeki hareketle aynı: Renderer.rackPose). */
         private val RACK = floatArrayOf(0.30f, 0.47f)
@@ -3848,8 +3854,6 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.reloadT = 0f
         f.healKind = k
         f.healT = Hava.MED_TIME[k]
-        val v = healVol(f)
-        if (v > 0.03f) sounds.heal(k, v)
     }
 
     private fun healVol(f: Fighter) = if (f === player) 0.8f else 0.35f * (1f - earDist(f.x, f.z) / 9f)
@@ -3874,6 +3878,15 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (f.hp >= 100f) f.regen = 0f
         }
         if (f.healT <= 0f) return
+        // Her el hareketinin sesi tam o anda çıkar; bırakılınca gerisi hiç duyulmaz
+        val kind = f.healKind
+        if (kind in 0..2) {
+            val len = Hava.MED_TIME[kind]
+            val a = (len - f.healT - Durus.PUT) / (len - Durus.PUT)
+            val b = (len - f.healT + dt - Durus.PUT) / (len - Durus.PUT)
+            val at = HEAL_AT[kind]
+            for (i in at.indices) if (a < at[i] && b >= at[i]) { val v = healVol(f); if (v > 0.03f) sounds.heal(kind, i, v) }
+        }
         f.healT -= dt
         if (f.net) { f.healT = max(0.02f, f.healT); return }
         if (f.healT > 0f) return
@@ -5018,8 +5031,6 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.healKind = s.heal
             f.healT = Hava.MED_TIME[s.heal]
             f.reloadT = 0f
-            val a = healVol(f)
-            if (a > 0.03f) sounds.heal(s.heal, a)
         } else if (s.heal < 0 && f.healKind >= 0) stopHeal(f)
     }
 

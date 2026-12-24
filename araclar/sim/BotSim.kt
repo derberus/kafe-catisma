@@ -41,7 +41,7 @@ class Sounds {
     fun bulletPass(volume: Float) { said.merge(81, 1, Int::plus) }
     fun bulletHit(volume: Float) { said.merge(82, 1, Int::plus) }
     fun crate(volume: Float) { said.merge(73, 1, Int::plus) }
-    fun heal(kind: Int, volume: Float) { said.merge(74 + kind, 1, Int::plus) }
+    fun heal(kind: Int, step: Int, volume: Float) { said.merge(74 + kind, 1, Int::plus) }
     fun mission(what: Int) { said.merge(20 + what, 1, Int::plus) }
     fun beep(volume: Float, rate: Float) { said.merge(30, 1, Int::plus) }
     fun announce(winner: Int) { said.merge(10 + winner, 1, Int::plus) }

@@ -36,9 +36,16 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         soldier.bendY = f.bank
         soldier.bendHead = 0.75f
         soldier.bendLook = 0.8f
+        // Omuz ve kalça klipten ayrı çalışır: silah adımın biraz ardından salınır
+        val st = f.animT / (soldier.clips[f.clip]?.duration ?: 1f) * 6.2832f
         val sw = f.drawT >= 0f && f.drawT < f.inT && f.healT <= 0f
+        if (sw) twist(f)
         if (f.carry > 0.002f) {
             put(if (shown.id == 0 || shown.id == 6) LOW else PORT)
+            soldier.carryP[0] += f.runK * 0.022f * sin(st - 0.7f)
+            soldier.carryP[1] += f.runK * 0.020f * sin(st * 2f - 0.9f)
+            soldier.carryZ += f.runK * 5f * sin(st - 0.7f)
+            soldier.carryX += f.runK * 3f * sin(st * 2f - 0.9f)
             soldier.carryK = smooth(f.carry)
             soldier.carryL = if (shown.id == 0 || shown.id == 6) 0f else 1f
         }
@@ -164,7 +171,38 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         knot(m, side, bag, i, g0, ka)
         knot(m, side, bag, i + 1, g0, kb)
         val k = ((u - a) / (b - a)).coerceIn(0f, 1f)
-        blend(ka, kb, smooth(k) * 0.6f + k * 0.4f, o)
+        // Yalnız başta ve sonda yavaşlar; ara duruşlarda durmadan, kıvrılarak geçer
+        val e = if (i == 0 && n > 0) k * k * (1.6f - 0.6f * k) else if (i == n) 1f - (1f - k) * (1f - k) * (1f + 0.6f * k) else k
+        blend(ka, kb, e, o)
+        if (n == 0) return
+        // Yer: komşu duruşlardan geçen yumuşak eğri (Catmull-Rom)
+        for (r in 0..2) { q1[r] = ka[12 + r]; q2[r] = kb[12 + r] }
+        if (i > 0) { knot(m, side, bag, i - 1, g0, ka); for (r in 0..2) q0[r] = ka[12 + r] } else for (r in 0..2) q0[r] = q1[r]
+        if (i < n) { knot(m, side, bag, i + 2, g0, kb); for (r in 0..2) q3[r] = kb[12 + r] } else for (r in 0..2) q3[r] = q2[r]
+        for (r in 0..2) {
+            val t1 = (q2[r] - q0[r]) * 0.5f
+            val t2 = (q3[r] - q1[r]) * 0.5f
+            val d = q2[r] - q1[r]
+            o[12 + r] = q1[r] + e * (t1 + e * (3f * d - 2f * t1 - t2 + e * (t1 + t2 - 2f * d)))
+        }
+    }
+    private val q0 = FloatArray(3)
+    private val q1 = FloatArray(3)
+    private val q2 = FloatArray(3)
+    private val q3 = FloatArray(3)
+
+    /** Silah değiştirirken gövde de çalışır: çalışan omuz geri döner, öbürü öne gelir, sırt hafif eğilir, baş omza bakar. */
+    private fun twist(f: Fighter) {
+        val old = f.oldGun
+        val out = old != null && f.drawT <= f.outT
+        val u = if (out) f.drawT / f.outT else ((f.drawT - f.outT) / (f.inT - f.outT)).coerceIn(0f, 1f)
+        val side = sideOf(f, if (out) old!! else f.weapon)
+        val k = sin(3.1416f * (if (out) u.coerceIn(0f, 1f) else 1f - u * u)).coerceAtLeast(0f)
+        val sg = if (side == LEFT) -1f else 1f
+        soldier.bendD += sg * k * (if (side == HIP) 0.14f else 0.34f)
+        soldier.bendE += k * (if (side == HIP) 0.05f else 0.10f)
+        soldier.bendY -= sg * k * 0.09f
+        soldier.bendLook = 0.8f - 0.5f * k
     }
 
     private fun knot(m: FloatArray, side: Int, bag: Int, i: Int, g: FloatArray, o: FloatArray) {
