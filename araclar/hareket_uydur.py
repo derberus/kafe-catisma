@@ -101,6 +101,11 @@ def adim(d, yon, k, kal_y, ince=1., don=.6):
     return out
 def uydur(isim, adlar, yon, hiz, hedef_v, kal_y=0., ince=1., don=.6):
     d, n = sec(adlar, yon, hiz); d['duz'] = {}
+    if yon in (0, 180):
+        # Sol ve sağ adım eşitlenir (aynadaki yarım döngüyle ortalama): sürekli tekrar edince topallamaz
+        E = d['C']; es = lambda k: k if k == 'gb' else k[0] + ('r' if k[1] == 'l' else 'l')
+        fark = max(np.linalg.norm(E[k] - np.roll(E[es(k)] * [-1, 1, 1], N // 2, 0), axis=1).max() for k in ('al', 'ar'))
+        d['C'] = {k: (E[k] + np.roll(E[es(k)] * [-1, 1, 1], N // 2, 0)) / 2 for k in E}; print(f'   sol-sag farki en cok {fark:.2f} m, esitlendi')
     for s in 'lr':
         h = d['C']['t' + s] - d['C']['a' + s]; e = np.degrees(np.arcsin(h[:, 1] / np.linalg.norm(h, axis=1))); al_ = np.argsort(d['C']['t' + s][:, 1] + d['C']['a' + s][:, 1])[:N // 4]; d['duz'][s] = float(np.median(e[al_]))
         d['C']['a' + s][:, 1] -= np.sort(d['C']['a' + s][:, 1])[:N // 5].mean()
