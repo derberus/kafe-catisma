@@ -474,12 +474,14 @@ class Menu(private val context: Context, private val game: Game, private val pre
             "PARAŞÜT" to "Haritaya dokunup yer işaretle, ATLA, süzül; gazdan kaç, dumanlı sandığı aç"
         )
         for ((i, q) in t.withIndex()) {
-            val y = 116f + i * 77f
-            r.set(70f, y, vw - 70f, y + 68f)
+            val y = 112f + i * 73f
+            r.set(70f, y, vw - 70f, y + 65f)
             slab(c, r, DARK, ORANGE, (ease((pageT - i * 0.04f) / 0.3f) - 1f) * 300f)
-            say(c, q.first, 104f, y + 46f, 31f, Color.rgb(255, 176, 92))
-            fit(c, q.second, 440f, y + 45f, 28f, vw - 560f, Color.rgb(236, 240, 246))
+            say(c, q.first, 104f, y + 44f, 31f, Color.rgb(255, 176, 92))
+            fit(c, q.second, 440f, y + 43f, 28f, vw - 560f, Color.rgb(236, 240, 246))
         }
+        // Kaynak gösterme koşulu (CC BY 4.0)
+        fit(c, "Hareket kayıtları: The 100STYLE Dataset - Ian Mason (CC BY 4.0, uyarlandı)  •  CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu", 72f, 876f, 20f, vw - 144f, GREY)
     }
 
     private fun drawExit(c: Canvas) {

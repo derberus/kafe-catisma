@@ -178,6 +178,8 @@ class Fighter {
     /** Bacakların gövdeye göre dönüklüğü (yana yürürken) ve geri geri yürüyüş. */
     var legYaw = 0f
     var backward = false
+    /** Gövdeye göre gidilen taraf: 0 ileri, 1 sağ, 2 geri, 3 sol (her birinin kendi adımları var). */
+    var side4 = 0
     val alive get() = hp > 0f
 
     val weapon: Weapon get() = if (slot == 3) Weapons.fist else if (slot == 2) Weapons.knife else if (slot == 1) primary ?: side else side
