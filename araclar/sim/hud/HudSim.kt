@@ -64,6 +64,14 @@ object HudSim {
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == 0.8f, "yer kaydedildi ${ctx.getSharedPreferences("", 0).m}")
         tap(1200f, 725f)
 
+        // Arama sürerken, komşu taramasının ortasında kurulan oda da hemen bulunmalı
+        run {
+            val a = Net(); a.search(); Thread.sleep(1150)
+            val o = Net(); o.name = "Gec"; o.host(World.LIMAN, Game.BOMB, 3, 1); val t0 = System.nanoTime()
+            while (a.found.isEmpty() && System.nanoTime() - t0 < 6_000_000_000L) Thread.sleep(20)
+            val ms = (System.nanoTime() - t0) / 1_000_000L; Thread.sleep(3500)
+            ok(ms < 1500, "gec kurulan oda $ms ms (tarama ${a.sweepMs} ms)"); a.leave(); o.leave(); Thread.sleep(200)
+        }
         // Arkadaşla oyna: arama, oda, lobi
         run {
             tap(850f, 350f); hud.menu.settle(); ok(hud.menu.page == Menu.FRIENDS, "arkadasla sayfasi"); shot("50_ara_bos")

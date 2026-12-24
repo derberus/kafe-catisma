@@ -438,8 +438,38 @@ class Net {
                 val k = w.toInt()
                 if (k < 65536) put(InetAddress.getByAddress(byteArrayOf(b[0], b[1], (k shr 8).toByte(), k.toByte())))
             }
-            // Bazı modemler toplu yayını iletmez: komşu adreslere tek tek sorulur
-            if (turn % 3 == 1) for (i in 1..254) { if (!searching) return; put(InetAddress.getByAddress(byteArrayOf(b[0], b[1], b[2], i.toByte()))) }
+            if (turn % 3 == 1) sweep(b, q)
+        }
+    }
+
+    @Volatile private var sweeping = false
+    /** Son komşu taramasının süresi (ms). */
+    @Volatile var sweepMs = 0L
+
+    /**
+     * Bazı modemler toplu yayını iletmez: komşu adreslere tek tek sorulur. Olmayan adreslere gönderim
+     * saniyelerce bekletebilir; asıl aramayı durdurmasın diye kendi işinde ve kendi soketiyle çalışır.
+     */
+    private fun sweep(b: ByteArray, q: ByteArray) {
+        if (sweeping) return
+        sweeping = true
+        thread(isDaemon = true, name = "ag-tara") {
+            val t0 = System.nanoTime()
+            try {
+                DatagramSocket().use { u ->
+                    u.soTimeout = 1
+                    for (i in 1..254) {
+                        if (!searching) break
+                        val a = InetAddress.getByAddress(byteArrayOf(b[0], b[1], b[2], i.toByte()))
+                        for (n in UDP_PORTS) try { u.send(DatagramPacket(q, q.size, a, n)) } catch (e: Exception) {}
+                        if (i % 4 == 0) hear(u)
+                    }
+                    sweepMs = (System.nanoTime() - t0) / 1_000_000L
+                    u.soTimeout = 100
+                    for (i in 0 until 8) if (searching) hear(u)
+                }
+            } catch (e: Exception) {}
+            sweeping = false
         }
     }
 
