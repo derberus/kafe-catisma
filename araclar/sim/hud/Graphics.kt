@@ -13,7 +13,10 @@ object Color {
     fun argb(a: Int, r: Int, g: Int, b: Int) = (a shl 24) or (r shl 16) or (g shl 8) or b
     fun rgb(r: Int, g: Int, b: Int) = argb(255, r, g, b)
 }
-class Typeface { companion object { val DEFAULT_BOLD = Typeface() } }
+class Typeface(val f: Font) { companion object {
+    val DEFAULT_BOLD = Typeface(Font(Font.SANS_SERIF, Font.BOLD, 100)); val DEFAULT = Typeface(Font(Font.SANS_SERIF, Font.PLAIN, 100))
+    fun createFromAsset(a: android.content.Assets, p: String) = Typeface(a.open(p).use { Font.createFont(Font.TRUETYPE_FONT, it) })
+} }
 class RectF(@JvmField var left: Float = 0f, @JvmField var top: Float = 0f, @JvmField var right: Float = 0f, @JvmField var bottom: Float = 0f) {
     fun set(l: Float, t: Float, r: Float, b: Float) { left = l; top = t; right = r; bottom = b }
     fun contains(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
@@ -64,7 +67,7 @@ class Paint(flags: Int = 0) {
     var textAlign = Align.LEFT
     var typeface: Typeface? = null
     fun setShadowLayer(r: Float, x: Float, y: Float, c: Int) {}
-    fun font(): Font = Font(Font.SANS_SERIF, if (typeface != null) Font.BOLD else Font.PLAIN, 100).deriveFont(textSize)
+    fun font(): Font = (typeface ?: Typeface.DEFAULT).f.deriveFont(textSize)
     fun measureText(s: String): Float = font().getStringBounds(s, java.awt.font.FontRenderContext(null, true, true)).width.toFloat()
 }
 class Canvas(val g: Graphics2D, val w: Int, val h: Int) {

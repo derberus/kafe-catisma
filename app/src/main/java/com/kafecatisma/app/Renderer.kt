@@ -312,7 +312,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     vec2 uv = an.y > 0.6 ? vW.xz : (an.x > an.z ? vW.zy : vW.xy);
                     float d1 = texture2D(uKum, uv * 0.83).g;
                     float d2 = texture2D(uTop, uv * 0.19 + 0.3).g;
-                    base *= (0.76 + 0.41 * d1) * (0.80 + 0.59 * d2);
+                    base *= mix(1.0, (0.76 + 0.41 * d1) * (0.80 + 0.59 * d2), uGer > 1.5 ? 0.30 : 1.0);
                 }
             }
             #ifndef DOLU
@@ -416,9 +416,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (us < 9.0 && (m == 13.0 || m == 20.0 || m == 22.0)) {
                 vec3 ad = abs(n);
                 vec2 du = ad.y > 0.6 ? vW.xz : (ad.x > ad.z ? vW.zy : vW.xy);
-                base *= 1.0 + (texture2D(uKum, du * 1.9).g * 1.715 - 1.0) * 0.5 * (1.0 - smoothstep(2.0, 9.0, us));
+                base *= 1.0 + (texture2D(uKum, du * 1.9).g * 1.715 - 1.0) * (uGer > 1.5 ? 0.28 : 0.5) * (1.0 - smoothstep(2.0, 9.0, us));
             }
-            if (uGer > 0.5) base = min(base * base, vec3(1.0));
+            if (uGer > 1.5) base = base * base * 0.70;
+            else if (uGer > 0.5) base = min(base * base, vec3(1.0));
             vec3 V = normalize(uCam - vW);
             // Kafenin içi tavan lambalarıyla, dışarısı güneş ve gökyüzüyle aydınlanır
             #ifdef ACIK
@@ -453,6 +454,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     else if (uInH < 4.0 && vW.y < 1.0) base *= vec3(0.40, 0.42, 0.46);
                     else if (uInH < 4.0 && vW.y < 1.05) base = vec3(0.20, 0.20, 0.21);
                 }
+                if (uGer > 0.5) {
+                    // Lamba altı: sıcak ışık, köşeler derin; pencereden giren güneş çok daha parlak
+                    lit = lit * (0.55 + 0.75 * lit) * 1.75;
+                    sunL *= 2.6;
+                }
                 col = base * (vec3(1.0, 0.97, 0.92) * lit + sunL * 0.7) + vec3(1.0, 0.97, 0.9) * sp * spec;
             } else
             #endif
@@ -462,8 +468,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 vec3 amb = mix(vec3(0.52, 0.48, 0.44), vec3(0.60, 0.65, 0.74), n.y * 0.5 + 0.5) * (0.48 + 0.52 * ao);
                 if (uGer > 0.5) {
                     // Gölgeler gökyüzünden mavi, yerden sıcak ışık alır; güneş gölgeden kat kat parlaktır
-                    amb = mix(vec3(0.50, 0.43, 0.33), vec3(0.74, 0.88, 1.12), n.y * 0.5 + 0.5) * (0.25 + 0.75 * ao);
-                    sunL = vec3(3.35, 3.02, 2.50) * ndl * sh * (leaf > 0.5 ? 0.62 : 1.0);
+                    amb = mix(vec3(0.50, 0.43, 0.33), vec3(0.74, 0.88, 1.12), n.y * 0.5 + 0.5) * (0.25 + 0.75 * ao) * (uGer > 1.5 ? 1.2 : 1.0);
+                    sunL = (uGer > 1.5 ? vec3(3.75, 3.12, 2.30) : vec3(3.35, 3.02, 2.50)) * ndl * sh * (leaf > 0.5 ? 0.62 : 1.0);
                     // Işığın yaprağın içinden geçmesi
                     if (leaf > 0.5) sunL += vec3(0.75, 0.80, 0.30) * sh * pow(max(dot(-V, uSun), 0.0), 3.0);
                 }
@@ -490,7 +496,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             float fd = dot(fl, fl) + 0.0001;
             col += base * uFlC * (0.3 + 0.7 * max(dot(n, fl * inversesqrt(fd)), 0.0)) / (1.0 + fd * uFl.w);
             if (uGer > 0.5) {
-                col = mix(vec3(dot(col, vec3(0.30, 0.59, 0.11))), col, 0.80) * 0.56;
+                col = max(mix(vec3(dot(col, vec3(0.30, 0.59, 0.11))), col, uGer > 1.5 ? 1.10 : 0.80), 0.0) * (uGer > 1.5 ? 0.66 : 0.56);
                 col = sqrt(clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0));
             }
             gl_FragColor = vec4(col, 1.0);
@@ -831,7 +837,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         skyTex = load("sky", "sky2.jpg", false)
         // Zehirli Ada fotoğraf gibi ışıklanır: toprak ve kum dokuları 3. ve 4. birimde durur
         val real = world.id == World.ADA
-        val topTex = if (real) load("toprak5", "toprak5.jpg") else 0
+        val topTex = load("toprak5", "toprak5.jpg")
         val kumTex = load("kum5", "kum5.jpg")
         cityParts = ModelLoader.loadCity(app, CITY[world.id]) { give(it) }.toTypedArray()
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -858,7 +864,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform3f(GLES20.glGetUniformLocation(pr, "uSun"), SUN[0], SUN[1], SUN[2])
             GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(pr, "uShM"), 1, false, shMat, 0)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uShOn"), shOn)
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uGer"), if (real) 1f else 0f)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uGer"), if (real) 1f else 2f)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uTop"), 3)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uDesen"), 5)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uKum"), 4)
@@ -1194,7 +1200,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun makeShades(world: World) {
         for (s in shades.values) GLES20.glDeleteProgram(s.prog)
         shades.clear()
-        var head = if (world.id == World.ADA) "#define uGer 1.0\n#define GER\n" else "#define uGer 0.0\n#define GER\n"
+        var head = if (world.id == World.ADA) "#define uGer 1.0\n#define GER\n" else "#define uGer 2.0\n#define GER\n"
         if (world.indoor[2] <= 0f) head += "#define ACIK\n"
         val kinds = java.util.TreeSet<Int>()
         kinds.add(13)
@@ -1495,7 +1501,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform3f(l[4], fl[4], fl[4] * 0.68f, fl[4] * 0.36f)
             // Yükseldikçe sis seyrelir: uçaktan adanın tamamı görünür
             val hy = if (wd.id == World.ADA) ((eyeY - 8f) / 40f).coerceIn(0f, 1f) else 0f
-            if (wd.id == World.ADA) GLES20.glUniform3f(l[5], 20f + 60f * hy + max(0f, eyeY - 60f), 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 130f, 0.75f)
+            if (wd.id == World.ADA) GLES20.glUniform3f(l[5], 20f + 60f * hy + max(0f, eyeY - 60f), 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 300f, 0.75f)
             GLES20.glUniform3f(l[6], 0.74f, 0.81f, 0.90f)
             if (wd.id == World.ADA) GLES20.glUniform4f(l[7], Hava.CX, Hava.CZ, Hava.GAS_R, 0.55f - 0.30f * hy) else GLES20.glUniform4f(l[7], 0f, 0f, 1e4f, 0f)
         }

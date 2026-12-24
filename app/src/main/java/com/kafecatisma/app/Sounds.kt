@@ -349,7 +349,7 @@ class Sounds(context: Context) {
         magOut(rate)
     }
 
-    fun release() { introStop(); pool.release() }
+    fun release() { introStop(); musicStop(); pool.release() }
 
     /** Açılış sesinin şu anki saniyesi; çalmıyorsa -1. Animasyon bu saati izler, ses ile görüntü ayrılmaz. */
     fun introAt(): Float = try { intro?.let { if (it.isPlaying) it.currentPosition / 1000f else -1f } ?: -1f } catch (_: Exception) { -1f }
@@ -366,6 +366,29 @@ class Sounds(context: Context) {
     fun introStop() {
         val p = intro ?: return
         intro = null
+        try { p.release() } catch (_: Exception) {}
+    }
+
+    private var lobby: android.media.MediaPlayer? = null
+    private var lobbyHold = false
+    /** Lobi müziği (araclar/build_lobi.py): k 0..1 ses; 0'da durur. */
+    fun music(k: Float) {
+        if (lobbyHold) return
+        try {
+            if (k <= 0f) { lobby?.let { if (it.isPlaying) it.pause() }; return }
+            val p = lobby ?: (android.media.MediaPlayer.create(app, R.raw.m_lobi) ?: return).also { it.isLooping = true; lobby = it }
+            p.setVolume(k * k * 0.6f, k * k * 0.6f)
+            if (!p.isPlaying) p.start()
+        } catch (_: Exception) { musicStop() }
+    }
+    /** Uygulama arka plana geçince susar, dönünce kaldığı yerden sürer. */
+    fun musicHold(on: Boolean) {
+        lobbyHold = on
+        if (on) try { lobby?.let { if (it.isPlaying) it.pause() } } catch (_: Exception) { musicStop() }
+    }
+    private fun musicStop() {
+        val p = lobby ?: return
+        lobby = null
         try { p.release() } catch (_: Exception) {}
     }
 

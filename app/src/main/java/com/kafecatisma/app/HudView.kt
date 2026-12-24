@@ -25,6 +25,7 @@ import kotlin.math.sin
 class HudView(context: Context, private val game: Game) : View(context) {
 
     private var scale = 1f
+    private val fontReady = Yazi.load(context)
     private var vw = 1600f
     private val input = game.input
 
@@ -37,11 +38,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 34f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Yazi.bold
         textAlign = Paint.Align.CENTER
         setShadowLayer(4f, 0f, 2f, Color.BLACK)
     }
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Yazi.thin
         color = Color.argb(230, 255, 255, 255)
         textSize = 26f
         textAlign = Paint.Align.CENTER
@@ -50,7 +52,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 64f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Yazi.bold
         textAlign = Paint.Align.CENTER
         setShadowLayer(6f, 0f, 3f, Color.BLACK)
     }
@@ -92,6 +94,22 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val prefs = context.getSharedPreferences("ayarlar", Context.MODE_PRIVATE)
     private var settingsOpen = false
     private val bBuzz = RectF()
+    private val bMusic = RectF()
+    private var musicOn = true
+    private var musicK = 0f
+    private var musicAt = 0L
+    /** Lobi müziğinin sesi (0..1): menüde yavaşça açılır, maç yüklenirken kısılır. */
+    var onMusic: ((Float) -> Unit)? = null
+    private fun music() {
+        val now = System.nanoTime()
+        val dt = if (musicAt == 0L) 0f else min(0.1f, (now - musicAt) / 1e9f)
+        musicAt = now
+        val on = musicOn && game.phase == Game.MENU && menu.introT < 0f && game.loading <= 0 && !game.netWait
+        val k = if (on) min(1f, musicK + dt / 2.5f) else max(0f, musicK - dt / 0.8f)
+        if (k == musicK && k == 0f) return
+        musicK = k
+        onMusic?.invoke(k)
+    }
     private val career = game.career ?: Career(object : Career.Store {
         override fun get(key: String, def: Float) = prefs.getFloat(key, def)
         override fun put(values: Map<String, Float>) { val e = prefs.edit(); for ((k, v) in values) e.putFloat(k, v); e.apply() }
@@ -108,6 +126,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         game.lookSens = prefs.getFloat("bakma", 1f)
         game.aimSens = prefs.getFloat("nisan", 1f)
         game.buzzOn = prefs.getFloat("titresim", 1f) > 0.5f
+        musicOn = prefs.getFloat("muzik", 1f) > 0.5f
         game.thirdPerson = prefs.getFloat("sahis3", 1f) > 0.5f
         for (w in Weapons.all) game.myOptic[w.id] = prefs.getFloat("durbun_${w.id}", game.myOptic[w.id].toFloat()).toInt().coerceIn(-1, 5)
         game.onOptic = { id, k -> prefs.edit().putFloat("durbun_$id", k.toFloat()).apply() }
@@ -219,6 +238,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
         bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
         bBuzz.set(vw / 2f + 212f, 152f, vw / 2f + 434f, 214f)
+        bMusic.set(vw / 2f - 434f, 152f, vw / 2f - 212f, 214f)
         bEdit.set(vw / 2f - 240f, 548f, vw / 2f + 240f, 618f)
         bEditOk.set(vw / 2f - 310f, 12f, vw / 2f - 10f, 88f)
         bEditReset.set(vw / 2f + 10f, 12f, vw / 2f + 310f, 88f)
@@ -454,6 +474,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 if (game.buzzOn) game.onBuzz?.invoke(60, 180)
                 return
             }
+            if (bMusic.contains(x, y)) {
+                musicOn = !musicOn
+                prefs.edit().putFloat("muzik", if (musicOn) 1f else 0f).apply()
+                game.uiClick()
+                return
+            }
             if (bEdit.contains(x, y)) { editOpen = true; return }
             for (k in 0..1) {
                 val r = sliders[k]
@@ -677,6 +703,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawRect(vw / 2f - 450f, 124f, vw / 2f + 450f, 131f, fill)
         c.drawText("AYARLAR", vw / 2f, 200f, big)
         button(c, bBuzz, if (game.buzzOn) "TİTREŞİM: AÇIK" else "TİTREŞİM: KAPALI", if (game.buzzOn) Color.argb(230, 40, 120, 60) else Color.argb(240, 70, 74, 84), 21f)
+        button(c, bMusic, if (musicOn) "MÜZİK: AÇIK" else "MÜZİK: KAPALI", if (musicOn) Color.argb(230, 40, 120, 60) else Color.argb(240, 70, 74, 84), 21f)
         val labels = arrayOf("Bakma hassasiyeti", "Nişan / dürbün hassasiyeti")
         val vals = floatArrayOf(game.lookSens, game.aimSens)
         for (k in 0..1) {
@@ -747,6 +774,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     // ================= Çizim =================
 
     override fun onDraw(c: Canvas) {
+        music()
         c.save()
         c.scale(scale, scale)
         when (game.phase) {
@@ -2121,12 +2149,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
     // büyüme efekti tuvali ölçekleyerek yapılır; gölge yerine ucuz siyah kontur.
     private val dmgFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 46f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Yazi.bold
         textAlign = Paint.Align.CENTER
     }
     private val dmgEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 46f
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Yazi.bold
         textAlign = Paint.Align.CENTER
         style = Paint.Style.STROKE
         strokeWidth = 5f

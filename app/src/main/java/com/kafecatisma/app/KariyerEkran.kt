@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Typeface
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -20,8 +19,8 @@ class CareerView(private val context: Context, private val game: Game, val caree
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pic = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-    private val thin = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Yazi.bold }
+    private val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Yazi.thin }
     private val path = Path()
     private val r = RectF()
     private val tiles = HashMap<String, Bitmap>()

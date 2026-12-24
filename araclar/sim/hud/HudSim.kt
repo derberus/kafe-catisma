@@ -50,7 +50,10 @@ object HudSim {
         tap(285f, 733f); shot("0_cikis"); tap(1150f, 545f); ok(!bye && hud.menu.page == Menu.HOME, "vazgec"); hud.back(); tap(850f, 545f); ok(bye, "cikis"); tap(1150f, 545f)
 
         // Ayarlardan düğme taşıma: ateşi yukarı, zıplamayı sola
+        var mk = 0f; hud.onMusic = { mk = it }
+        repeat(40) { Thread.sleep(80); shot("0_menu") }; ok(mk > 0.95f, "lobi muzigi acildi $mk")
         tap(285f, 549f); shot("1_ayarlar")
+        tap(677f, 183f); repeat(14) { Thread.sleep(80); shot("1_ayarlar_muzik") }; ok(mk == 0f, "muzik kapandi $mk"); tap(677f, 183f)
         tap(1000f, 580f)
         shot("2_duzenle")
         down(1795f, 615f); moveTo(1700f, 480f); moveTo(1600f, 420f); shot("3_suruklerken"); up()

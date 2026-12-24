@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -17,8 +16,8 @@ class LobbyView(private val game: Game, private val prefs: SharedPreferences, pr
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pic = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-    private val thin = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Yazi.bold }
+    private val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Yazi.thin }
 
     private val ORANGE = Color.rgb(255, 132, 24)
     private val DARK = Color.argb(205, 16, 19, 26)

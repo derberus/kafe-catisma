@@ -87,6 +87,7 @@ class MainActivity : Activity() {
         hud.menu.onExit = { finishAndRemoveTask() }
         hud.menu.onIntro = { on -> if (on) sounds.introStart() else sounds.introStop() }
         hud.menu.introClock = sounds::introAt
+        hud.onMusic = sounds::music
         hud.menu.lobby.onAsk = ::ask
         // Oda kurulunca telefon ağdaki aramaları duyabilsin
         @Suppress("DEPRECATION")
@@ -137,12 +138,14 @@ class MainActivity : Activity() {
         super.onPause()
         glView.onPause()
         sounds.introStop()
+        sounds.musicHold(true)
         game.input.fire = false
     }
 
     override fun onResume() {
         super.onResume()
         glView.onResume()
+        sounds.musicHold(false)
     }
 
     override fun onDestroy() {

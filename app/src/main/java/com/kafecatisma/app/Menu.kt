@@ -16,6 +16,19 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+/** Oyunun yazı tipi (araclar/build_yazi.py): dar ve sert, savaş oyunlarına uygun. Açılamazsa telefonunki kullanılır. */
+object Yazi {
+    var bold: Typeface = Typeface.DEFAULT_BOLD
+        private set
+    var thin: Typeface = Typeface.DEFAULT
+        private set
+    fun load(c: Context): Boolean = try {
+        bold = Typeface.createFromAsset(c.assets, "yazi/kalin.ttf")
+        thin = Typeface.createFromAsset(c.assets, "yazi/ince.ttf")
+        true
+    } catch (_: RuntimeException) { false }
+}
+
 /**
  * Açılış animasyonu, ana menü, oyun kurma sayfası ve yükleme ekranı. Ölçüler HudView ile aynı: yükseklik 900, genişlik vw.
  * Yazı ve harf resimleri: araclar/build_logo.py; açılışın sesi: araclar/build_intro.py.
@@ -71,8 +84,8 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
     private val pic = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val font = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-    private val thin = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val font = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Yazi.bold }
+    private val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Yazi.thin }
     private val path = Path()
     private val r = RectF()
 
