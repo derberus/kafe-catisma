@@ -173,7 +173,7 @@ class LobbyView(private val game: Game, private val prefs: SharedPreferences, pr
         }
         for ((i, r) in rooms.withIndex()) {
             val q = rows[i]
-            box(c, q, DARK, if (r.playing) Color.GRAY else ORANGE)
+            box(c, q, DARK, if (r.playing) Color.rgb(130, 136, 146) else ORANGE)
             say(c, r.name, q.left + 30f, q.top + 46f, 38f, w = q.width() - 330f)
             say(c, World.NAMES[r.map] + "  •  " + Game.MODE_NAMES[r.mode] + "  •  " + r.count + " / " + Net.MAX + " kişi", q.left + 30f, q.top + 84f, 25f, GREY, w = q.width() - 330f, p = thin)
             say(c, if (r.playing) "MAÇTA" else "KATIL", q.right - 30f, q.centerY() + 14f, 38f, if (r.playing) GREY else Color.rgb(140, 230, 150), Paint.Align.RIGHT)
