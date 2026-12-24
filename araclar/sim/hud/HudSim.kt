@@ -61,6 +61,27 @@ object HudSim {
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == 0.8f, "yer kaydedildi ${ctx.getSharedPreferences("", 0).m}")
         tap(1200f, 725f)
 
+        // Arkadaşla oyna: arama, oda, lobi
+        run {
+            tap(850f, 350f); hud.menu.settle(); ok(hud.menu.page == Menu.FRIENDS, "arkadasla sayfasi"); shot("50_ara_bos")
+            hud.menu.lobby.onAsk = { _, _, done -> done("Şahin<>|34") }; tap(300f, 178f); ok(g.net.name == "Şahin34", "ad ${g.net.name}")
+            val o = Net(); o.name = "Ahmet"; o.host(World.LIMAN, Game.BOMB, 3, 1)
+            var w = 0; while (g.net.found.isEmpty() && w++ < 60) Thread.sleep(50); ok(g.net.found.size == 1, "oda bulundu ${g.net.found.size} ${g.net.error}"); shot("50_ara")
+            tap(1200f, 228f); w = 0; while (g.net.role != Net.GUEST && w++ < 60) Thread.sleep(50); Thread.sleep(100); ok(g.net.role == Net.GUEST && g.net.lobby?.seats?.size == 2, "odaya girildi ${g.net.error}"); shot("51_lobi_konuk")
+            hud.back(); ok(g.net.role == Net.OFF && hud.menu.page == Menu.FRIENDS, "odadan cikildi"); o.leave(); Thread.sleep(200)
+            tap(300f, 320f); ok(g.net.role == Net.HOST, "oda kuruldu ${g.net.error}"); shot("52_lobi_tek"); tap(1754f, 800f); ok(!g.net.playing, "tek basina baslamaz")
+            val gs = listOf("Mehmet", "Zeynep", "Ali").map { n -> Net().also { it.name = n; it.search() } }
+            for (q in gs) { w = 0; while (q.found.isEmpty() && w++ < 60) Thread.sleep(50); q.found.values.firstOrNull()?.let { q.join(it) }; Thread.sleep(150) }
+            ok(g.net.lobby?.seats?.size == 4, "dort kisi ${g.net.lobby?.seats?.size}"); shot("53_lobi")
+            tap(600f, 200f); tap(200f, 390f); shot("53_lobi_b"); tap(1000f, 473f); ok(g.net.lobby!!.mode == Game.DROP && g.net.lobby!!.map == World.ADA, "parasut adada"); shot("53_lobi_parasut")
+            tap(200f, 390f); ok(g.net.lobby!!.map == World.MEYDAN, "takim savasi meydanda")
+            val t0 = g.net.lobby!!.seats[1].team; tap(1400f, 256f); ok(g.net.lobby!!.seats[1].team != t0, "takim degisti")
+            tap(1897f, 256f); Thread.sleep(200); ok(g.net.lobby!!.seats.size == 3, "oyuncu cikarildi")
+            HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); shot("53_x", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 800f, 350f)); it.menu.settle(); shot("53_lobi_dar", it, 1600, 900) }
+            for (q in gs) q.leave(); hud.back(); hud.back(); Thread.sleep(100); ok(hud.menu.page == Menu.HOME && g.net.role == Net.OFF && !g.net.searching, "ana sayfaya donuldu"); hud.menu.settle()
+            g.teamSize = 1; g.wantMode = Game.NORMAL; g.wantMap = World.CARSI
+        }
+
         // Bomba modu ekranları
         tap(300f, 350f); hud.menu.settle(); shot("20_oyun_kur"); ok(hud.menu.page == Menu.PLAY, "oyun kur sayfasi")
         tap(541f, 514f); ok(g.wantMode == Game.BOMB && g.nextMap == World.MEYDAN, "bomba modu buyuk haritaya gecer"); shot("20_menu_bomba")

@@ -87,6 +87,12 @@ class MainActivity : Activity() {
         hud.menu.onExit = { finishAndRemoveTask() }
         hud.menu.onIntro = { on -> if (on) sounds.introStart() else sounds.introStop() }
         hud.menu.introClock = sounds::introAt
+        hud.menu.lobby.onAsk = ::ask
+        // Oda kurulunca telefon ağdaki aramaları duyabilsin
+        @Suppress("DEPRECATION")
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+        val multi = wifi?.createMulticastLock("oda")?.apply { setReferenceCounted(false) }
+        game.net.onLock = { on -> try { if (on) multi?.acquire() else multi?.release() } catch (e: RuntimeException) {} }
 
         val root = FrameLayout(this)
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
@@ -94,6 +100,26 @@ class MainActivity : Activity() {
         setContentView(root)
         glView.post { fit() }
         hideSystemBars()
+    }
+
+    /** Yazı kutusu: oyuncu adı ve oda kodu için. */
+    private fun ask(title: String, now: String, done: (String) -> Unit) {
+        val e = android.widget.EditText(this)
+        e.setSingleLine()
+        e.filters = arrayOf(android.text.InputFilter.LengthFilter(12))
+        e.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        e.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        e.setText(now)
+        e.selectAll()
+        val d = android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title).setView(e)
+            .setPositiveButton("TAMAM") { _, _ -> if (e.text.isNotBlank()) done(e.text.toString()) }
+            .setNegativeButton("VAZGEÇ", null)
+            .setOnDismissListener { hideSystemBars() }
+            .create()
+        e.setOnEditorActionListener { _, _, _ -> if (e.text.isNotBlank()) done(e.text.toString()); d.dismiss(); true }
+        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        d.show()
+        e.requestFocus()
     }
 
     @Deprecated("Geri tuşu: açık sayfayı kapatır, maçtan menüye döner, ana menüde çıkışı sorar")
@@ -121,6 +147,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        game.net.leave()
         sounds.release()
         buzzer.release()
     }

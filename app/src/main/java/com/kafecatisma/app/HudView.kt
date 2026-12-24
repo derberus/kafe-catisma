@@ -477,8 +477,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             Game.MATCH_END -> {
                 if (career.last != null) { if (careerView.bNext.contains(x, y)) { career.last = null; game.uiClick() }; return }
-                if (endBtns[0].contains(x, y)) input.commands.add(Input.START_EASY + game.difficulty)
-                if (endBtns[1].contains(x, y)) input.commands.add(Input.TO_MENU)
+                if (endBtns[0].contains(x, y)) input.commands.add(if (game.nm != 0) Input.TO_MENU else Input.START_EASY + game.difficulty)
+                if (game.nm == 0 && endBtns[1].contains(x, y)) input.commands.add(Input.TO_MENU)
                 return
             }
         }
@@ -757,7 +757,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             else -> drawPlay(c)
         }
-        if (menu.introT < 0f && (game.loading > 0 || !game.mapReady)) menu.drawLoading(c)
+        if (menu.introT < 0f && (game.loading > 0 || !game.mapReady || game.netWait)) menu.drawLoading(c)
+        if (game.netQuiet && game.phase != Game.MENU) c.drawText("Odayı kuran telefondan haber yok, bekleniyor...", vw / 2f, 300f, text)
         if (editOpen) drawEdit(c) else if (settingsOpen) drawSettings(c)
         c.restore()
         postInvalidateOnAnimation()
@@ -2335,6 +2336,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawText(v.first, vw / 2f, 215f, big)
         big.color = Color.WHITE
         drawScores(c, 290f)
+        if (game.nm != 0) { button(c, endBtns[0], "LOBİYE DÖN", Color.argb(220, 40, 120, 60), 34f); return }
         button(c, endBtns[0], "TEKRAR OYNA", Color.argb(220, 40, 120, 60), 34f)
         button(c, endBtns[1], "MENÜ", Color.argb(200, 60, 60, 66), 34f)
     }

@@ -54,6 +54,19 @@ class Fighter {
     var spreadHeat = 0f
     var stepDist = 0f
     var walkPhase = 0f
+    // Aynı Wi-Fi'de oyun: maçtaki sıra, kaçıncı canı, kimin yönettiği (0 kuran, -1 bot) ve ağdan gelen son yer
+    var nid = 0
+    var life = 0
+    var owner = -1
+    /** Yeri ağdan gelir: burada yürütülmez. */
+    var net = false
+    var tx = 0f
+    var ty = 0f
+    var tz = 0f
+    var tyaw = 0f
+    var tpitch = 0f
+    var tAge = 0f
+    var wasRel = false
     var deadT = 0f
     /** Vurulma sarsıntısı: kalan süre, merminin gittiği yön (gövdeye göre: x sağ, z arka) ve yer (1 bacak, 2 gövde, 3 kafa). */
     var hitT = 0f
@@ -343,6 +356,8 @@ class Grenade(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: F
     var spin = 0f
     /** Sabit adımlı hesap için biriken süre. */
     var acc = 0f
+    /** Ağa bildirildi ya da ağdan geldi. */
+    var told = false
     fun set(o: Grenade) { x = o.x; y = o.y; z = o.z; vx = o.vx; vy = o.vy; vz = o.vz }
 }
 /** Yere düşen silah, içinde kalan mermisiyle: açılar derece. */
@@ -358,6 +373,9 @@ class Drop(val w: Weapon, var x: Float, var y: Float, var z: Float, var yaw: Flo
     var rest = false
     /** Üstündeki dürbün (-1: yok). */
     var optic = -1
+    /** Ağdaki numarası ve son bildirilen mermisi. */
+    var id = 0
+    var told = 0
 }
 /** Açılmış sis bombası: içinden ve arkasından görülmez. */
 class Cloud(val x: Float, val y: Float, val z: Float) {
@@ -745,7 +763,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         fighters.add(player)
         player.team = 0
         champion = null
-        if (ffa) for (i in 1 until teamSize * 2) fighters.add(Fighter().also { b -> b.team = i; b.ai = Brain() })
+        player.net = false
+        if (nm != 0) seatAll()
+        else if (ffa) for (i in 1 until teamSize * 2) fighters.add(Fighter().also { b -> b.team = i; b.ai = Brain() })
         else {
             repeat(teamSize - 1) { fighters.add(Fighter().also { b -> b.team = 0; b.ai = Brain() }) }
             repeat(teamSize) { fighters.add(Fighter().also { b -> b.team = 1; b.ai = Brain() }) }
@@ -766,7 +786,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var na = 0
         var nb = 0
         for (f in fighters) {
-            f.name = if (f === player) "SEN" else if (f.team == 0) ours[na++] else theirs[nb++]
+            f.name = if (f === player) "SEN" else if (nm != 0) roster[f.nid].name else if (f.team == 0) ours[na++] else theirs[nb++]
             f.voice = if (f === player) 1f else 0.93f + Random.nextFloat() * 0.13f
         }
         matchOver = false
@@ -779,6 +799,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun startRound() {
+        beginRound()
+        if (nm == 1) tellRound()
+    }
+
+    private fun beginRound() {
         round++
         impacts.clear()
         tracers.clear()
@@ -799,7 +824,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         for (f in fighters) { f.grenades = if (mode == RACE) 0 else max(f.grenades, 1); f.air = 0; f.open = 0f }
         clearDrop()
         // Doğma: oyuncunun takımı batı caddesinde, rakipler depoda ya da arka sokakta
-        atkTeam = if (round <= HALF) 0 else 1
+        atkTeam = if ((round <= HALF) != flip) 0 else 1
         val enemySet = if (mode == BOMB || ffa) emptyList() else world.enemySpawns[Random.nextInt(world.enemySpawns.size)].toList().shuffled()
         var ai = 0
         var ei = 0
@@ -897,6 +922,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun respawn(f: Fighter) {
+        rise(f)
+        if (nm == 1) tellSpawn(f)
+    }
+
+    private fun rise(f: Fighter) {
         if (mode == DROP) { redrop(f); return }
         val sp = freeSpot(fighters.filter { it !== f && it.alive })
         place(f, sp[0], sp[1], 0f)
@@ -916,7 +946,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun updateSolo(dt: Float) {
         for (f in fighters) {
             if (f.protT > 0f) f.protT -= dt
-            if (!f.alive) { f.respT -= dt; if (f.respT <= 0f) respawn(f) }
+            if (!f.alive) { f.respT = max(0f, f.respT - dt); if (f.respT <= 0f && nm != 2) respawn(f) }
         }
         if (buyOpen && !canBuy) buyOpen = false
         if (mode == DROP) updateHava(dt)
@@ -941,6 +971,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     private fun endSolo(w: Fighter) {
         if (phase != LIVE) return
+        if (nm == 1) net.send(Net.pack(Net.END) { it.writeByte(2); it.writeByte(w.nid) })
         putAwayNade()
         champion = w
         lastWinner = if (w === player) 1 else 2
@@ -1095,6 +1126,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     private fun endRound(winner: Int, why: String) {
         if (phase != LIVE) return
+        if (nm == 1) net.send(Net.pack(Net.END) { it.writeByte(if (why.startsWith("Süre")) 1 else 0); it.writeByte(winner) })
         putAwayNade()
         lastWinner = winner
         if (winner == 1) { pScore++; tally.rounds++ }
@@ -1128,14 +1160,19 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     // ================= Güncelleme =================
 
     fun update(dtIn: Float) {
-        val dt = min(dtIn, 0.05f)
+        hearNet()
+        step(min(dtIn, 0.05f))
+        tellNet(min(dtIn, 0.25f))
+    }
+
+    private fun step(dt: Float) {
         while (true) {
             val c = input.commands.poll() ?: break
             command(c)
         }
-        if (loading > 0 && --loading == 0) startMatch(loadDiff)
+        if (loading > 0 && --loading == 0) { if (loadDiff >= 0) startMatch(loadDiff) else if (world.id != nextMap) { mapReady = false; world = World(nextMap) } }
         input.takeLook(look)
-        if (paused && phase != MENU) {
+        if (paused && phase != MENU && nm == 0) {
             pendX = 0f
             pendY = 0f
             return
@@ -1208,7 +1245,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (taskT > 0f) taskT -= dt
                 lookOnly()
                 for (f in fighters) tickDraw(f, dt)
-                if (phaseT <= 0f) goLive()
+                if (phaseT <= 0f && nm != 2) goLive()
             }
             LIVE -> {
                 phaseT -= dt
@@ -1216,9 +1253,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (mode == BOMB) updateBomb(dt)
                 if (ffa) updateSolo(dt)
                 updatePlayer(dt)
-                for (f in fighters) if (f.ai != null) updateBot(f, dt)
+                for (f in fighters) if (f.net) updateRemote(f, dt) else if (f.ai != null) updateBot(f, dt)
                 separate()
-                if (phaseT <= 0f && phase == LIVE && mode == BOMB) timeUp()
+                if (nm == 2) { if (phaseT < 0f) phaseT = 0f }
+                else if (phaseT <= 0f && phase == LIVE && mode == BOMB) timeUp()
                 else if (phaseT <= 0f && phase == LIVE && ffa) endSolo(ranking()[0])
                 else if (phaseT <= 0f && phase == LIVE) {
                     val a = teamHp(0)
@@ -1236,7 +1274,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 phaseT -= dt
                 for (f in fighters) updateDeath(f, dt)
                 lookOnly()
-                if (phaseT <= 0f) { if (matchOver) { settle(true); phase = MATCH_END; phaseT = 0f } else startRound() }
+                if (phaseT <= 0f) { if (matchOver) { settle(true); phase = MATCH_END; phaseT = 0f } else if (nm != 2) startRound() }
             }
             MATCH_END -> for (f in fighters) updateDeath(f, dt)
         }
@@ -1641,7 +1679,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun nudge(f: Fighter, dx: Float, dz: Float): Boolean {
-        if (f === player || world.blocked(f.x + dx, f.z + dz, R, f.y, f.y + f.height)) return false
+        if (f === player || f.net || world.blocked(f.x + dx, f.z + dz, R, f.y, f.y + f.height)) return false
         f.x += dx
         f.z += dz
         return true
@@ -1652,7 +1690,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     private fun command(c: Int) {
         when {
-            c in Input.START_EASY..Input.START_HARD -> {
+            c in Input.START_EASY..Input.START_HARD -> if (nm == 0 && net.role == Net.OFF) {
                 val d = c - Input.START_EASY
                 // Harita değişecekse önce yazı görünsün
                 if (world.id != nextMap) { loading = 4; loadDiff = d } else if (loading == 0) startMatch(d)
@@ -1660,10 +1698,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c in Input.MODE until Input.MODE + MODES -> wantMode = c - Input.MODE
             c in Input.MAP until Input.MAP + World.COUNT -> wantMap = c - Input.MAP
             c in Input.TEAM..Input.TEAM + 3 -> teamSize = c - Input.TEAM + 1
-            c == Input.TO_MENU -> { settle(matchOver); career?.last = null; phase = MENU; clearDrop(); player.air = 0; player.open = 0f; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
+            c == Input.TO_MENU -> { netQuit(); settle(matchOver); career?.last = null; phase = MENU; clearDrop(); player.air = 0; player.open = 0f; bomb.state = Bomb.NONE; for (m in marks) m.show = false; taskT = 0f; missionT = 0f; buyOpen = false; resetPlayerState(); player.hp = 100f; player.crouch = 0f }
             c == Input.SPEC_NEXT -> specStep(1)
             c == Input.SPEC_PREV -> specStep(-1)
-            c == Input.READY -> { buyOpen = false; if (phase == BUY) goLive() }
+            c == Input.READY -> { buyOpen = false; if (phase == BUY) { if (nm == 0) goLive() else ready() } }
             c in Input.BUY_NADE until Input.BUY -> buyNade(c - Input.BUY_NADE)
             c >= Input.OPTIC -> if (player.alive) setOptic((c - Input.OPTIC) / 10, (c - Input.OPTIC) % 10 - 1)
             c >= Input.BUY -> buy(c - Input.BUY)
@@ -1853,7 +1891,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val atBomb = bomb.state == Bomb.PLANTED && p.team != atkTeam && dist(p.x, p.z, bomb.x, bomb.z) < 1.6f && abs(p.y - bomb.y) < 1f
         // Bombayla aynı anda tek kişi uğraşır: arkadaşın başladıysa düğme çıkmaz
         val u = bomb.user
-        val taken = u != null && u !== p && u.alive && (u.ai?.useT ?: 0f) > 0f
+        val taken = u != null && u !== p && u.alive && (u.ai?.useT ?: bomb.useT) > 0f
         val defuse = atBomb && !taken
         useHint = if (taken && u!!.team == p.team && dist(p.x, p.z, u.x, u.z) < 4f) u.name + (if (bomb.state == Bomb.PLANTED) " bombayı imha ediyor" else " bombayı kuruyor") else ""
         canUse = if (plant) 1 else if (defuse) 2 else 0
@@ -1881,7 +1919,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             useFrac = 0f
             canUse = 0
             input.use = false
-            if (plant) plantBomb(p) else defuseBomb(p)
+            bombDone(p, plant)
         }
         return true
     }
@@ -1893,6 +1931,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (v < 0.03f) return
         for (t in if (plant) PLANT_KEYS else DEFUSE_KEYS) if (before < t && now >= t) sounds.beep(v * 0.7f, if (plant && t == PLANT_KEYS.last()) 1.9f else 1.55f)
         if (!plant) for (t in WIRE_CUTS) if (before < t && now >= t) sounds.click(v * 1.5f)
+    }
+
+    private fun bombDone(f: Fighter, plant: Boolean) {
+        if (nm == 2) net.send(Net.pack(Net.BOMB_REQ) { it.writeByte(if (plant) 1 else 2) }) else if (plant) plantBomb(f) else defuseBomb(f)
     }
 
     private fun plantBomb(f: Fighter) {
@@ -1917,6 +1959,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         bomb.settle = 1f
         bomb.beepT = 0f
         phaseT = BOMB_FUSE
+        tellBomb(Bomb.PLANTED, f)
         f.money = min(f.money + 300, 16000)
         voice(if (attacking) M_GOAL else M_PLANTED, 0.15f)
         showMsg("Bomba kuruldu! " + if (attacking) "Patlayana kadar koru" else "Bul ve imha et!")
@@ -1926,6 +1969,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun defuseBomb(f: Fighter) {
         if (bomb.state != Bomb.PLANTED) return
         bomb.state = Bomb.DEFUSED
+        tellBomb(Bomb.DEFUSED, f)
         if (f === player) tally.bombs++
         bomb.user = null
         f.money = min(f.money + 300, 16000)
@@ -1941,7 +1985,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         bomb.y = world.groundAt(f.x, f.z, 0.2f, f.y)
         bomb.z = f.z
         bomb.yaw = f.yaw
+        tellBomb(Bomb.DROPPED, f)
         if (f.team == player.team && teamAlive(f.team) > 0) showMsg("Bomba yere düştü! Üstünden geçen alır")
+        retask()
+    }
+
+    private fun takeBomb(f: Fighter) {
+        bomb.state = Bomb.CARRIED
+        bomb.carrier = f
+        tellBomb(Bomb.CARRIED, f)
+        if (f === player) { sounds.magIn(1.2f); showMsg("Bomba sende! A ya da B bölgesine kur") } else if (f.team == player.team) showMsg("${f.name} bombayı aldı")
         retask()
     }
 
@@ -1963,14 +2016,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         when (b.state) {
             Bomb.CARRIED -> {
                 val c = b.carrier
-                if (c == null || !c.alive) { if (c != null) dropBomb(c) } else { b.x = c.x; b.y = c.y; b.z = c.z }
+                if (c == null || !c.alive) { if (c != null && nm != 2) dropBomb(c) } else { b.x = c.x; b.y = c.y; b.z = c.z }
             }
-            Bomb.DROPPED -> for (f in fighters) {
+            Bomb.DROPPED -> if (nm != 2) for (f in fighters) {
                 if (f.team != atkTeam || !f.alive || dist(f.x, f.z, b.x, b.z) > 1.1f || abs(f.y - b.y) > 1.2f) continue
-                b.state = Bomb.CARRIED
-                b.carrier = f
-                if (f === player) { sounds.magIn(1.2f); showMsg("Bomba sende! A ya da B bölgesine kur") } else if (f.team == player.team) showMsg("${f.name} bombayı aldı")
-                retask()
+                takeBomb(f)
                 break
             }
             Bomb.PLANTED -> {
@@ -1989,7 +2039,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                     val v = 1f - earDist(b.x, b.z) / 45f
                     if (v > 0.03f) sounds.beep(v.coerceAtMost(1f), if (b.fuse < 10f) 1.12f else 1f)
                 }
-                if (b.fuse <= 0f) boom()
+                if (b.fuse <= 0f && nm != 2) boom()
             }
         }
         // Simge bombanın üstünde değil, orada duran birinin başından yukarıda: arkasında kimse saklanmaz
@@ -2000,7 +2050,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         m.z = b.z
         // Oyuncu bombayı hangi bölgeye götürüyorsa takım da oraya gider
         val c = b.carrier
-        if (c === player && c.alive) {
+        if (c != null && (c === player || c.net) && c.alive) {
             val near = world.sites.indices.minByOrNull { siteDist(it, c.x, c.z) } ?: 0
             if (near != planSite && siteDist(near, c.x, c.z) < 40f && siteDist(1 - near, c.x, c.z) - siteDist(near, c.x, c.z) > 8f) {
                 planSite = near
@@ -2016,7 +2066,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         endRound(if (atkTeam == 0) 2 else 1, "Süre doldu, bomba kurulamadı! " + if (attacking) "Round rakibin." else "Round sizin.")
     }
 
-    private fun boom() {
+    /** hit: ağdan gelen sonuç (kimin ne kadar canı kaldı); yoksa burada hesaplanır. */
+    private fun boom(hit: List<Pair<Fighter, Float>>? = null) {
         val b = bomb
         if (b.state != Bomb.PLANTED) return
         b.state = Bomb.EXPLODED
@@ -2031,14 +2082,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             fx.explosion(b.x + cos(a) * 2.3f, gy + 0.8f + (i % 3) * 0.9f, b.z + sin(a) * 2.3f, gy)
         }
         for (i in 0 until 6) { val a = i * 1.047f; scorches.add(Scorch(b.x + cos(a) * 1.3f, gy, b.z + sin(a) * 1.3f)) }
-        val near = fighters.filter { it.alive && dist(it.x, it.z, b.x, b.z) < BLAST_R }
-        for (f in near) {
+        val near = hit ?: fighters.filter { it.alive && dist(it.x, it.z, b.x, b.z) < BLAST_R }.map { f ->
             val fy = f.y + f.height * 0.6f
             // Duvar arkası korur, ama bombanın dibinde kurtuluş yok
             val open = world.clear(b.x, gy + 1.2f, b.z, f.x, fy, f.z)
             val r = dist(f.x, f.z, b.x, b.z)
             val dmg = 260f * (1f - r / BLAST_R) * (if (open) 1f else 0.35f)
-            f.hp = max(0f, f.hp - dmg)
+            f to max(0f, f.hp - dmg)
+        }
+        if (nm == 1) net.send(Net.pack(Net.BOOM) { o -> o.writeByte(near.size); for ((f, h) in near) { o.writeByte(f.nid); o.writeFloat(h) } })
+        for ((f, h) in near) {
+            f.hp = h
             if (f.alive) { if (f === player) { hurtT = 0.6f; sounds.hurt() }; continue }
             f.deaths++
             feed.add(Feed("", atkTeam, "Bomba", f.name, f.team, 5, false))
@@ -2159,7 +2213,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         b.crouchWanted = true
         if (s.useT >= need) {
             s.useT = 0f
-            if (plant) plantBomb(b) else defuseBomb(b)
+            bombDone(b, plant)
         }
         return true
     }
@@ -2428,7 +2482,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun shoot(f: Fighter, isPlayer: Boolean) {
         val w = f.weapon
         f.protT = 0f
-        f.mag[f.slot]--
+        f.mag[f.slot] = max(0, f.mag[f.slot] - 1)
         // Biriken zamanı koru (ateş hızı kare hızına bağlı kalmasın)
         f.cooldown = if (f.cooldown < 0f && f.cooldown > -w.interval) f.cooldown + w.interval else w.interval
         f.flash = 0.06f
@@ -2442,17 +2496,18 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val ox = f.x
         val oy = f.eyeY
         val oz = f.z
-        val yaw = if (isPlayer) (if (tpOut) tpYaw else f.yaw) else f.ai!!.aimYaw
-        val pitch = if (isPlayer) (if (tpOut) tpPitch else f.pitch) else f.ai!!.aimPitch
+        val yaw = if (isPlayer) (if (tpOut) tpYaw else f.yaw) else if (ghost) ghostYaw else f.ai!!.aimYaw
+        val pitch = if (isPlayer) (if (tpOut) tpPitch else f.pitch) else if (ghost) ghostPitch else f.ai!!.aimPitch
         var hitAny = false
         var head = false
         var other: Fighter? = null
         var totalDmg = 0f
         for (k in 0 until w.pellets) {
             val a = Random.nextFloat() * 2f * PI.toFloat()
-            val r = spread * sqrt(Random.nextFloat())
+            val r = if (ghost && w.pellets == 1) 0f else spread * sqrt(Random.nextFloat())
             val yy = yaw + cos(a) * r
             val pp = pitch + sin(a) * r
+            if (nm != 0 && !ghost && k == 0) { val one = w.pellets == 1; tellShot(f, if (one) yy else yaw, if (one) pp else pitch) }
             val dx = sin(yy) * cos(pp)
             val dy = sin(pp)
             val dz = -cos(yy) * cos(pp)
@@ -2620,7 +2675,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** Yerdeki kask ya da yelek alınır mı: daha iyisi, ya da aynısının sağlamı. */
     private fun wants(f: Fighter, k: Int): Boolean {
-        if (k >= Hava.OPTIC) return f === player && optics[k - Hava.OPTIC] < 2
+        if (k >= Hava.OPTIC) return if (f === player) optics[k - Hava.OPTIC] < 2 else f.net
         if (Hava.bagKind(k)) return Hava.gearLevel(k) > f.bag
         if (k < Hava.GEAR) return f.meds[k] < Hava.medMax(k, f.bag)
         val h = Hava.helmetKind(k)
@@ -2631,7 +2686,24 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** part: 1 bacak, 2 gövde, 3 kafa. (px, pz): patlamada itme yönü; mermide vurandan vurulana doğrudur. */
     private fun damage(f: Fighter, dmg: Float, from: Fighter, head: Boolean, nade: Boolean = false, px: Float = f.x - from.x, pz: Float = f.z - from.z, part: Int = 2, gas: Boolean = false) {
-        if (!f.alive || f.protT > 0f || f.air > 0) return
+        if (ghost || !f.alive) return
+        if (nm == 2) {
+            // Canı odayı kuran telefon hesaplar: vurduğumuzu ona bildiririz
+            if (!gas && !nade && from === player && f !== player) net.send(Net.pack(Net.HIT) { o -> o.writeByte(f.nid); o.writeFloat(dmg); o.writeBoolean(head); o.writeByte(part); o.writeFloat(px); o.writeFloat(pz) })
+            return
+        }
+        if (f.protT > 0f || f.air > 0) return
+        val hurt = if (gas) dmg else armor(f, dmg, head && !nade, part)
+        val left = max(0f, f.hp - hurt)
+        if (nm == 1) net.send(Net.pack(Net.HURT) { o ->
+            o.writeByte(f.nid); o.writeByte(from.nid); o.writeFloat(hurt); o.writeFloat(left)
+            o.writeByte((if (head) 1 else 0) or (if (nade) 2 else 0) or (if (gas) 4 else 0)); o.writeByte(part); o.writeFloat(px); o.writeFloat(pz)
+        })
+        wound(f, hurt, left, from, head, nade, px, pz, part, gas)
+    }
+
+    /** Hasarın sonucu: can, tepki, ses, ölüm, öldürme yazısı ve oyunun kuralları. */
+    private fun wound(f: Fighter, hurt: Float, left: Float, from: Fighter, head: Boolean, nade: Boolean, px: Float, pz: Float, part: Int, gas: Boolean) {
         // Merminin gittiği yön, vurulanın gövdesine göre
         val pl = max(0.01f, sqrt(px * px + pz * pz))
         val rt = (px * cos(f.yaw) + pz * sin(f.yaw)) / pl
@@ -2640,9 +2712,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.hitZ = -fw
         f.hitPart = part
         f.hitT = HIT_T
-        val hurt = if (gas) dmg else armor(f, dmg, head && !nade, part)
         val real = min(f.hp, hurt)
-        f.hp = max(0f, f.hp - hurt)
+        f.hp = left
         if (f !== player) {
             if (from === player) {
                 hitMark = if (f.alive) 0.25f else 0.42f
@@ -2672,7 +2743,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         } else {
             hurtT = 0.6f
             sounds.hurt()
-            viewRoll = (viewRoll + rt * (0.035f + dmg * 0.0012f)).coerceIn(-0.12f, 0.12f)
+            viewRoll = (viewRoll + rt * (0.035f + hurt * 0.0012f)).coerceIn(-0.12f, 0.12f)
             buzz(if (f.alive) 55 else 260, if (f.alive) 170 else 255)
             if (from !== f) hurtAngle = atan2(from.x - f.x, -(from.z - f.z)) - f.yaw
             if (!gas) player.pitch += 0.03f
@@ -2789,10 +2860,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** Silahı içindeki mermiyle yere düşürür; elinde bıçak varsa taşıdığı silah düşer. */
     private fun dropGun(f: Fighter, dx: Float, dz: Float, s: Int = if (f.melee) (if (f.primary != null) 1 else 0) else f.slot) {
+        if (nm == 2 && !giving) return
         val fx = sin(f.yaw)
         val fz = -cos(f.yaw)
         val w = (if (s == 1) f.primary else f.side) ?: return
-        drops.add(Drop(w, f.x + fx * 0.25f, f.y + f.height * 0.68f, f.z + fz * 0.25f, -Math.toDegrees(f.yaw.toDouble()).toFloat(), f.mag[s], f.reserve[s]).also {
+        val it = Drop(w, f.x + fx * 0.25f, f.y + f.height * 0.68f, f.z + fz * 0.25f, -Math.toDegrees(f.yaw.toDouble()).toFloat(), f.mag[s], f.reserve[s])
             it.optic = optic(f, s)
             if (mode == DROP) f.fit[s] = -1
             it.vx = dx * 0.7f + fx * 0.9f + (Random.nextFloat() - 0.5f) * 0.7f
@@ -2800,7 +2872,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             it.vy = 0.8f
             it.spin = (Random.nextFloat() - 0.5f) * 260f
             it.side = if (Random.nextBoolean()) 88f else -88f
-        })
+        if (nm == 2) { net.send(Net.pack(Net.DROP_REQ) { o -> putDrop(o, it) }); return }
+        drops.add(it)
         if (drops.size > 16) drops.removeAt(0)
     }
 
@@ -2841,16 +2914,27 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val left = d.mag + d.reserve - n
             d.mag = min(left, d.w.mag)
             d.reserve = left - d.mag
+            if (nm == 2) net.send(Net.pack(Net.DROP_SET) { o -> o.writeInt(d.id); o.writeShort(d.mag); o.writeShort(d.reserve) })
             sounds.magIn(1f)
             buzz(18, 80)
             return
         }
+        // Aynı silaha iki kişi uzanabilir: kimin aldığına odayı kuran karar verir
+        if (nm == 2) { net.send(Net.pack(Net.TAKE) { it.writeInt(d.id) }); triggerHeld = true; return }
         drops.remove(d)
+        takeGun(d.w, d.mag, d.reserve, d.optic)
+    }
+
+    private fun takeGun(w: Weapon, mag: Int, reserve: Int, optic: Int) {
+        val p = player
+        val s = slotFor(w)
+        giving = true
         if (s == 0 || p.primary != null) dropGun(p, 0f, 0f, s)
-        p.give(d.w, s)
-        p.mag[s] = d.mag
-        p.reserve[s] = d.reserve
-        p.fit[s] = d.optic
+        giving = false
+        p.give(w, s)
+        p.mag[s] = mag
+        p.reserve[s] = reserve
+        p.fit[s] = optic
         p.singleMode = false
         p.reloadT = 0f
         p.reloadStage = 0
@@ -3015,7 +3099,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             putAwayNade()
             nadeFinger = true
             p.grenades--
-            explode(Grenade(p.x, p.y + p.height * 0.55f, p.z, 0f, 0f, 0f, p))
+            val g = Grenade(p.x, p.y + p.height * 0.55f, p.z, 0f, 0f, 0f, p)
+            // Ağda hasarı odayı kuran hesaplar: bomba ona da gitsin
+            if (nm == 0) explode(g) else { g.fuse = 0.02f; grenades.add(g) }
             return
         }
         // Her saniye, son iki saniyede yarım saniyede bir tık sesi
@@ -3100,7 +3186,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun muzzleSmoke(f: Fighter) {
         if (f !== player && earDist(f.x, f.z) > 16f) return
         val yaw = f.yaw
-        val pi = if (f === player) f.pitch else f.ai?.aimPitch ?: 0f
+        val pi = if (f === player || f.net) f.pitch else f.ai?.aimPitch ?: 0f
         val dx = sin(yaw) * cos(pi)
         val dy = sin(pi)
         val dz = -cos(yaw) * cos(pi)
@@ -3426,12 +3512,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         player.pitch = -0.5f
         camR = 0f
         input.aim = false
-        repeat(Hava.MED_SPOTS) { i -> meds.add(Med(if (i % 8 < 4) Hava.BANDAGE else if (i % 8 < 7) Hava.PAIN else Hava.KIT, 0f, 0f, 0f).also { moveMed(it) }) }
-        for (k in Hava.OPTIC_SPOTS) meds.add(Med(k, 0f, 0f, 0f).also { moveMed(it) })
+        // Malzemelerin yerini odayı kuran seçer
+        if (nm != 2) repeat(Hava.MED_SPOTS) { i -> meds.add(Med(if (i % 8 < 4) Hava.BANDAGE else if (i % 8 < 7) Hava.PAIN else Hava.KIT, 0f, 0f, 0f).also { moveMed(it) }) }
+        if (nm != 2) for (k in Hava.OPTIC_SPOTS) meds.add(Med(k, 0f, 0f, 0f).also { moveMed(it) })
         optics.fill(0)
         optics[0] = 1
         optics[1] = 1
-        for (k in Hava.GEAR_SPOTS) meds.add(Med(k, 0f, 0f, 0f).also { moveMed(it) })
+        if (nm != 2) for (k in Hava.GEAR_SPOTS) meds.add(Med(k, 0f, 0f, 0f).also { moveMed(it) })
         supplyT = 58f
         phase = LIVE
         phaseT = roundTime
@@ -3467,8 +3554,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (f === player) { resetPlayerState(); f.pitch = -0.5f; camR = 6f }
         else {
             freshBrain(f)
-            f.ai!!.dropX = sp[0]
-            f.ai!!.dropZ = sp[1]
+            f.ai?.dropX = sp[0]
+            f.ai?.dropZ = sp[1]
         }
     }
 
@@ -3651,7 +3738,19 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val brake = my.coerceIn(0f, 1f)
             val fw = 0.80f * (1f - dive) * (1f - 0.92f * brake) * min(1f, p.open * 1.4f)
             val sd = mx * 0.60f * (1f - 0.4f * dive)
-            airMove(p, cos(p.yaw) * sd + fx0 * fw, sin(p.yaw) * sd + fz0 * fw, dt, dive, brake)
+            var wx = cos(p.yaw) * sd + fx0 * fw
+            var wz = sin(p.yaw) * sd + fz0 * fw
+            // Yön verilmezse paraşüt gazın içine süzülmez: adanın kenarında dışa giden hız kesilir, kenar boyunca döner
+            if (abs(mx) < 0.1f) {
+                val ex = p.x - Hava.CX
+                val ez = p.z - Hava.CZ
+                val er = max(0.1f, sqrt(ex * ex + ez * ez))
+                val go = (wx * ex + wz * ez) / er
+                val k = ((er - (Hava.EJECT_R - 10f)) / 10f).coerceIn(0f, 1f)
+                if (go > 0f) { wx -= ex / er * go * k; wz -= ez / er * go * k }
+                if (er > Hava.EJECT_R + 2f) { val b = min(0.6f, (er - Hava.EJECT_R - 2f) * 0.12f); wx -= ex / er * b; wz -= ez / er * b }
+            }
+            airMove(p, wx, wz, dt, dive, brake)
         } else airMove(p, cos(p.yaw) * mx - fx0 * my, sin(p.yaw) * mx - fz0 * my, dt)
         input.fire = false
         input.aim = false
@@ -3733,11 +3832,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         if (f.healT <= 0f) return
         f.healT -= dt
+        if (f.net) { f.healT = max(0.02f, f.healT); return }
         if (f.healT > 0f) return
         val k = f.healKind
         stopHeal(f)
         if (k !in 0..2 || f.meds[k] <= 0) return
         f.meds[k]--
+        if (nm == 2) net.send(Net.pack(Net.HEALED) { it.writeByte(k) })
+        cured(f, k)
+    }
+
+    private fun cured(f: Fighter, k: Int) {
         when (k) {
             Hava.PAIN -> f.regen = Hava.REGEN
             Hava.BANDAGE -> f.hp = min(100f, f.hp + Hava.BANDAGE_HP)
@@ -3760,6 +3865,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** Ölenin üstünden bir malzeme düşer. */
     private fun medFrom(f: Fighter) {
+        if (nm == 2) return
         val k = if (Random.nextFloat() < 0.15f) Hava.KIT else if (Random.nextFloat() < 0.6f) Hava.BANDAGE else Hava.PAIN
         val a = Random.nextFloat() * 6.2832f
         val x = f.x + sin(a) * 0.8f
@@ -3768,21 +3874,27 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         meds.add(Med(k, if (free) x else f.x, world.groundAt(if (free) x else f.x, if (free) z else f.z, 0.1f, f.y), if (free) z else f.z, true))
     }
 
+    private fun getMed(f: Fighter, k: Int) {
+        val gear = k >= Hava.GEAR
+        if (k >= Hava.OPTIC) { if (f === player && optics[k - Hava.OPTIC] < 2) optics[k - Hava.OPTIC]++ }
+        else if (Hava.bagKind(k)) f.bag = Hava.gearLevel(k)
+        else if (gear) wear(f, Hava.helmetKind(k), Hava.gearLevel(k)) else f.meds[k]++
+        if (f === player) {
+            noteMed(if (k >= Hava.OPTIC) "${Weapons.ZOOM[k - Hava.OPTIC]}x dürbün alındı  •  çantadan tak" else if (Hava.bagKind(k)) "${Hava.gearLevel(k)}. seviye çanta: daha çok malzeme taşırsın" else if (gear) "${Hava.gearLevel(k)}. seviye ${if (Hava.helmetKind(k)) "kask" else "yelek"} takıldı" else "+1 " + Hava.MED_NAMES[k])
+            if (gear) sounds.slideForward(0.7f) else sounds.magIn(1.35f)
+            buzz(18, 80)
+        }
+    }
+
     private fun updateMeds(dt: Float) {
+        if (nm == 2) return
         for (m in meds) {
             if (m.once) { m.life -= dt; if (m.life <= 0f) { meds.remove(m); continue } }
             if (m.wait > 0f) { m.wait -= dt; if (m.wait <= 0f) moveMed(m); continue }
             for (f in fighters) {
                 if (!f.alive || f.air > 0 || !wants(f, m.kind) || abs(f.y - m.y) > 1.2f || dist(f.x, f.z, m.x, m.z) > Hava.MED_R) continue
-                val gear = m.kind >= Hava.GEAR
-                if (m.kind >= Hava.OPTIC) optics[m.kind - Hava.OPTIC]++
-                else if (Hava.bagKind(m.kind)) f.bag = Hava.gearLevel(m.kind)
-                else if (gear) wear(f, Hava.helmetKind(m.kind), Hava.gearLevel(m.kind)) else f.meds[m.kind]++
-                if (f === player) {
-                    noteMed(if (m.kind >= Hava.OPTIC) "${Weapons.ZOOM[m.kind - Hava.OPTIC]}x dürbün alındı  •  çantadan tak" else if (Hava.bagKind(m.kind)) "${Hava.gearLevel(m.kind)}. seviye çanta: daha çok malzeme taşırsın" else if (gear) "${Hava.gearLevel(m.kind)}. seviye ${if (Hava.helmetKind(m.kind)) "kask" else "yelek"} takıldı" else "+1 " + Hava.MED_NAMES[m.kind])
-                    if (gear) sounds.slideForward(0.7f) else sounds.magIn(1.35f)
-                    buzz(18, 80)
-                }
+                getMed(f, m.kind)
+                if (nm == 1) net.send(Net.pack(Net.PICKUP) { it.writeByte(f.nid); it.writeByte(m.kind) })
                 if (m.once) meds.remove(m) else m.wait = Hava.MED_WAIT
                 break
             }
@@ -3843,7 +3955,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             nearCrate = false
             if (!cargo.on) {
                 supplyT -= dt
-                if (supplyT <= 0f && phaseT > 25f) callCargo()
+                if (supplyT <= 0f && phaseT > 25f && nm != 2) callCargo()
             } else if (!cargoDone && cargo.run >= 0f) {
                 cargoDone = true
                 val n = world.nodes[cargoNode]
@@ -3890,10 +4002,15 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (sc > bs) { bs = sc; pickN = i }
         }
         if (pickN < 0) { supplyT = 5f; return }
-        cargoNode = pickN
+        sendCargo(pickN, Random.nextFloat() * 6.2832f)
+    }
+
+    private fun sendCargo(node: Int, angle: Float) {
+        if (nm == 1) net.send(Net.pack(Net.CARGO) { it.writeShort(node); it.writeFloat(angle) })
+        cargoNode = node
         cargoDone = false
-        val n = world.nodes[pickN]
-        cargo.launch(n[0], n[1], Random.nextFloat() * 6.2832f, 150f, 190f)
+        val n = world.nodes[node]
+        cargo.launch(n[0], n[1], angle, 150f, 190f)
         showMsg("Yardım uçağı geliyor!")
     }
 
@@ -3919,15 +4036,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     /** Sandıktan altın silah ve sağlık malzemesi çıkar; silah eldekinin yerine geçer. */
-    private fun openCrate(f: Fighter) {
+    private fun openCrate(f: Fighter, given: Weapon? = null) {
         val c = crate ?: return
-        if (!c.landed || c.opened || !f.alive || phase != LIVE) return
+        if (c.opened || phase != LIVE || given == null && (!c.landed || !f.alive)) return
+        if (nm == 2 && given == null) { net.send(Net.pack(Net.CRATE_REQ)); return }
         c.opened = true
         c.life = 9f
         nearCrate = false
         if (f === player) cancelNade()
         val s = if (f.slot == 1) 1 else 0
-        val w = Weapons.gold.filter { it !== f.primary && it !== f.side }.random()
+        val w = given ?: Weapons.gold.filter { it !== f.primary && it !== f.side }.random()
+        if (nm == 1) net.send(Net.pack(Net.CRATE) { it.writeByte(f.nid); it.writeByte(NetState.code(w)) })
         dropGun(f, 0f, 0f, s)
         f.give(w, s)
         f.reloadT = 0f
@@ -4464,4 +4583,547 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** Hareket etmiyorken bile silah sallanması için. */
     val spreadNow get() = spreadDeg(player)
+
+    // ================= Aynı Wi-Fi'de oyun =================
+    // Her telefon kendi oyuncusunu yürütür ve kendi atışını hesaplar. Canı, botları, roundları, yerdeki eşyayı ve bombayı
+    // odayı kuran telefon yönetir; olayları sırayla herkese bildirir, herkes aynı olayı kendi gözünden (kendi takımı 0) oynatır.
+
+    val net = Net()
+    /** 0: tek kişilik, 1: odayı kuran, 2: katılan. */
+    @Volatile var nm = 0
+        private set
+    /** Herkesin haritası yüklenene kadar beklenir. */
+    @Volatile var netWait = false
+        private set
+    /** Odayı kurandan bir süredir ses yok. */
+    @Volatile var netQuiet = false
+        private set
+    private var roster: List<Seat> = emptyList()
+    private val byNid = arrayOfNulls<Fighter>(Net.MAX)
+    /** Kuranın gözünde 2. takımdayım: takım numaraları ters çevrilir. */
+    private var flip = false
+    private var ghost = false
+    private var ghostYaw = 0f
+    private var ghostPitch = 0f
+    private var giving = false
+    private var selfLoaded = false
+    private var waitT = 0f
+    private var tickT = 0f
+    private var quietT = 0f
+    private var dropId = 0
+    private val loaded = HashSet<Int>()
+    private val readySet = HashSet<Int>()
+    private val toldDrops = HashMap<Int, Drop>()
+    private val toldMeds = HashMap<Med, FloatArray>()
+    private val medIds = HashMap<Med, Int>()
+    private val medById = HashMap<Int, Med>()
+    private var medId = 0
+    private val st = NetState()
+
+    private fun who(d: java.io.DataInputStream) = byNid.getOrNull(d.readUnsignedByte())
+    private fun side(t: Int) = if (flip) 1 - t else t
+
+    /** Maçtaki yerleri kurar: kendi oyuncum hep başta ve hep 0. takımdadır. */
+    private fun seatAll() {
+        byNid.fill(null)
+        val mine = roster.firstOrNull { it.owner == net.myId } ?: return
+        flip = !ffa && mine.team == 1
+        for ((i, s) in roster.withIndex()) {
+            val f = if (s === mine) player else Fighter()
+            f.nid = i
+            f.owner = s.owner
+            byNid[i] = f
+            if (f === player) continue
+            f.net = nm == 2 || s.owner > 0 && s.owner in net.guests
+            if (!f.net) f.ai = Brain()
+            f.team = if (ffa) fighters.size else side(s.team)
+            fighters.add(f)
+        }
+    }
+
+    private fun prepare(m: Msg) {
+        val b = Lobby.read(m.d)
+        if (phase != MENU) command(Input.TO_MENU)
+        nm = if (net.role == Net.HOST) 1 else 2
+        roster = b.seats
+        wantMode = b.mode
+        wantMap = b.map
+        teamSize = b.size
+        difficulty = b.diff
+        netWait = true
+        selfLoaded = false
+        loaded.clear()
+        waitT = 0f
+        quietT = 0f
+        loadDiff = -1
+        loading = 4
+    }
+
+    /** Maçtan menüye dönerken: kuran odayı lobiye alır, maç bitmeden çıkan katılan odadan ayrılır. */
+    private fun netQuit() {
+        val was = nm
+        nm = 0
+        flip = false
+        netWait = false
+        netQuiet = false
+        player.net = false
+        if (was == 1) net.toLobby() else if (was == 2 && phase != MATCH_END && net.playing) net.leave()
+    }
+
+    private fun ready() {
+        if (nm == 2) { net.send(Net.pack(Net.READY)); showMsg("Diğerleri bekleniyor"); return }
+        readySet.add(0)
+        allReady()
+        if (phase == BUY) showMsg("Diğerleri bekleniyor")
+    }
+
+    private fun allReady() { if (phase == BUY && 0 in readySet && net.guests.all { it in readySet }) goLive() }
+
+    /** Gelen iletileri sırayla uygular; harita yüklenirken bekletir. */
+    private fun hearNet() {
+        while (true) {
+            if (loading > 0 || netWait && !mapReady) return
+            val m = net.inbox.poll() ?: return
+            try { hear(m) } catch (e: java.io.IOException) {}
+        }
+    }
+
+    private fun hear(m: Msg) {
+        val d = m.d
+        if (m.type == Net.START) { prepare(m); return }
+        if (nm == 0) return
+        if (nm == 1) { hearGuest(m, d); return }
+        quietT = 0f
+        when (m.type) {
+            Net.LOST -> { net.leave(); command(Input.TO_MENU) }
+            Net.TO_LOBBY -> if (phase != MATCH_END) command(Input.TO_MENU)
+            Net.ROUND -> hearRound(d)
+            else -> if (phase == BUY || phase == LIVE || phase == ROUND_END) hearHost(m, d)
+        }
+    }
+
+    // ---- Odayı kurana gelenler ----
+
+    private fun hearGuest(m: Msg, d: java.io.DataInputStream) {
+        when (m.type) {
+            Net.LOADED -> { loaded.add(m.from); return }
+            Net.LOST -> { botInstead(m.from); allReady(); return }
+        }
+        if (m.from == 0 || phase == MENU || phase == MATCH_END) return
+        val f = fighters.firstOrNull { it.net && it.owner == m.from } ?: return
+        when (m.type) {
+            Net.READY -> { readySet.add(m.from); allReady() }
+            Net.STATE -> {
+                st.read(d)
+                if (st.life != (f.life and 255) || !f.alive) return
+                if (st.air == 0 && f.air > 0) f.protT = Hava.LAND_PROTECT
+                follow(f, st)
+                f.bag = st.bag
+                for (i in 0..2) f.meds[i] = st.meds[i]
+                val busy = st.has(NetState.USE) && (bomb.state == Bomb.CARRIED && bomb.carrier === f || bomb.state == Bomb.PLANTED && f.team != atkTeam)
+                if (busy) { if (bomb.user == null) { bomb.user = f; bomb.useT = 0f } } else if (bomb.user === f) bomb.user = null
+            }
+            Net.SHOT -> { d.readUnsignedByte(); val y = NetState.num(d.readFloat()); val p = NetState.num(d.readFloat()); net.send(shotMsg(f, y, p), m.from); replay(f, y, p) }
+            Net.NADE -> { val g = readNade(d, f) ?: return; grenades.add(g); net.send(nadeMsg(g), m.from) }
+            Net.HIT -> {
+                val o = who(d) ?: return
+                val dmg = NetState.num(d.readFloat()).coerceIn(0f, 400f)
+                val head = d.readBoolean()
+                val part = d.readUnsignedByte().coerceIn(1, 3)
+                val px = NetState.num(d.readFloat())
+                val pz = NetState.num(d.readFloat())
+                if (phase == LIVE && o !== f && o.team != f.team) damage(o, dmg, f, head, false, px, pz, part)
+            }
+            Net.BOMB_REQ -> {
+                val plant = d.readUnsignedByte() == 1
+                if (phase != LIVE || !f.alive) return
+                if (plant && bomb.state == Bomb.CARRIED && bomb.carrier === f) plantBomb(f)
+                if (!plant && bomb.state == Bomb.PLANTED && f.team != atkTeam) defuseBomb(f)
+            }
+            Net.TAKE -> {
+                val id = d.readInt()
+                val g = drops.firstOrNull { it.id == id } ?: return
+                drops.remove(g)
+                net.sendTo(m.from, Net.pack(Net.GIVE) { o -> o.writeByte(NetState.code(g.w)); o.writeShort(g.mag); o.writeShort(g.reserve); o.writeByte(g.optic) })
+            }
+            Net.DROP_REQ -> readDrop(d)?.let { it.id = 0; drops.add(it); if (drops.size > 16) drops.removeAt(0) }
+            Net.DROP_SET -> { val id = d.readInt(); drops.firstOrNull { it.id == id }?.let { it.mag = d.readShort().toInt(); it.reserve = d.readShort().toInt() } }
+            Net.HEALED -> { val k = d.readUnsignedByte(); if (k in 0..2 && f.alive) cured(f, k) }
+            Net.CRATE_REQ -> openCrate(f)
+        }
+    }
+
+    /** Ayrılan oyuncunun askerini bot sürdürür. */
+    private fun botInstead(id: Int) {
+        val f = fighters.firstOrNull { it.net && it.owner == id } ?: return
+        f.net = false
+        f.owner = -1
+        f.ai = Brain()
+        f.x = f.tx.takeIf { f.alive && f.air == 0 } ?: f.x
+        f.z = f.tz.takeIf { f.alive && f.air == 0 } ?: f.z
+        if (bomb.user === f) bomb.user = null
+        freshBrain(f)
+        f.ai!!.dropX = Hava.CX
+        f.ai!!.dropZ = Hava.CZ
+        if (phase != MENU && phase != MATCH_END) showMsg("${f.name} oyundan ayrıldı, yerine bot geçti")
+        if (phase == LIVE && f.alive && f.air == 0) botPickPatrol(f)
+    }
+
+    // ---- Katılana gelenler ----
+
+    private fun hearRound(d: java.io.DataInputStream) {
+        val r = d.readUnsignedByte()
+        if (r == 1) startMatch(difficulty) else { if (phase == MENU || phase == MATCH_END) return; round = r - 1; startRound() }
+        netWait = false
+        val site = d.readUnsignedByte()
+        val c = d.readByte().toInt()
+        val angle = d.readFloat()
+        planSite = site.coerceIn(0, 1)
+        if (mode == BOMB) bomb.carrier = byNid.getOrNull(c)
+        if (mode == DROP) lift.launch(Hava.CX, Hava.CZ, angle, Hava.GAS_R + 8f, Hava.GAS_R + 160f)
+        repeat(d.readUnsignedByte()) {
+            val f = who(d)
+            val life = d.readUnsignedByte()
+            val x = d.readFloat()
+            val y = d.readFloat()
+            val z = d.readFloat()
+            val yaw = d.readFloat()
+            if (f != null) { f.life = life; f.x = x; f.y = y; f.z = z; f.yaw = yaw; still(f) }
+        }
+        drops.clear()
+        meds.clear()
+        medById.clear()
+        if (mode == DROP) tpReset()
+    }
+
+    private fun still(f: Fighter) {
+        f.tx = f.x
+        f.ty = f.y
+        f.tz = f.z
+        f.tyaw = f.yaw
+        f.tpitch = f.pitch
+        f.tAge = 0f
+        f.wasRel = false
+        f.airYaw = f.yaw
+    }
+
+    private fun hearHost(m: Msg, d: java.io.DataInputStream) {
+        when (m.type) {
+            Net.SNAP -> hearSnap(d)
+            Net.SHOT -> { val f = who(d) ?: return; val y = NetState.num(d.readFloat()); val p = NetState.num(d.readFloat()); if (f.net) replay(f, y, p) }
+            Net.NADE -> { val f = who(d) ?: return; readNade(d, f)?.let { grenades.add(it) } }
+            Net.HURT -> {
+                val f = who(d) ?: return
+                val from = who(d) ?: return
+                val hurt = d.readFloat()
+                val left = d.readFloat()
+                val k = d.readUnsignedByte()
+                val part = d.readUnsignedByte()
+                val px = d.readFloat()
+                val pz = d.readFloat()
+                if (f.alive) wound(f, hurt, left, from, k and 1 != 0, k and 2 != 0, px, pz, part, k and 4 != 0)
+            }
+            Net.SPAWN -> {
+                val f = who(d) ?: return
+                val life = d.readUnsignedByte()
+                val x = d.readFloat()
+                val y = d.readFloat()
+                val z = d.readFloat()
+                val yaw = d.readFloat()
+                rise(f)
+                f.respT = 0f
+                f.life = life
+                f.x = x
+                f.y = y
+                f.z = z
+                f.yaw = yaw
+                still(f)
+                if (f === player) tpReset()
+            }
+            Net.END -> {
+                val k = d.readUnsignedByte()
+                val w = d.readUnsignedByte()
+                if (phase != LIVE) return
+                if (k == 2) { byNid.getOrNull(w)?.let { endSolo(it) }; return }
+                val win = if (w == 0) 0 else side(w - 1) + 1
+                val end = if (win == 1) "Round sizin." else if (win == 2) "Round rakibin." else "Berabere"
+                endRound(win, if (k == 0) end else if (mode == BOMB) "Süre doldu, bomba kurulamadı! $end" else "Süre doldu! " + when (win) { 1 -> "Canı fazla olan kazandı: ${if (teamSize == 1) "SEN" else "TAKIMIN"}"; 2 -> "Canı fazla olan kazandı: RAKİP"; else -> "Berabere" })
+            }
+            Net.BOMB -> {
+                val s = d.readUnsignedByte()
+                val f = who(d) ?: return
+                val x = d.readFloat()
+                val y = d.readFloat()
+                val z = d.readFloat()
+                val yaw = d.readFloat()
+                if (phase != LIVE) return
+                when (s) {
+                    Bomb.PLANTED -> { bomb.state = Bomb.CARRIED; plantBomb(f) }
+                    Bomb.DEFUSED -> { bomb.state = Bomb.PLANTED; defuseBomb(f) }
+                    Bomb.DROPPED -> if (bomb.state != Bomb.DROPPED) dropBomb(f)
+                    Bomb.CARRIED -> if (bomb.carrier !== f) takeBomb(f)
+                }
+                if (s == Bomb.PLANTED || s == Bomb.DROPPED) { bomb.x = x; bomb.y = y; bomb.z = z; bomb.yaw = yaw; if (s == Bomb.PLANTED) bomb.site = max(0, siteAt(x, z)) }
+            }
+            Net.BOOM -> {
+                val l = ArrayList<Pair<Fighter, Float>>()
+                repeat(d.readUnsignedByte()) { val f = who(d); val h = d.readFloat(); if (f != null && f.alive) l.add(f to h) }
+                if (phase == LIVE) { bomb.state = Bomb.PLANTED; boom(l) }
+            }
+            Net.DROP_ADD -> readDrop(d)?.let { drops.add(it) }
+            Net.DROP_DEL -> { val id = d.readInt(); drops.removeAll { it.id == id } }
+            Net.DROP_SET -> { val id = d.readInt(); drops.firstOrNull { it.id == id }?.let { it.mag = d.readShort().toInt(); it.reserve = d.readShort().toInt() } }
+            Net.GIVE -> {
+                val w = NetState.gun(d.readUnsignedByte()) ?: return
+                val a = d.readShort().toInt()
+                val r = d.readShort().toInt()
+                val o = d.readByte().toInt()
+                if (player.alive && phase == LIVE) takeGun(w, a, r, o)
+            }
+            Net.MED -> {
+                val id = d.readShort().toInt()
+                val kind = d.readUnsignedByte()
+                val once = d.readBoolean()
+                val x = d.readFloat()
+                val y = d.readFloat()
+                val z = d.readFloat()
+                val wait = d.readBoolean()
+                val q = medById.getOrPut(id) { Med(kind.coerceIn(0, 14), x, y, z, once).also { meds.add(it) } }
+                q.x = x
+                q.y = y
+                q.z = z
+                q.wait = if (wait) 999f else 0f
+            }
+            Net.MED_DEL -> medById.remove(d.readShort().toInt())?.let { meds.remove(it) }
+            Net.PICKUP -> { val f = who(d) ?: return; getMed(f, d.readUnsignedByte().coerceIn(0, 14)) }
+            Net.CARGO -> { val n = d.readUnsignedShort(); val a = d.readFloat(); if (mode == DROP && n < world.nodes.size) sendCargo(n, a) }
+            Net.CRATE -> { val f = who(d) ?: return; val w = NetState.gun(d.readUnsignedByte()) ?: return; openCrate(f, w) }
+        }
+    }
+
+    private fun hearSnap(d: java.io.DataInputStream) {
+        val ph = d.readUnsignedByte()
+        val t = d.readFloat()
+        val a = d.readUnsignedByte()
+        val b = d.readUnsignedByte()
+        val user = byNid.getOrNull(d.readByte().toInt())
+        if (ph == LIVE && phase == BUY) goLive()
+        if (ph == phase) {
+            if (ph != ROUND_END) { if (abs(phaseT - t) > 0.25f) phaseT = t }
+            pScore = if (flip) b else a
+            bScore = if (flip) a else b
+            if (bomb.state == Bomb.PLANTED) bomb.fuse = t
+        }
+        if (useT <= 0f && bomb.user !== user) { bomb.user = if (user === player) null else user; bomb.useT = 0f }
+        repeat(d.readUnsignedByte()) {
+            st.read(d)
+            val f = byNid.getOrNull(st.nid)
+            if (f != null && st.life == (f.life and 255) && f.alive) {
+                if (st.hp > 0f) f.hp = st.hp
+                f.protT = if (st.has(NetState.PROT)) max(f.protT.coerceAtMost(3f), 0.2f) else 0f
+                if (f === player) {
+                    if (st.helmet < f.helmet && st.helmetHp <= 0f) noteMed("Kaskın kırıldı!")
+                    if (st.vest < f.vest && st.vestHp <= 0f) noteMed("Yeleğin parçalandı!")
+                }
+                f.helmet = st.helmet
+                f.vest = st.vest
+                f.helmetHp = st.helmetHp
+                f.vestHp = st.vestHp
+                if (f.net) { f.bag = st.bag; follow(f, st) }
+            }
+        }
+    }
+
+    // ---- Ağdaki savaşçının hareketi ----
+
+    private fun follow(f: Fighter, s: NetState) {
+        val v = s.v
+        f.tx = v[0]
+        f.ty = v[1]
+        f.tz = v[2]
+        f.tyaw = v[3]
+        f.tpitch = v[4].coerceIn(-1.45f, 1.45f)
+        f.vx = v[5]
+        f.vy = v[6]
+        f.vz = v[7]
+        f.tAge = 0f
+        if (dist(f.x, f.z, f.tx, f.tz) > 5f || abs(f.y - f.ty) > 6f) { f.x = f.tx; f.y = f.ty; f.z = f.tz; f.yaw = f.tyaw }
+        f.onGround = s.has(NetState.GROUND)
+        f.hop = s.has(NetState.HOP)
+        f.crouchWanted = s.has(NetState.CROUCH)
+        // Havadan yere, uçaktan paraşüte geçişler
+        if (s.air == Hava.GROUND && f.air > 0) {
+            f.air = Hava.GROUND
+            f.landT = Hava.LAND_T
+            f.held = Weapons.fist
+            f.clip = ""
+            val a = 0.4f * (1f - earDist(f.x, f.z) / 20f)
+            if (a > 0.03f) { sounds.step(a); sounds.thud(a * 1.8f) }
+        } else if (s.air == Hava.CHUTE && f.air != Hava.CHUTE) openChute(f)
+        else f.air = s.air
+        if (s.air > 0) { f.open = s.sky[0]; f.airYaw = s.sky[1]; f.leanF = s.sky[2]; f.leanR = s.sky[3]; f.tilt = s.sky[4]; f.dive = s.sky[5] }
+        f.primary = s.primary
+        f.sidearm = s.sidearm?.takeIf { it !== Weapons.pistol }
+        f.slot = if (s.slot == 1 && f.primary == null) 0 else s.slot
+        for (i in 0..1) { f.fit[i] = s.fit[i]; f.mag[i] = s.mag[i]; f.reserve[i] = s.reserve[i] }
+        val rel = s.has(NetState.RELOAD)
+        if (rel && !f.wasRel) { f.reloadT = f.weapon.reload; f.reloadStage = 0 }
+        if (!rel) f.reloadT = 0f
+        f.wasRel = rel
+        if (s.heal >= 0 && s.heal != f.healKind) {
+            f.healKind = s.heal
+            f.healT = Hava.MED_TIME[s.heal]
+            f.reloadT = 0f
+            val a = healVol(f)
+            if (a > 0.03f) sounds.heal(s.heal, a)
+        } else if (s.heal < 0 && f.healKind >= 0) stopHeal(f)
+    }
+
+    /** Ağdan gelen yerler arasında akıcı yürütür: son hızla biraz ileri tahmin eder. */
+    private fun updateRemote(f: Fighter, dt: Float) {
+        if (!f.alive) { updateDeath(f, dt); return }
+        if (f.air == Hava.IN_PLANE) { f.x = lift.x; f.y = lift.y - 0.6f; f.z = lift.z; return }
+        f.tAge += dt
+        val a = min(f.tAge, 0.16f)
+        val k = min(1f, dt * 15f)
+        val x0 = f.x
+        val z0 = f.z
+        f.x += (f.tx + f.vx * a - f.x) * k
+        f.z += (f.tz + f.vz * a - f.z) * k
+        f.y += (f.ty + (if (f.onGround) 0f else f.vy * a) - f.y) * k
+        f.yaw += angDiff(f.tyaw, f.yaw) * k
+        f.pitch += (f.tpitch - f.pitch) * k
+        f.crouch += ((if (f.crouchWanted) 1f else 0f) - f.crouch) * min(1f, dt * 10f)
+        // Uzun süre haber yoksa yerinde durur
+        if (f.tAge > 0.4f) { f.vx = 0f; f.vz = 0f }
+        if (f.air > 0) return
+        if (f.landT > 0f) { f.landT = max(0f, f.landT - dt); return }
+        tickWeapon(f, dt)
+        if (bomb.user === f) useSound(f, bomb.useT, bomb.useT + dt, bomb.state == Bomb.CARRIED)
+        if (f.speedNow > 2.2f && f.crouch < 0.5f && f.onGround) {
+            f.stepDist += dist(f.x, f.z, x0, z0)
+            if (f.stepDist > 1.5f) { f.stepDist = 0f; val q = earDist(f.x, f.z); if (q < 20f) sounds.step((1f - q / 20f) * 0.9f) }
+        }
+    }
+
+    /** Başkasının atışını burada da gösterir: ses, alev, iz; hasar vermez. */
+    private fun replay(f: Fighter, yaw: Float, pitch: Float) {
+        if (!f.alive || f.air > 0 || f.melee || phase != LIVE) return
+        ghost = true
+        ghostYaw = yaw
+        ghostPitch = pitch
+        shoot(f, false)
+        ghost = false
+    }
+
+    // ---- Gönderilenler ----
+
+    private fun shotMsg(f: Fighter, yaw: Float, pitch: Float) = Net.pack(Net.SHOT) { it.writeByte(f.nid); it.writeFloat(yaw); it.writeFloat(pitch) }
+    private fun tellShot(f: Fighter, yaw: Float, pitch: Float) = net.send(shotMsg(f, yaw, pitch))
+
+    private fun nadeMsg(g: Grenade) = Net.pack(Net.NADE) { o ->
+        if (nm == 1) o.writeByte(g.owner.nid)
+        o.writeByte(g.kind)
+        for (v in floatArrayOf(g.x, g.y, g.z, g.vx, g.vy, g.vz, g.fuse)) o.writeFloat(v)
+    }
+
+    private fun readNade(d: java.io.DataInputStream, f: Fighter): Grenade? {
+        val k = d.readUnsignedByte()
+        val v = FloatArray(7) { NetState.num(d.readFloat()) }
+        if (k > 2) return null
+        return Grenade(v[0], v[1], v[2], v[3], v[4], v[5], f, k).also { it.fuse = v[6].coerceIn(0f, FUSE); it.told = true }
+    }
+
+    private fun putDrop(o: java.io.DataOutputStream, d: Drop) {
+        o.writeInt(d.id); o.writeByte(NetState.code(d.w)); o.writeShort(d.mag); o.writeShort(d.reserve); o.writeByte(d.optic)
+        for (v in floatArrayOf(d.x, d.y, d.z, d.yaw, d.vx, d.vy, d.vz, d.spin, d.side, d.roll)) o.writeFloat(v)
+    }
+
+    private fun readDrop(d: java.io.DataInputStream): Drop? {
+        val id = d.readInt()
+        val w = NetState.gun(d.readUnsignedByte())
+        val mag = d.readShort().toInt()
+        val res = d.readShort().toInt()
+        val opt = d.readByte().toInt().coerceIn(-1, 5)
+        val v = FloatArray(10) { NetState.num(d.readFloat()) }
+        if (w == null) return null
+        return Drop(w, v[0], v[1], v[2], v[3], mag, res).also { it.id = id; it.optic = opt; it.vx = v[4]; it.vy = v[5]; it.vz = v[6]; it.spin = v[7]; it.side = v[8]; it.roll = v[9] }
+    }
+
+    private fun tellBomb(s: Int, f: Fighter) {
+        if (nm != 1) return
+        net.send(Net.pack(Net.BOMB) { it.writeByte(s); it.writeByte(f.nid); it.writeFloat(bomb.x); it.writeFloat(bomb.y); it.writeFloat(bomb.z); it.writeFloat(bomb.yaw) })
+    }
+
+    private fun tellRound() {
+        readySet.clear()
+        toldDrops.clear()
+        toldMeds.clear()
+        medIds.clear()
+        for (f in fighters) { f.life++; still(f) }
+        net.send(Net.pack(Net.ROUND) { o ->
+            o.writeByte(round)
+            o.writeByte(planSite)
+            o.writeByte(bomb.carrier?.nid ?: -1)
+            o.writeFloat(lift.yaw)
+            o.writeByte(fighters.size)
+            for (f in fighters) { o.writeByte(f.nid); o.writeByte(f.life); o.writeFloat(f.x); o.writeFloat(f.y); o.writeFloat(f.z); o.writeFloat(f.yaw) }
+        })
+    }
+
+    private fun tellSpawn(f: Fighter) {
+        f.life++
+        still(f)
+        net.send(Net.pack(Net.SPAWN) { o -> o.writeByte(f.nid); o.writeByte(f.life); o.writeFloat(f.x); o.writeFloat(f.y); o.writeFloat(f.z); o.writeFloat(f.yaw) })
+    }
+
+    /** Karenin sonunda: atılan bombalar hemen, yerler ve eşyalar saniyede 25 kez bildirilir. */
+    private fun tellNet(dt: Float) {
+        if (nm == 0) return
+        if (netWait) { waitAll(dt); return }
+        if (nm == 2) {
+            quietT += dt
+            netQuiet = quietT > 3f && phase != MATCH_END
+            if (quietT > 25f && phase != MATCH_END) { net.leave(); net.error = "Odayı kuran telefon cevap vermiyor"; command(Input.TO_MENU); return }
+        }
+        if (phase != BUY && phase != LIVE && phase != ROUND_END) return
+        for (g in grenades) if (!g.told) { g.told = true; net.send(nadeMsg(g)) }
+        tickT += dt
+        if (tickT < 0.04f) return
+        tickT = if (tickT > 0.08f) 0f else tickT - 0.04f
+        if (nm == 2) { net.send(Net.pack(Net.STATE) { st.of(player, useT > 0f); st.write(it) }); return }
+        net.send(Net.pack(Net.SNAP) { o ->
+            o.writeByte(phase); o.writeFloat(phaseT); o.writeByte(pScore); o.writeByte(bScore)
+            o.writeByte(bomb.user?.takeIf { bomb.state == Bomb.CARRIED || bomb.state == Bomb.PLANTED }?.nid ?: -1)
+            o.writeByte(fighters.size)
+            for (f in fighters) { st.of(f, false); st.write(o) }
+        })
+        tellThings()
+    }
+
+    /** Yerdeki silahlar ve malzemeler: yalnız değişenler. */
+    private fun tellThings() {
+        for (d in drops) if (d.id == 0) { d.id = ++dropId; d.told = d.mag + d.reserve; toldDrops[d.id] = d; net.send(Net.pack(Net.DROP_ADD) { o -> putDrop(o, d) }) }
+            else if (d.told != d.mag + d.reserve) { d.told = d.mag + d.reserve; net.send(Net.pack(Net.DROP_SET) { o -> o.writeInt(d.id); o.writeShort(d.mag); o.writeShort(d.reserve) }) }
+        if (toldDrops.size > drops.size) for (id in toldDrops.keys.toList()) if (drops.none { it.id == id }) { toldDrops.remove(id); net.send(Net.pack(Net.DROP_DEL) { o -> o.writeInt(id) }) }
+        if (mode != DROP) return
+        for (m in meds) {
+            val w = if (m.wait > 0f) 1f else 0f
+            val t = toldMeds[m]
+            if (t != null && t[0] == m.x && t[1] == m.z && t[2] == w) continue
+            toldMeds[m] = floatArrayOf(m.x, m.z, w)
+            val id = medIds.getOrPut(m) { ++medId and 0x7fff }
+            net.send(Net.pack(Net.MED) { o -> o.writeShort(id); o.writeByte(m.kind); o.writeBoolean(m.once); o.writeFloat(m.x); o.writeFloat(m.y); o.writeFloat(m.z); o.writeBoolean(w > 0f) })
+        }
+        if (toldMeds.size > meds.size) for (m in toldMeds.keys.toList()) if (m !in meds) { toldMeds.remove(m); val id = medIds.remove(m) ?: continue; net.send(Net.pack(Net.MED_DEL) { o -> o.writeShort(id) }) }
+    }
+
+    /** Haritalar yüklensin: katılan hazır olduğunu bildirir, kuran herkesi (en çok 25 saniye) bekler. */
+    private fun waitAll(dt: Float) {
+        if (loading > 0 || !mapReady) return
+        if (!selfLoaded) { selfLoaded = true; if (nm == 2) net.send(Net.pack(Net.LOADED)) }
+        waitT += dt
+        if (nm == 1 && (net.guests.all { it in loaded } || waitT > 25f)) { netWait = false; startMatch(difficulty) }
+        if (nm == 2 && waitT > 60f) { net.leave(); net.error = "Maç başlamadı"; command(Input.TO_MENU) }
+    }
 }

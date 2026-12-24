@@ -29,6 +29,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
         const val HELP = 3
         const val EXIT = 4
         const val CAREER = 5
+        const val FRIENDS = 6
 
         // Açılışın zamanları (saniye); ses dosyasıyla aynı
         private val HIT = floatArrayOf(0.95f, 1.2f, 1.45f, 1.7f, 1.95f)
@@ -88,6 +89,8 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     private var vw = 1600f
     private val home = Array(5) { RectF() }
+    private val bFriends = RectF()
+    val lobby = LobbyView(game, prefs) { mapPic(it) }
     private val cards = Array(World.COUNT) { RectF() }
     private val modes = Array(Game.MODES) { RectF() }
     private val teams = Array(4) { RectF() }
@@ -107,6 +110,8 @@ class Menu(private val context: Context, private val game: Game, private val pre
     fun layout(w: Float) {
         vw = w
         cv.layout(w)
+        lobby.layout(w)
+        bFriends.set(650f, 296f, 650f + min(400f, vw * 0.235f), 402f)
         home[0].set(70f, 296f, 620f, 402f)
         for (i in 1..4) home[i].set(70f, 418f + (i - 1) * 92f, 500f, 496f + (i - 1) * 92f)
         val n = cards.size
@@ -126,13 +131,16 @@ class Menu(private val context: Context, private val game: Game, private val pre
         // Çıkış sorusu ana sayfanın üstünde açılır: düğmeler yeniden kaymaz
         if (p != EXIT && page != EXIT) pageT = 0f
         if (page == CAREER) cv.leave()
+        if (page == FRIENDS && p != FRIENDS) lobby.leave()
         page = p
+        if (p == FRIENDS) lobby.enter()
         if (p == CAREER) cv.enter()
     }
 
     /** Geri tuşu: açık sayfayı kapatır, ana sayfadaysa çıkışı sorar. */
     fun back() {
-        if (introT >= 0f) skip() else if (page == HOME) go(EXIT) else go(HOME)
+        if (game.netWait) return
+        if (introT >= 0f) skip() else if (page == FRIENDS && game.net.role != Net.OFF) { game.net.leave(); lobby.enter() } else if (page == HOME) go(EXIT) else go(HOME)
     }
 
     private fun skip() {
@@ -146,8 +154,9 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     fun tap(x: Float, y: Float) {
         if (introT >= 0f) { skip(); return }
+        if (game.netWait) return
         when (page) {
-            HOME -> if (cv.card.contains(x, y)) { game.uiClick(); go(CAREER) } else for (i in home.indices) if (home[i].contains(x, y)) {
+            HOME -> if (cv.card.contains(x, y)) { game.uiClick(); go(CAREER) } else if (bFriends.contains(x, y)) { game.uiClick(); go(FRIENDS) } else for (i in home.indices) if (home[i].contains(x, y)) {
                 game.uiClick()
                 when (i) {
                     0 -> go(PLAY)
@@ -163,8 +172,8 @@ class Menu(private val context: Context, private val game: Game, private val pre
                 if (bNo.contains(x, y)) { game.uiClick(); go(HOME) }
             }
             else -> {
-                if (bBack.contains(x, y)) { game.uiClick(); go(HOME); return }
-                if (page == PLAY) tapPlay(x, y) else if (page == CAREER) cv.tapPage(x, y)
+                if (bBack.contains(x, y)) { game.uiClick(); if (page == FRIENDS) back() else go(HOME); return }
+                if (page == FRIENDS) lobby.tap(x, y) else if (page == PLAY) tapPlay(x, y) else if (page == CAREER) cv.tapPage(x, y)
             }
         }
     }
@@ -288,6 +297,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             PLAY -> drawPlay(c)
             GUNS -> drawGuns(c)
             HELP -> drawHelp(c)
+            FRIENDS -> { head(c, lobby.title()); lobby.draw(c, clock) }
             CAREER -> { head(c, "KARİYER", vw * 0.6f); cv.drawPage(c) }
             else -> { drawHome(c, 1f); if (page == EXIT) drawExit(c) }
         }
@@ -319,6 +329,11 @@ class Menu(private val context: Context, private val game: Game, private val pre
                 say(c, names[i], q.left + dx + 40f, q.centerY() + 12f, 34f, Color.argb((240 * a).toInt(), 236, 240, 246))
             }
         }
+        // Aynı Wi-Fi'de arkadaşla oyun
+        val fa = ease((pageT - 0.1f) / 0.3f) * k
+        slab(c, bFriends, Color.argb((240 * fa).toInt(), 28, 98, 168), Color.argb((255 * fa).toInt(), 170, 220, 255), (fa - 1f) * 120f)
+        fit(c, "ARKADAŞLA OYNA", bFriends.left + (fa - 1f) * 120f + 32f, bFriends.top + 52f, 36f, bFriends.width() - 74f, Color.argb((255 * fa).toInt(), 255, 255, 255), bold = true)
+        fit(c, "Aynı Wi-Fi'de, kodla ya da adla", bFriends.left + (fa - 1f) * 120f + 32f, bFriends.top + 84f, 23f, bFriends.width() - 74f, Color.argb((225 * fa).toInt(), 220, 236, 250))
         cv.drawCard(c, k, clock)
         // Sağ altta: son seçilen oyun
         val s = World.NAMES[game.nextMap] + "  •  " + Game.MODE_NAMES[game.wantMode] + "  •  " + crowd(game.teamSize)
@@ -442,14 +457,15 @@ class Menu(private val context: Context, private val game: Game, private val pre
             "BOMBALAR" to "Bomba düğmesine her dokunuş türü değiştirir; ateşe basılı tut, bırak: atılır",
             "SATIN AL" to "Round başında paranla silah al; rakip vurdukça para kazanırsın",
             "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı",
+            "ARKADAŞLA" to "Aynı Wi-Fi'de biriniz oda kurar, ötekiler listeden, kodla ya da adla katılır",
             "PARAŞÜT" to "Haritaya dokunup yer işaretle, ATLA, süzül; gazdan kaç, dumanlı sandığı aç"
         )
         for ((i, q) in t.withIndex()) {
-            val y = 126f + i * 84f
-            r.set(70f, y, vw - 70f, y + 74f)
+            val y = 116f + i * 77f
+            r.set(70f, y, vw - 70f, y + 68f)
             slab(c, r, DARK, ORANGE, (ease((pageT - i * 0.04f) / 0.3f) - 1f) * 300f)
-            say(c, q.first, 104f, y + 51f, 32f, Color.rgb(255, 176, 92))
-            fit(c, q.second, 440f, y + 50f, 29f, vw - 560f, Color.rgb(236, 240, 246))
+            say(c, q.first, 104f, y + 46f, 31f, Color.rgb(255, 176, 92))
+            fit(c, q.second, 440f, y + 45f, 28f, vw - 560f, Color.rgb(236, 240, 246))
         }
     }
 
@@ -479,7 +495,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
         c.drawRect(0f, 636f, vw, 641f, fill)
         say(c, World.NAMES[i], 70f, 734f, 72f)
         say(c, Game.MODE_NAMES[game.wantMode] + "  •  " + crowd(game.teamSize) + "  •  " + World.NOTES[i], 72f, 784f, 28f, GREY, bold = false)
-        say(c, "HARİTA YÜKLENİYOR", vw - 70f, 784f, 28f, ORANGE, Paint.Align.RIGHT)
+        say(c, if (game.netWait && game.mapReady && game.loading == 0) "OYUNCULAR BEKLENİYOR" else "HARİTA YÜKLENİYOR", vw - 70f, 784f, 28f, ORANGE, Paint.Align.RIGHT)
         runner(c, 70f, 830f, vw - 140f)
     }
 

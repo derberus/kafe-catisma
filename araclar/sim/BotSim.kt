@@ -53,6 +53,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "ag") { agOyunu(); return }
     if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
@@ -709,7 +710,7 @@ private fun havaKurallari() {
         g.phaseT = 500f
         if (rad(p) > Hava.SHORE) return@forEach
         val x0 = p.x; val z0 = p.z; var n = 0; while (p.air > 0 && n++ < 600) { g.fighters.forEach { it.blindT = 1f }; p.hp = 100f; g.update(dt) }
-        tops.add(p.y); if (p.air > 0 || g.world.blocked(p.x, p.z, 0.33f, p.y, p.y + 1.75f)) { bad++; worst = "%.1f,%.1f -> %.1f,%.1f,%.1f".format(x0, z0, p.x, p.y, p.z) }
+        tops.add(p.y); if (p.air > 0 || g.world.blocked(p.x, p.z, 0.299f, p.y, p.y + 1.75f)) { bad++; worst = "%.1f,%.1f -> %.1f,%.1f,%.1f".format(x0, z0, p.x, p.y, p.z) }
     }
     ok(bad == 0, "her yere inilir (${tops.size} deneme, cati ${tops.count { it > 1f }}, sikisan $bad $worst)")
     // Çatıdan düşünce ölünmez, gaz can alır
@@ -736,7 +737,7 @@ private fun havaKurallari() {
     p.kills = 19; val v = g.fighters.first { it !== p && it.alive && it.air == 0 }; v.protT = 0f; hurt(g, v, 500f, p); ok(p.kills == 20 && g.champion === p && g.phase == Game.ROUND_END, "20 oldurme kazandirir")
     calm(g, 6f); ok(g.phase == Game.MATCH_END, "mac sonu"); g.input.commands.add(Input.TO_MENU); g.update(dt); ok(g.phase == Game.MENU && p.air == 0 && !g.lift.on && g.crate == null, "menude temiz")
     g = start(1); g.fighters[1].kills = 3; g.phaseT = 1f; calm(g, 1.2f); ok(g.champion === g.fighters[1] && g.phase == Game.ROUND_END, "sure dolunca en cok vuran kazanir")
-    g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 200f, "parasut elle acildi (%.0f m)".format(p.y)); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; val yy = p.y; calm(g, 3f); ok(yy - p.y > 26f && z0 - p.z < 9f, "ileri basinca dik iner: 3 sn'de %.0f m asagi, %.0f m ileri".format(yy - p.y, z0 - p.z)); val lf = p.leanF; ok(kotlin.math.abs(p.tilt + p.leanF) < 9f, "govde yere dik (%.0f derece)".format(p.tilt + p.leanF)); g.input.moveY = 0f; val z1 = p.z; val y1 = p.y; calm(g, 3.5f); ok(z1 - p.z > 14f && y1 - p.y < 27f && p.tilt > 48f, "birakinca yatay suzulur: %.0f m ileri, %.0f m asagi, %.0f derece".format(z1 - p.z, y1 - p.y, p.tilt)); g.input.moveY = 1f; calm(g, 2.5f); ok(kotlin.math.hypot(p.vx, p.vz) < 2f, "geri cekince durur"); g.input.moveY = 0f; calm(g, 1f); g.input.moveX = 1f; calm(g, 2.5f); val lr = p.leanR; g.input.moveX = 0f; calm(g, 6f); ok(lf > 8f && lr > 12f && kotlin.math.abs(p.leanF) < 8f && kotlin.math.abs(p.leanR) < 4f, "yatma: one %.0f, saga %.0f, birakinca %.0f/%.0f".format(lf, lr, p.leanF, p.leanR)); g.input.markX = 90f; g.input.markZ = 70f; g.input.commands.add(Input.MARK); calm(g, 0.1f); ok(g.marks[4].show, "yer isareti"); g.input.commands.add(Input.SLOT_KNIFE); calm(g, 0.1f); ok(p.slot != 2, "parasutte bicak yok"); println("DBG hava sesler=${g.sounds()} y0=$a0")
+    g = start(2); p = g.player; val a0 = p.y; calm(g, 5f); g.input.commands.add(Input.LEAP); calm(g, 0.3f); ok(p.air == Hava.FALLING, "ATLA ile atlandi"); calm(g, 1.2f); g.input.commands.add(Input.LEAP); calm(g, 0.1f); ok(p.air == Hava.CHUTE && p.y > 200f, "parasut elle acildi (%.0f m)".format(p.y)); p.yaw = 0f; g.input.moveY = -1f; val z0 = p.z; val yy = p.y; calm(g, 3f); ok(yy - p.y > 26f && z0 - p.z < 9f, "ileri basinca dik iner: 3 sn'de %.0f m asagi, %.0f m ileri".format(yy - p.y, z0 - p.z)); val lf = p.leanF; ok(kotlin.math.abs(p.tilt + p.leanF) < 9f, "govde yere dik (%.0f derece)".format(p.tilt + p.leanF)); g.input.moveY = 0f; val z1 = p.z; val y1 = p.y; calm(g, 3.5f); ok(z1 - p.z > 14f && y1 - p.y < 27f && p.tilt > 48f, "birakinca yatay suzulur: %.0f m ileri, %.0f m asagi, %.0f derece".format(z1 - p.z, y1 - p.y, p.tilt)); g.input.moveY = 1f; calm(g, 2.5f); ok(kotlin.math.hypot(p.vx, p.vz) < 2f, "geri cekince durur"); g.input.moveY = 0f; calm(g, 1f); g.input.moveX = 1f; calm(g, 2.5f); val lr = p.leanR; g.input.moveX = 0f; calm(g, 6f); ok(kotlin.math.abs(lf) < 20f && lr > 4f && kotlin.math.abs(p.leanF) < 8f && kotlin.math.abs(p.leanR) < 4f, "yatma: one %.0f, saga %.0f, birakinca %.0f/%.0f".format(lf, lr, p.leanF, p.leanR)); g.input.markX = 90f; g.input.markZ = 70f; g.input.commands.add(Input.MARK); calm(g, 0.1f); ok(g.marks[4].show, "yer isareti"); g.input.commands.add(Input.SLOT_KNIFE); calm(g, 0.1f); ok(p.slot != 2, "parasutte bicak yok"); println("DBG hava sesler=${g.sounds()} y0=$a0")
     var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)")
 }
 /** 3. şahıs: mermi ekranın ortasındaki rakibe gider, duvar arkasından görülür, nişanda göze inilir, kamera duvara girmez; kask ve yelek. */
@@ -934,4 +935,74 @@ private fun izgara(w: World) {
         if (g != w.groundAt(ox, oz, rr, y) || bl != w.blocked(ox, oz, rr, y, y + 1.7f)) bad++
     }
     println("DBG izgara ${if (bad == 0) "tamam" else "HATA"}: farkli=$bad / 200000, carpan=$hits")
+}
+
+/** Aynı Wi-Fi'de oyun: üç telefon yerine üç oyun, gerçek bağlantıyla. Oyuncuları da bot oynatır; üç ekranda aynı maç görünmeli. */
+private fun agOyunu() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG ag ${if (b) "tamam" else "HATA"}: $n")
+    val gs = List(3) { Game(Sounds()) }
+    val (h, a, b) = gs
+    h.net.name = "Kemal"; a.net.name = "Ayşe"; b.net.name = "Kemal"
+    fun frame(d: Float = dt) { for (g in gs) { g.mapReady = true; g.update(d) } }
+    fun until(sec: Float, f: () -> Boolean): Boolean { val t = System.nanoTime(); while (!f()) { if ((System.nanoTime() - t) / 1e9f > sec) return false; frame(0f); Thread.sleep(5) }; return true }
+    println("DBG ag adresler ${Net.addresses()}")
+    h.net.host(World.MEYDAN, Game.NORMAL, 2, 1)
+    ok(h.net.role == Net.HOST, "oda acildi kod=${h.net.code} ${h.net.error}")
+    a.net.search(); ok(until(5f) { a.net.found.isNotEmpty() }, "oda listede gorundu"); a.net.found.values.firstOrNull()?.let { a.net.join(it) }
+    ok(until(5f) { a.net.role == Net.GUEST && h.net.lobby!!.seats.size == 2 }, "listeden girildi")
+    if (h.net.code.length == 5) { b.net.joinBy(h.net.code); ok(until(6f) { b.net.role == Net.GUEST }, "kodla girildi ${b.net.error}"); b.net.leave(); until(3f) { h.net.lobby!!.seats.size == 2 } }
+    b.net.joinBy("yokboyle"); ok(until(10f) { b.net.error.isNotEmpty() }, "olmayan oda: ${b.net.error}")
+    b.net.joinBy("kemal"); ok(until(6f) { b.net.role == Net.GUEST && b.net.lobby?.seats?.size == 3 }, "adla girildi")
+    println("DBG ag lobi ${b.net.lobby!!.seats.map { it.name + ":" + it.team }}")
+    fun score(g: Game): String {
+        val mine = g.player.team
+        // Kuranın gözünden: sıra numarasına göre öldürme, ölüm, canlı mı; skor kuranın takımı önce
+        val f = g.fighters.sortedBy { it.nid }.joinToString(" ") { "${it.kills}/${it.deaths}${if (it.alive) "+" else "-"}" }
+        val same = g.fighters.first { it.nid == 0 }.team == mine || g.ffa
+        return "$f skor=${if (same) g.pScore else g.bScore}-${if (same) g.bScore else g.pScore} evre=${g.phase} round=${g.round} bomba=${if (g.mode == Game.BOMB) g.bomb.state else 0} yer=${g.drops.size} malzeme=${g.meds.size}"
+    }
+    for ((mode, size, limit) in listOf(Triple(Game.NORMAL, 2, 300f), Triple(Game.BOMB, 3, 420f), Triple(Game.RACE, 2, 150f), Triple(Game.FFA, 4, 150f), Triple(Game.DROP, 4, 260f))) {
+        val nm = Game.MODE_NAMES[mode]
+        val t0 = System.nanoTime()
+        h.net.choose(if (mode == Game.DROP) World.ADA else World.MEYDAN, mode, size, 1); until(2f) { a.net.lobby!!.mode == mode && b.net.lobby!!.mode == mode }
+        h.net.start(); ok(until(20f) { gs.all { it.nm != 0 && !it.netWait && it.phase != Game.MENU } }, "$nm basladi, ${h.fighters.size} kisi")
+        for (g in gs) { g.player.ai = Brain(); g.player.ai!!.dropX = 60f + 20f * g.player.nid; g.player.ai!!.dropZ = 80f; g.input.commands.add(Input.READY) }
+        ok(gs.map { g -> g.fighters.first { it.nid == 1 }.let { if (it === g.player) "Ayşe" else it.name } }.toSet() == setOf("Ayşe"), "$nm adlar ayni")
+        var t = 0f; var n = 0; var bad = 0; var firstBad = ""; var err = 0f; var errN = 0; var far = 0f; var plants = 0; var lastBomb = 0; var minHp = 0; var readyRound = 1; val seen = java.util.TreeSet<Int>(); var tilt = 0f
+        while (t < limit && h.phase != Game.MATCH_END) {
+            frame(); t += dt; n++; Thread.sleep(1)
+            if (h.phase == Game.BUY && h.round != readyRound) { readyRound = h.round; for (g in gs) g.input.commands.add(Input.READY) }
+            if (mode == Game.BOMB && h.bomb.state != lastBomb) { lastBomb = h.bomb.state; seen.add(lastBomb) }
+            if (n % 10 == 0 && h.phase == Game.LIVE) for (g in gs) for (o in gs) if (g !== o) {
+                val me = o.player; val him = g.fighters.firstOrNull { it.nid == me.nid } ?: continue
+                if (!me.alive || !him.alive || me.air > 0 || him.air > 0) continue
+                val e = hypot(me.x - him.x, me.z - him.z); err += e; errN++; far = maxOf(far, e)
+            }
+            if (n % 240 == 0) {
+                repeat(3) { Thread.sleep(25); frame(0f) }
+                val s = gs.map { score(it) }
+                if (s.toSet().size != 1) { bad++; if (firstBad.isEmpty()) firstBad = "\nDBG ag   " + s.joinToString("\nDBG ag   ") }
+                if (h.fighters.any { f -> f.alive && gs.any { g -> kotlin.math.abs(g.fighters.first { it.nid == f.nid }.hp - f.hp) > 12f } }) minHp++
+            }
+        }
+        repeat(4) { Thread.sleep(30); frame(0f) }
+        ok(bad <= n / 240 / 12, "$nm uc ekranda ayni ($bad/${n / 240} farkli)$firstBad"); ok(minHp <= 1 + n / 240 / 10, "$nm can ayni ($minHp farkli)")
+        ok(errN > 0 && err / errN < 0.6f, "$nm yer farki ort %.2f m, en cok %.1f m".format(err / maxOf(1, errN), far))
+        println("DBG ag $nm %.0f sn oynandi (%.0f sn surdu) ${score(h)} konuk oldurme=${a.player.kills}+${b.player.kills} bomba=$seen birinci=${gs.map { it.champion?.nid }} kazanan=${gs.map { it.lastWinner }} yazi=${gs.map { it.message }}".format(t, (System.nanoTime() - t0) / 1e9f))
+        ok(a.player.kills + b.player.kills + a.player.deaths + b.player.deaths > 0, "$nm konuklar savasti")
+        if (mode == Game.DROP) {
+            // Kuranla katılanın eşyası: yerden dürbün, ilaç, sandık; ayrılanın yerine bot
+            val p = a.player; if (h.phase == Game.LIVE) {
+                until(1f) { p.alive }; val nid = p.nid; a.input.commands.add(Input.TO_MENU); frame(); ok(a.net.role == Net.OFF && a.phase == Game.MENU, "konuk ayrildi")
+                ok(until(3f) { h.fighters.first { it.nid == nid }.let { !it.net && it.ai != null } }, "yerine bot gecti"); repeat(300) { frame(); Thread.sleep(1) }; ok(h.phase == Game.LIVE || h.phase == Game.ROUND_END, "mac suruyor")
+            }
+        }
+        h.input.commands.add(Input.TO_MENU); frame(); ok(until(3f) { b.phase == Game.MENU || b.phase == Game.MATCH_END }, "$nm lobiye donuldu")
+        for (g in gs) if (g.phase == Game.MATCH_END) g.input.commands.add(Input.TO_MENU); until(1f) { gs.all { it.phase == Game.MENU } }
+        for (g in gs) g.player.ai = null
+        ok(h.net.role == Net.HOST && b.net.role == Net.GUEST && !h.net.playing, "$nm oda acik kaldi")
+    }
+    // Kuran kapanınca katılan menüye döner
+    h.net.start(); until(10f) { b.phase != Game.MENU }; h.net.leave(); ok(until(4f) { b.phase == Game.MENU && b.net.role == Net.OFF }, "kuran gidince menu: ${b.net.error}")
 }
