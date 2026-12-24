@@ -650,6 +650,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var lastNanos = 0L
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        lensVbo = 0
         GLES20.glClearColor(0.62f, 0.72f, 0.86f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)

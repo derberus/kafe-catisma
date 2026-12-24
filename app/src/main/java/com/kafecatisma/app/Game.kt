@@ -3661,7 +3661,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (chute) {
             // İpi çekilen yana ağır ağır girer, döndükçe hızlanır; bırakınca savrularak doğrulur
             val turnTo = f.yaw + f.steer * 1.35f
-            f.yawV += ((angDiff(turnTo, f.airYaw) * 2.1f).coerceIn(-1.5f, 1.5f) * f.open - f.yawV) * min(1f, 2.8f * dt)
+            f.yawV += ((angDiff(turnTo, f.airYaw) * 1.7f).coerceIn(-1.5f, 1.5f) * f.open - f.yawV) * min(1f, 4.5f * dt)
             f.airYaw += f.yawV * dt
             rate = f.yawV
         } else {
@@ -3672,7 +3672,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val fw = (f.vx * sin(f.airYaw) - f.vz * cos(f.airYaw)) / top
         val rt = (f.vx * cos(f.airYaw) + f.vz * sin(f.airYaw)) / top
         val tf = if (chute) fw * 5f + f.dive * 9f - f.brake * 12f else (if (fw > 0f) fw * 30f else fw * 26f) * (1f - f.dive)
-        val tr = if (chute) rt * 8f + rate * 25f else (rt * 34f + rate * 10f) * (1f - 0.7f * f.dive)
+        val tr = if (chute) rt * 6f + rate * 23f + f.steer * 9f else (rt * 34f + rate * 10f) * (1f - 0.7f * f.dive)
         val w = if (chute) 2.6f else 4.5f
         val z = if (chute) 0.32f else 0.7f
         val h = min(dt, 0.05f)
