@@ -262,7 +262,7 @@ class Net {
             val srv = ServerSocket()
             srv.reuseAddress = true
             srv.bind(InetSocketAddress(0))
-            val u = UDP_PORTS.firstNotNullOfOrNull { q ->
+            val u = UDP_PORTS.asList().firstNotNullOfOrNull { q: Int ->
                 val x = DatagramSocket(null)
                 try { x.reuseAddress = true; x.bind(InetSocketAddress(q)); x } catch (e: Exception) { x.close(); null }
             }
