@@ -434,7 +434,7 @@ private fun his() {
     g.teamSize = 4; g.input.commands.add(Input.START_MED); g.update(dt); g.input.commands.add(Input.READY); g.update(dt)
     val w0 = g.world
     val (a, b) = run { for (a in w0.nodes) for (b in w0.nodes) { val d = hypot(a[0] - b[0], a[1] - b[1]); if (d in 4f..6f && w0.clear(a[0], 0.3f, a[1], b[0], 0.3f, b[1]) && w0.clear(a[0], 1.6f, a[1], b[0], 1.6f, b[1])) return@run a to b }; error("yer yok") }
-    p.give(Weapons.byId(4)!!); val clips = java.util.TreeSet<String>(); val awards = ArrayList<String>(); var fell = 0
+    p.give(Weapons.byId(4)!!); p.held = null; val clips = java.util.TreeSet<String>(); val awards = ArrayList<String>(); var fell = 0
     val foes = g.fighters.filter { it.team == 1 }
     for ((n, e) in foes.withIndex()) {
         val turn = floatArrayOf(3.14f, 0f, 1.57f, -1.57f)[n]
@@ -583,7 +583,7 @@ private fun bomba() {
     g.input.fire = false; repeat(120) { step() }
     ok(g.casings.all { it.rest && it.y < 1.2f }, "kovan yerde durdu")
     // Kartal: her atıştan sonra kurma kolu bir kez çekilip itilir, bu sırada dürbün kapalı kalır, sonra açılabilir
-    start(); p.hp = 100f; p.primary = Weapons.all[4]; p.slot = 1; p.mag[1] = 5; p.reserve[1] = 10; p.cooldown = 0f; p.reloadT = 0f; kurma = ""
+    start(); p.hp = 100f; p.primary = Weapons.all[4]; p.slot = 1; p.mag[1] = 5; p.reserve[1] = 10; p.cooldown = 0f; p.reloadT = 0f; p.held = null; kurma = ""
     var early = false
     repeat(3) {
         g.input.fire = true; step(); g.input.fire = false; g.input.aim = true
@@ -595,7 +595,7 @@ private fun bomba() {
     for (w in Weapons.all) for (hold in listOf(false, true)) {
         if (w.mag <= 0) continue
         start(); val sl = w.slot.coerceIn(0, 1); p.give(w, sl)
-        p.hp = 100f; p.slot = sl; p.mag[sl] = 1; p.reserve[sl] = w.mag * 2; p.cooldown = 0f; p.reloadT = 0f; g.input.aim = false; g.input.fire = false; step()
+        p.hp = 100f; p.slot = sl; p.mag[sl] = 1; p.reserve[sl] = w.mag * 2; p.cooldown = 0f; p.reloadT = 0f; p.held = null; g.input.aim = false; g.input.fire = false; step()
         g.input.fire = true; step(); val bos = p.mag[sl]; if (!hold) g.input.fire = false
         var t = 0f; while (p.reloadT <= 0f && t < 3f) { p.hp = 100f; step(); t += dt }
         g.input.fire = false; var d = 0f; while (p.reloadT > 0f && d < 8f) { p.hp = 100f; step(); d += dt }

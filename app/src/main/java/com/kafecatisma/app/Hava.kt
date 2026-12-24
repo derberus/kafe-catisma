@@ -55,7 +55,7 @@ class Crate(val x: Float, val z: Float, val floor: Float, var y: Float, val node
     }
 }
 
-/** Yerde duran malzeme: 0 ağrı kesici, 1 sargı bezi, 2 sağlık kiti; 3-4 kask, 5-6 yelek (2. ve 3. seviye). once: ölenin düşürdüğü, bir kez alınır. */
+/** Yerde duran malzeme: 0 ağrı kesici, 1 sargı bezi, 2 sağlık kiti; 3-4 kask, 5-6 yelek, 7-8 çanta (2. ve 3. seviye), 9-14 dürbün. once: ölenin düşürdüğü, bir kez alınır. */
 class Med(val kind: Int, var x: Float, var y: Float, var z: Float, val once: Boolean = false) {
     /** Alındıktan sonra başka yerde yeniden çıkana kadar geçecek süre. */
     @Volatile var wait = 0f
@@ -109,11 +109,18 @@ object Hava {
     const val GEAR = 3
     fun helmetKind(k: Int) = k == GEAR || k == GEAR + 1
     fun gearLevel(k: Int) = 2 + (k - GEAR) % 2
+    fun bagKind(k: Int) = k == GEAR + 4 || k == GEAR + 5
+    /** Yerdeki dürbünler: 9 kırmızı nokta ... 14 8x. */
+    const val OPTIC = 9
+    val OPTIC_SPOTS = intArrayOf(9, 10, 10, 11, 11, 11, 12, 12, 13, 13, 14)
+    /** Çantanın seviyesine göre taşınan malzeme çarpanı. */
+    val BAG_MUL = floatArrayOf(1f, 1f, 1.5f, 2f)
+    fun medMax(k: Int, bag: Int) = (MED_MAX[k] * BAG_MUL[bag] + 0.01f).toInt()
     /** Kask ve yeleğin seviyeye göre (0 yok) kestiği hasar oranı ve dayanıklılığı. */
     val ARMOR_CUT = floatArrayOf(0f, 0.20f, 0.30f, 0.45f)
     val ARMOR_HP = floatArrayOf(0f, 120f, 160f, 220f)
     /** Haritada duran kask ve yelekler. */
-    val GEAR_SPOTS = intArrayOf(3, 5, 3, 5, 3, 5, 4, 6, 4, 6)
+    val GEAR_SPOTS = intArrayOf(3, 5, 7, 3, 5, 7, 3, 5, 7, 4, 6, 8, 4, 6, 8)
     const val MED_R = 1.15f
     const val MED_SPOTS = 16
     const val MED_WAIT = 35f

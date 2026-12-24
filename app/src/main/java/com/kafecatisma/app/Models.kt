@@ -45,7 +45,9 @@ class SkinModel(
     val indices: ShortArray,
     val clips: Map<String, Clip>,
     /** Yakın, orta ve uzak üçgen listelerinin başladığı yerler (indices içinde). */
-    val lod: IntArray = intArrayOf(0, indices.size)
+    val lod: IntArray = intArrayOf(0, indices.size),
+    /** Uzaklık * 12 + öbek: indekslerin başladığı yer (yoksa null). */
+    val groups: IntArray? = null
 ) {
     class Clip(val frames: Int, val fps: Float, val mats: FloatArray, val gun: FloatArray) {
         val duration get() = frames / fps
@@ -495,8 +497,10 @@ object ModelLoader {
         val ni = bb.int
         val nc = bb.int
         // SKN2 (dokulu asker): köşede ek u v, başlıkta yakın/orta/uzak indeks sayıları
-        val tex = magic[3] == '2'.code.toByte()
+        val tex = magic[3] >= '2'.code.toByte()
         val lod = if (tex) { val a = bb.int; val b = bb.int; bb.int; intArrayOf(0, a, a + b, ni) } else intArrayOf(0, ni)
+        // SKN3: her uzaklıkta 12 öbek (araclar/asker_giysi.py OB): kask, yelek ve çanta seviyeye göre çizilir
+        val groups = if (magic[3] == '3'.code.toByte()) IntArray(37).also { for (i in 0 until 36) it[i + 1] = it[i] + bb.int } else null
         val base = FloatArray(nv * if (tex) 19 else 17)
         for (i in base.indices) base[i] = bb.float
         val idx = ShortArray(ni)
@@ -514,6 +518,6 @@ object ModelLoader {
             for (i in gun.indices) gun[i] = bb.float
             clips[String(nameBytes)] = SkinModel.Clip(frames, fps, mats, gun)
         }
-        return SkinModel(nv, nb, base, idx, clips, lod)
+        return SkinModel(nv, nb, base, idx, clips, lod, groups)
     }
 }

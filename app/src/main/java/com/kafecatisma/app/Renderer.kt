@@ -51,8 +51,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val chuteModel = ModelLoader.loadMdl(ctx, "parasut")
     private val crateChute = ModelLoader.loadMdl(ctx, "parasut2")
     private val crateModel = ModelLoader.loadMdl(ctx, "yardim")
-    /** 0-2 sağlık malzemesi, 3-4 kask, 5-6 yelek (Hava.GEAR). */
-    private val medModels = arrayOf("saglik0", "saglik1", "saglik2", "kask2", "kask3", "yelek2", "yelek3").map { ModelLoader.loadMdl(ctx, it) }
+    private val opticModels = Array(6) { ModelLoader.loadMdl(ctx, "durbun$it") }
+    /** 0-2 sağlık malzemesi, 3-4 kask, 5-6 yelek, 7-8 çanta (Hava.GEAR). */
+    private val medModels = arrayOf("saglik0", "saglik1", "saglik2", "kask2", "kask3", "yelek2", "yelek3", "canta2", "canta3").map { ModelLoader.loadMdl(ctx, it) }
     private val airModels: List<TexModel> = listOf(planeModel, propeller, chuteModel, crateChute, crateModel) + medModels
     private val bombDigits = Array(10) { n -> bombModel.parts.firstOrNull { it.mat == 100 + n } }
     private val fxBmp: Bitmap = ctx.assets.open("tex/fx.png").use {
@@ -702,7 +703,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         cube.box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f, 0xFFFFFF, -1f)
         cubeVbo = upload(cube.buffer())
         // Silah modelleri ve dokuları
-        for (m in gunModels.toList() + propModels.toList() + nadeModels + bombModel + airModels) {
+        for (m in gunModels.toList() + propModels.toList() + nadeModels + opticModels + bombModel + airModels) {
             if (m == null) continue
             for (part in m.parts) {
                 part.vbo = upload(part.data)
@@ -1429,7 +1430,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val tk = if (p.alive && p.air == 0 && p.landT <= 0f && game.phase != Game.MENU) game.tpK else 0f
         val scope = game.scoped
         // Omuzdan göze inerken görüş yavaşça daralır; dürbün ancak kamera göze varınca açılır
-        val want = if (scope) w.zoomFov else if (game.aiming) (if (w.scope) 60f else w.zoomFov) * (1f - tk) + 82f * tk else 72f + 10f * tk
+        val want = if (scope) game.aimFov() else if (game.aiming) (if (game.optic(p) >= 1) 60f else game.aimFov()) * (1f - tk) + 82f * tk else 72f + 10f * tk
         fovNow = if (scope || scopeWas || game.phase == Game.MENU) want else fovNow + (want - fovNow) * min(1f, dt * 20f)
         scopeWas = scope
         val fov = fovNow
@@ -1658,6 +1659,26 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         bindVbo(cubeVbo)
     }
 
+    /** Dürbünün oturduğu yer (silah modelinin ölçüsünde x, y, z). */
+    private val MOUNT = arrayOf(
+        floatArrayOf(0.0014f, 0.074f, 0.035f), floatArrayOf(0f, 0.137f, -0.07f), floatArrayOf(-0.0109f, 0.134f, 0.05f),
+        floatArrayOf(0f, 0.090f, 0.045f), floatArrayOf(-0.009f, 0.096f, 0.065f), floatArrayOf(0f, 0f, 0f),
+        floatArrayOf(0f, 0.122f, 0.03f), floatArrayOf(0f, 0.128f, 0.045f), floatArrayOf(0f, 0.144f, 0.055f),
+        floatArrayOf(0f, 0.087f, 0.055f), floatArrayOf(0f, 0f, 0f)
+    )
+    private val opticMat = FloatArray(16)
+
+    /** Geçerli model matrisi silahtayken üstündeki dürbünü çizer. P-9'da sürgüyle birlikte gider. */
+    private fun drawOptic(id: Int, kind: Int, viewProj: FloatArray, bright: Float = 1f, bolt: FloatArray? = null) {
+        if (kind < 0) return
+        System.arraycopy(model, 0, opticMat, 0, 16)
+        if (id == 0 && bolt != null) { Matrix.multiplyMM(tmp, 0, opticMat, 0, bolt, 0); System.arraycopy(tmp, 0, model, 0, 16) }
+        val a = MOUNT[id]
+        Matrix.translateM(model, 0, a[0], a[1], a[2])
+        drawGun(opticModels[kind], viewProj, bright * 1.15f)
+        System.arraycopy(opticMat, 0, model, 0, 16)
+    }
+
     /** Oyuncunun seçtiği kaplama ve kıyafet değiştiyse dokularını yükler. */
     private fun dress() {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -1869,7 +1890,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo[kit])
         // Uzaktaki asker daha az üçgenle çizilir (araclar/hafiflet.py)
         val lod = lodAt(f.x, f.z, 7f, 18f)
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, body.lod[lod + 1] - body.lod[lod], GLES20.GL_UNSIGNED_SHORT, body.lod[lod] * 2)
+        val gr = body.groups
+        if (gr == null) GLES20.glDrawElements(GLES20.GL_TRIANGLES, body.lod[lod + 1] - body.lod[lod], GLES20.GL_UNSIGNED_SHORT, body.lod[lod] * 2)
+        else {
+            // Paraşüt türünde kask, yelek ve çanta seviyesine göre; öbür türlerde takımın kendi kıyafeti
+            val live = game.mode == Game.DROP && game.phase != Game.MENU && f !== game.menuMan
+            val vest = if (live) f.vest else 2
+            val hat = if (live) f.helmet else if (kit == 0) 2 else 0
+            val bag = if (live) f.bag else if (kit == 0) 2 else 0
+            groups(gr, lod, 0, if (vest >= 3) 4 else if (vest == 2) 3 else 2)
+            groups(gr, lod, if (hat == 3) 6 else 4 + hat, 5 + hat)
+            groups(gr, lod, 8 + bag, 9 + bag)
+        }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         GLES20.glDisableVertexAttribArray(A_BONE)
         GLES20.glDisableVertexAttribArray(A_WEIGHT)
@@ -1921,6 +1953,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (w.id == 10) Matrix.rotateM(model, 0, -62f, 1f, 0f, 0f) // bıçağın ucu ileri bakar
                 Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
                 drawGun(gm, vp, lod = lodAt(f.x, f.z, 3.5f, 14f), gold = w.gold, own = f === game.player || f === game.menuMan)
+                if (w.slot < 2 && near(f.x, f.z)) drawOptic(w.id, game.optic(f, if (w === f.primary) 1 else 0), vp)
                 if (f.flash > 0f) {
                     addFlash(w, gm, f)
                 }
@@ -1928,6 +1961,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    private fun groups(g: IntArray, lod: Int, a: Int, b: Int) {
+        val s = g[lod * 12 + a]
+        val n = g[lod * 12 + b] - s
+        if (n > 0) GLES20.glDrawElements(GLES20.GL_TRIANGLES, n, GLES20.GL_UNSIGNED_SHORT, s * 2)
+    }
+
+    /** Dürbün yalnız yakından seçilir. */
+    private fun near(x: Float, z: Float): Boolean { val dx = x - eye[0]; val dz = z - eye[2]; return (dx * dx + dz * dz) * lodK < 28f * 28f }
     private val slungBody = FloatArray(16)
     private val slungBone = FloatArray(16)
     /** Sırttaki silahın yeri: göğsün dinlenme duruşuna göre x, y, z ve dönüş (z, y, x derece). */
@@ -1949,12 +1990,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val a = SLUNG[if (hip) 2 else k]
             soldier.boneMat(if (hip) 18 else 3, slungBone)
             Matrix.multiplyMM(model, 0, slungBody, 0, slungBone, 0)
-            Matrix.translateM(model, 0, a[0], a[1], a[2])
+            // Çanta büyüdükçe silahlar dışarı çıkar
+            val bag = if (hip || game.mode != Game.DROP) 2 else f.bag
+            Matrix.translateM(model, 0, a[0] + (if (k == 1) (if (bag == 3) 0.115f else if (bag == 1) -0.025f else 0f) else 0f), a[1], a[2] + (if (bag == 3) (if (k == 0) 0.075f else 0f) else if (bag == 1) (if (k == 0) -0.11f else -0.05f) else 0f))
             Matrix.rotateM(model, 0, a[3], 0f, 0f, 1f)
             Matrix.rotateM(model, 0, a[4], 0f, 1f, 0f)
             Matrix.rotateM(model, 0, a[5], 1f, 0f, 0f)
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
             drawGun(gm, vp, lod = max(1, lodAt(f.x, f.z, 3.5f, 14f)), gold = w.gold, own = f === game.player || f === game.menuMan)
+            if (near(f.x, f.z)) drawOptic(w.id, game.optic(f, if (k == 0) 1 else 0), vp)
         }
         System.arraycopy(slungBody, 0, model, 0, 16)
     }
@@ -2157,9 +2201,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, m.x, m.y + 0.10f + 0.04f * sin(t * 2.2f + m.x), m.z)
             Matrix.rotateM(model, 0, t * 50f + m.z * 40f, 0f, 1f, 0f)
-            val s = if (m.kind >= Hava.GEAR) 1.1f else 1.45f
+            val s = if (m.kind >= Hava.OPTIC) 2.6f else if (m.kind >= Hava.GEAR) 1.1f else 1.45f
             Matrix.scaleM(model, 0, s, s, s)
-            drawGun(medModels[m.kind], vp, 0.92f + 0.12f * sin(t * 3f), bodyMat = 14f)
+            drawGun(if (m.kind >= Hava.OPTIC) opticModels[m.kind - Hava.OPTIC] else medModels[m.kind], vp, 0.92f + 0.12f * sin(t * 3f), bodyMat = 14f)
         }
     }
 
@@ -2183,6 +2227,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.translateM(model, 0, 0f, -gripY(g.w.id) - 0.04f, -gripZ(g.w.id) * 0.5f)
             // Alınabilecek silah hafifçe parlar
             drawGun(gm, vp, if (g === game.pick) 1.7f + 0.5f * sin(System.nanoTime() / 1000000L % 100000L * 0.007f) else 1f, lod = lodAt(g.x, g.z, 3f, 9f), gold = g.w.gold)
+            if (near(g.x, g.z)) drawOptic(g.w.id, g.optic, vp)
         }
         // Tüten sis kutusu yerde yatar
         for (g in game.clouds) {
@@ -2440,10 +2485,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
      * Göz hattı, silah modelinin kendi ölçüsünde: gez (x, y, z), arpacık (y, z) ve gözün geze uzaklığı.
      * Nişanda silah öyle durur ki gez ile arpacık tam ekranın ortasında üst üste gelir.
      */
-    private fun sight(id: Int) = SIGHTS[id]
-    /** KT-21'in kırmızı noktası: camın ortası (araclar/silah_son.py). */
-    private val DOT_Y = 0.169f
-    private val DOT_Z = 0.055f
+    private fun sight(id: Int): FloatArray {
+        if (game.optic(game.player) != 0) return SIGHTS[id]
+        val a = MOUNT[id]
+        dotSight[0] = a[0]; dotSight[1] = a[1] + DOT_H; dotSight[2] = a[2]
+        dotSight[3] = a[1] + DOT_H; dotSight[4] = a[2] - 0.3f
+        dotSight[5] = if (id == 0 || id == 6 || id == 7) 0.40f else 0.27f
+        return dotSight
+    }
+    private val dotSight = FloatArray(6)
+    /** Kırmızı noktalı (1x) dürbünde camın ortasının raydan yüksekliği (araclar/build_durbun.py). */
+    private val DOT_H = 0.025f
     private val SIGHTS = arrayOf(
         floatArrayOf(0.0014f, 0.0768f, 0.0706f, 0.0782f, -0.1025f, 0.46f),
         floatArrayOf(0f, 0.1335f, 0.05f, 0.1365f, -0.30f, 0.30f),
@@ -2453,7 +2505,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         floatArrayOf(0f, 0f, 0f, 0f, -0.1f, 0.3f),
         floatArrayOf(0f, 0.1275f, 0.135f, 0.1275f, -0.135f, 0.42f),
         floatArrayOf(0f, 0.1262f, 0.12f, 0.1240f, -0.10f, 0.40f),
-        floatArrayOf(0f, DOT_Y, DOT_Z, DOT_Y, -0.30f, 0.26f),
+        floatArrayOf(0f, 0.150f, 0.15f, 0.150f, -0.20f, 0.24f),
         floatArrayOf(0f, 0.1035f, 0.207f, 0.0935f, -0.46f, 0.17f),
         floatArrayOf(0f, 0f, 0f, 0f, -0.1f, 0.3f)
     )
@@ -2578,8 +2630,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (gm != null) {
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
             drawGun(gm, vv, 1.1f, magMat, boltMat, gold = w.gold, own = true)
+            val ok = if (w === p.weapon) game.optic(p) else game.optic(p, if (w === p.primary) 1 else 0)
+            drawOptic(w.id, ok, vv, 1.1f, boltMat)
             // Kırmızı nokta yalnızca göz nişangâhın arkasındayken görünür
-            if (w.id == 8 && adsK > 0.75f) part(0f, DOT_Y, DOT_Z, 0.0017f, 0.0017f, 0.0004f, rgb(255, 36, 24), 10f, vv)
+            if (ok == 0 && adsK > 0.75f) part(MOUNT[w.id][0], MOUNT[w.id][1] + DOT_H, MOUNT[w.id][2], 0.0017f, 0.0017f, 0.0004f, rgb(255, 36, 24), 10f, vv)
             if (relF >= 0f && (w.id == 3 || w.id == 0)) {
                 push()
                 System.arraycopy(model, 0, tmp2, 0, 16)

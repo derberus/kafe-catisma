@@ -95,6 +95,9 @@ class Fighter {
     @Volatile var vest = 0
     @Volatile var helmetHp = 0f
     @Volatile var vestHp = 0f
+    /** Paraşüt türünde yuvalardaki silahların dürbünü (Weapons.ZOOM sırası, -1 yok) ve çantanın seviyesi. */
+    val fit = intArrayOf(-1, -1)
+    @Volatile var bag = 1
     /** Silah değiştirme: eldeki, bırakılan ve başlayalı geçen süre (-1: değişmiyor). Yeni silah çekilince kurulur. */
     var held: Weapon? = null
     var oldGun: Weapon? = null
@@ -268,6 +271,8 @@ class Input {
         const val MODE = 24 // + oyun türü (Game.NORMAL .. Game.RACE)
         const val MAP = 50 // + harita numarası
         const val BUY = 100 // + silah numarası
+        /** Dürbün tak / sök: + yuva * 10 + dürbün + 1 (0: sök). */
+        const val OPTIC = 200
     }
 }
 
@@ -345,6 +350,8 @@ class Drop(val w: Weapon, var x: Float, var y: Float, var z: Float, var yaw: Flo
     var side = 90f
     var spin = 0f
     var rest = false
+    /** Üstündeki dürbün (-1: yok). */
+    var optic = -1
 }
 /** Açılmış sis bombası: içinden ve arkasından görülmez. */
 class Cloud(val x: Float, val y: Float, val z: Float) {
@@ -1290,7 +1297,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     var running = false
         private set
     /** Dürbün ekranı açık mı? Omuzdan göze inilmeden açılmaz. */
-    val scoped get() = aiming && player.weapon.scope && tpK <= 0f
+    val scoped get() = aiming && optic(player) >= 1 && tpK <= 0f
     /** Kamera omuzda mı? Nişan alınca göze iner, bırakınca omuza döner. */
     var tpOut = false
         private set
@@ -1647,6 +1654,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c == Input.SPEC_PREV -> specStep(-1)
             c == Input.READY -> { buyOpen = false; if (phase == BUY) goLive() }
             c in Input.BUY_NADE until Input.BUY -> buyNade(c - Input.BUY_NADE)
+            c >= Input.OPTIC -> if (player.alive) setOptic((c - Input.OPTIC) / 10, (c - Input.OPTIC) % 10 - 1)
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
             c == Input.MARK -> if (mode == DROP) setMark(input.markX, input.markZ)
@@ -1693,6 +1701,46 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         tickDraw(f, 0f)
     }
 
+    // ---- Dürbünler ----
+
+    /** Oyuncunun silah türlerine taktığı dürbünler (paraşüt dışındaki türler; HudView kaydeder). */
+    val myOptic = IntArray(20) { i -> Weapons.byId(i)?.let { Weapons.stockOptic(it) } ?: -1 }
+    /** Paraşüt türünde çantadaki dürbün sayıları. */
+    val optics = IntArray(6)
+    var onOptic: (Int, Int) -> Unit = { _, _ -> }
+
+    /** Silahın üstündeki dürbün; -1: yok. */
+    fun optic(f: Fighter, s: Int = f.slot): Int {
+        if (s > 1) return -1
+        val w = (if (s == 1) f.primary else f.side) ?: return -1
+        val k = if (mode == DROP && f !== menuMan) f.fit[s] else if (f === player) myOptic[w.id] else Weapons.stockOptic(w)
+        return min(k, Weapons.maxOptic(w))
+    }
+
+    private fun setOptic(s: Int, k: Int) {
+        val p = player
+        val w = (if (s == 1) p.primary else p.side) ?: return
+        if (s !in 0..1 || k > Weapons.maxOptic(w)) return
+        if (mode == DROP) {
+            if (k >= 0 && optics[k] <= 0) return
+            if (p.fit[s] >= 0) optics[p.fit[s]]++
+            if (k >= 0) optics[k]--
+            p.fit[s] = k
+        } else { myOptic[w.id] = k; onOptic(w.id, k) }
+        aiming = false
+        input.aim = false
+        sounds.click(1f)
+        sounds.magIn(1.5f, 0.6f)
+        buzz(20, 90)
+    }
+
+    /** Nişandaki görüş açısı: 72 derecelik çıplak gözün tam 2, 3, 4, 6, 8 kat yakını. */
+    fun aimFov(): Float {
+        val k = optic(player)
+        if (k >= 1) return (2.0 * Math.toDegrees(kotlin.math.atan(0.72654 / Weapons.ZOOM[k]))).toFloat()
+        return if (player.weapon.scope) 55f else player.weapon.zoomFov
+    }
+
     private fun drawLen(f: Fighter) = DRAW_IN + if (f.rack) rackLen(f.weapon) else 0f
 
     /** Eldeki silah değiştiyse (seçme, satın alma, yerden alma, yarışta basamak) değiştirme hareketini başlatır ve yürütür. */
@@ -1735,7 +1783,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun applyLook() {
-        val sens = 0.0026f * lookSens * (if (aiming) aimSens * player.weapon.zoomFov / 72f else 1f)
+        val sens = 0.0026f * lookSens * (if (aiming) aimSens * aimFov() / 72f else 1f)
         player.yaw += look[0] * sens
         player.pitch = (player.pitch - look[1] * sens).coerceIn(-1.45f, 1.45f)
     }
@@ -2362,7 +2410,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (!f.onGround) s += 6f
         s *= 1f - 0.3f * f.crouch
         // Nişanda mermi arpacığın gösterdiği yere gider (pompalının saçması yine dağılır)
-        if (f === player && aiming) s *= if (w.scope) 0.01f else if (w.pellets > 1) 0.7f else 0.08f
+        if (f === player && aiming) s *= if (w.scope) (if (optic(f) >= 0) 0.01f else 0.06f) else if (optic(f) >= 1) 0.05f else if (w.pellets > 1) 0.7f else 0.08f
         return s
     }
 
@@ -2561,7 +2609,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** Yerdeki kask ya da yelek alınır mı: daha iyisi, ya da aynısının sağlamı. */
     private fun wants(f: Fighter, k: Int): Boolean {
-        if (k < Hava.GEAR) return f.meds[k] < Hava.MED_MAX[k]
+        if (k >= Hava.OPTIC) return f === player && optics[k - Hava.OPTIC] < 2
+        if (Hava.bagKind(k)) return Hava.gearLevel(k) > f.bag
+        if (k < Hava.GEAR) return f.meds[k] < Hava.medMax(k, f.bag)
         val h = Hava.helmetKind(k)
         val lv = Hava.gearLevel(k)
         val have = if (h) f.helmet else f.vest
@@ -2732,6 +2782,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val fz = -cos(f.yaw)
         val w = (if (s == 1) f.primary else f.side) ?: return
         drops.add(Drop(w, f.x + fx * 0.25f, f.y + f.height * 0.68f, f.z + fz * 0.25f, -Math.toDegrees(f.yaw.toDouble()).toFloat(), f.mag[s], f.reserve[s]).also {
+            it.optic = optic(f, s)
+            if (mode == DROP) f.fit[s] = -1
             it.vx = dx * 0.7f + fx * 0.9f + (Random.nextFloat() - 0.5f) * 0.7f
             it.vz = dz * 0.7f + fz * 0.9f + (Random.nextFloat() - 0.5f) * 0.7f
             it.vy = 0.8f
@@ -2787,6 +2839,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         p.give(d.w, s)
         p.mag[s] = d.mag
         p.reserve[s] = d.reserve
+        p.fit[s] = d.optic
         p.singleMode = false
         p.reloadT = 0f
         p.reloadStage = 0
@@ -3325,6 +3378,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         for (k in 0..2) f.meds[k] = Hava.MED_START[k]
         wear(f, true, 1)
         wear(f, false, 1)
+        f.bag = 1
+        for (s in 0..1) {
+            // Ölünce takılı dürbünler kaybolmaz, çantaya döner
+            if (f === player && f.fit[s] >= 0 && optics[f.fit[s]] < 2) optics[f.fit[s]]++
+            f.fit[s] = Weapons.stockOptic(if (s == 1) f.primary!! else f.side)
+        }
     }
 
     private fun startDrop() {
@@ -3357,6 +3416,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         camR = 0f
         input.aim = false
         repeat(Hava.MED_SPOTS) { i -> meds.add(Med(if (i % 8 < 4) Hava.BANDAGE else if (i % 8 < 7) Hava.PAIN else Hava.KIT, 0f, 0f, 0f).also { moveMed(it) }) }
+        for (k in Hava.OPTIC_SPOTS) meds.add(Med(k, 0f, 0f, 0f).also { moveMed(it) })
+        optics.fill(0)
+        optics[0] = 1
+        optics[1] = 1
         for (k in Hava.GEAR_SPOTS) meds.add(Med(k, 0f, 0f, 0f).also { moveMed(it) })
         supplyT = 58f
         phase = LIVE
@@ -3679,9 +3742,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             for (f in fighters) {
                 if (!f.alive || f.air > 0 || !wants(f, m.kind) || abs(f.y - m.y) > 1.2f || dist(f.x, f.z, m.x, m.z) > Hava.MED_R) continue
                 val gear = m.kind >= Hava.GEAR
-                if (gear) wear(f, Hava.helmetKind(m.kind), Hava.gearLevel(m.kind)) else f.meds[m.kind]++
+                if (m.kind >= Hava.OPTIC) optics[m.kind - Hava.OPTIC]++
+                else if (Hava.bagKind(m.kind)) f.bag = Hava.gearLevel(m.kind)
+                else if (gear) wear(f, Hava.helmetKind(m.kind), Hava.gearLevel(m.kind)) else f.meds[m.kind]++
                 if (f === player) {
-                    noteMed(if (gear) "${Hava.gearLevel(m.kind)}. seviye ${if (Hava.helmetKind(m.kind)) "kask" else "yelek"} takıldı" else "+1 " + Hava.MED_NAMES[m.kind])
+                    noteMed(if (m.kind >= Hava.OPTIC) "${Weapons.ZOOM[m.kind - Hava.OPTIC]}x dürbün alındı  •  çantadan tak" else if (Hava.bagKind(m.kind)) "${Hava.gearLevel(m.kind)}. seviye çanta: daha çok malzeme taşırsın" else if (gear) "${Hava.gearLevel(m.kind)}. seviye ${if (Hava.helmetKind(m.kind)) "kask" else "yelek"} takıldı" else "+1 " + Hava.MED_NAMES[m.kind])
                     if (gear) sounds.slideForward(0.7f) else sounds.magIn(1.35f)
                     buzz(18, 80)
                 }
@@ -3838,9 +3903,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.pumping = false
         f.cooldown = 0.5f
         stopHeal(f)
-        f.meds[Hava.KIT] = min(Hava.MED_MAX[Hava.KIT], f.meds[Hava.KIT] + 1)
-        f.meds[Hava.BANDAGE] = min(Hava.MED_MAX[Hava.BANDAGE], f.meds[Hava.BANDAGE] + 2)
-        f.meds[Hava.PAIN] = min(Hava.MED_MAX[Hava.PAIN], f.meds[Hava.PAIN] + 1)
+        f.bag = 3
+        f.fit[s] = if (w.id == 9) 4 else Weapons.stockOptic(w)
+        if (f === player && optics[5] < 2) optics[5]++
+        f.meds[Hava.KIT] = min(Hava.medMax(Hava.KIT, 3), f.meds[Hava.KIT] + 1)
+        f.meds[Hava.BANDAGE] = min(Hava.medMax(Hava.BANDAGE, 3), f.meds[Hava.BANDAGE] + 2)
+        f.meds[Hava.PAIN] = min(Hava.medMax(Hava.PAIN, 3), f.meds[Hava.PAIN] + 1)
         f.grenades = 2
         wear(f, true, 3)
         wear(f, false, 3)
@@ -3853,7 +3921,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             sounds.medal(2)
             buzz(80, 200)
             award = w.name.uppercase(java.util.Locale("tr")) + "!"
-            awardSub = "3. seviye kask ve yelek, sağlık malzemesi, el bombası"
+            awardSub = "3. seviye kask, yelek ve çanta, 8x dürbün, sağlık malzemesi"
             awardT = 2.4f
         } else showMsg("${f.name} yardım sandığını açtı: ${w.name}")
         val v = if (f === player) 1f else 0.8f * (1f - earDist(c.x, c.z) / 20f)

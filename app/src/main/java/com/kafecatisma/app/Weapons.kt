@@ -33,6 +33,12 @@ class Weapon(
 )
 
 object Weapons {
+    // Dürbünler: 0 kırmızı nokta (1x), 1: 2x, 2: 3x, 3: 4x, 4: 6x, 5: 8x; -1: yok
+    val ZOOM = intArrayOf(1, 2, 3, 4, 6, 8)
+    /** Silaha takılabilen en güçlü dürbün: tabancaya yalnız 1x, makinelilere en çok 6x, tek tek atan uzun tüfeklere hepsi. */
+    fun maxOptic(w: Weapon) = if (w.slot == 0) 0 else if (w.slot > 1) -1 else if (w.id == 4 || w.id == 9) 5 else 4
+    /** Silahla birlikte gelen dürbün. */
+    fun stockOptic(w: Weapon) = if (w.id == 4) 3 else if (w.id == 8) 0 else -1
     val all = arrayOf(
         Weapon(0, "P-9", "Tabanca. Her roundda bedava.", 0, 0, 27f, 3.8f, 12, 36, 0.16f, false,
             0.7f, 2.2f, 1.8f, 1.7f, 1, 55f, false, 1f, 0, 40f),
