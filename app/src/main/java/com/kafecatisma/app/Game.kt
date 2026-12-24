@@ -3882,8 +3882,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val kind = f.healKind
         if (kind in 0..2) {
             val len = Hava.MED_TIME[kind]
-            val a = (len - f.healT - Durus.PUT) / (len - Durus.PUT)
-            val b = (len - f.healT + dt - Durus.PUT) / (len - Durus.PUT)
+            val a = (len - f.healT - Hava.HEAL_PUT) / (len - Hava.HEAL_PUT)
+            val b = (len - f.healT + dt - Hava.HEAL_PUT) / (len - Hava.HEAL_PUT)
             val at = HEAL_AT[kind]
             for (i in at.indices) if (a < at[i] && b >= at[i]) { val v = healVol(f); if (v > 0.03f) sounds.heal(kind, i, v) }
         }

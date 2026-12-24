@@ -105,6 +105,8 @@ object Hava {
     val MED_NAMES = arrayOf("Ağrı kesici", "Sargı bezi", "Sağlık kiti")
     val MED_START = intArrayOf(2, 3, 1)
     val MED_MAX = intArrayOf(4, 6, 2)
+    /** İlk yardımdan önce silahın sırta konma süresi. */
+    const val HEAL_PUT = 0.36f
     val MED_TIME = floatArrayOf(1.8f, 2.8f, 5f)
     /** Ağrı kesicinin zamanla geri verdiği can ve saniyedeki hızı. */
     const val REGEN = 45f

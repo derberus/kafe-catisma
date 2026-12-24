@@ -66,7 +66,7 @@ object HudSim {
             tap(850f, 350f); hud.menu.settle(); ok(hud.menu.page == Menu.FRIENDS, "arkadasla sayfasi"); shot("50_ara_bos")
             hud.menu.lobby.onAsk = { _, _, done -> done("Şahin<>|34") }; tap(300f, 178f); ok(g.net.name == "Şahin34", "ad ${g.net.name}")
             val o = Net(); o.name = "Ahmet"; o.host(World.LIMAN, Game.BOMB, 3, 1)
-            var w = 0; while (g.net.found.isEmpty() && w++ < 60) Thread.sleep(50); ok(g.net.found.size == 1, "oda bulundu ${g.net.found.size} ${g.net.error}"); shot("50_ara")
+            var w = 0; while (g.net.found.isEmpty() && w++ < 60) Thread.sleep(50); ok(g.net.found.size == 1, "oda bulundu ${g.net.found.size} ${g.net.error} / kuran: ${o.role} ${o.error}"); shot("50_ara")
             tap(1200f, 228f); w = 0; while (g.net.role != Net.GUEST && w++ < 60) Thread.sleep(50); Thread.sleep(100); ok(g.net.role == Net.GUEST && g.net.lobby?.seats?.size == 2, "odaya girildi ${g.net.error}"); shot("51_lobi_konuk")
             hud.back(); ok(g.net.role == Net.OFF && hud.menu.page == Menu.FRIENDS, "odadan cikildi"); o.leave(); Thread.sleep(200)
             tap(300f, 320f); ok(g.net.role == Net.HOST, "oda kuruldu ${g.net.error}"); shot("52_lobi_tek"); tap(1754f, 800f); ok(!g.net.playing, "tek basina baslamaz")
@@ -237,9 +237,9 @@ private fun durusDump() {
     for ((n, q) in listOf("dolum1" to 0.11f, "dolum2" to 0.34f, "dolum3" to 0.62f)) { p.reloadT = p.weapon.reload * (1f - q); save(n, "idle_r") }; p.reloadT = 0f
     g.nadeOut = true; g.cookT = -1f; g.windT = -1f; save("bomba", "idle_r"); g.cookT = 5f; save("bomba_cek", "idle_r"); g.windT = 0.1f; save("bomba_at", "run_r"); g.nadeOut = false; g.cookT = -1f; g.windT = -1f
     p.slot = 3; save("yumruk", "idle"); g.stabT = Game.PUNCH - 0.1f; save("yumruk_at", "idle"); g.stabT = 0f; p.slot = 1; p.healKind = 1; p.healT = 1f; save("sargi", "crouch_r"); p.healT = 0f; save("zipla", "crouch_r")
-    p.outT = 0.44f; p.inT = 0.94f; p.sidearm = Weapons.byId(1); p.carry = 1f; val uz = Weapons.byId(2)!!; val hm = Weapons.byId(1)!!
-    p.oldGun = uz; p.slot = 0; for ((i, t) in listOf(0.10f, 0.20f, 0.30f, 0.43f).withIndex()) { p.drawT = t; save("koy$i", "idle_r") }; for ((i, t) in listOf(0.50f, 0.62f, 0.75f, 0.90f).withIndex()) { p.drawT = t; save("al$i", "idle_m") }
-    p.oldGun = hm; p.slot = 1; p.drawT = 0.25f; save("solkoy", "idle_m"); p.drawT = 0.70f; save("sagal", "idle_r"); p.sidearm = null; p.slot = 0; p.drawT = 0.70f; p.oldGun = uz; save("tabal", "idle"); p.drawT = -1f; p.oldGun = null; p.slot = 1
+    p.outT = Game.DROP_OUT; p.inT = Game.DROP_IN; p.sidearm = Weapons.byId(1); p.carry = 1f; val uz = Weapons.byId(2)!!; val hm = Weapons.byId(1)!!
+    p.oldGun = uz; p.slot = 0; for ((i, t) in listOf(0.12f, 0.27f, 0.41f, 0.58f).withIndex()) { p.drawT = t; save("koy$i", "idle_r") }; for ((i, t) in listOf(0.68f, 0.84f, 1.00f, 1.18f).withIndex()) { p.drawT = t; save("al$i", "idle_m") }
+    p.oldGun = hm; p.slot = 1; p.drawT = 0.34f; save("solkoy", "idle_m"); p.drawT = 0.93f; save("sagal", "idle_r"); p.sidearm = null; p.slot = 0; p.drawT = 0.93f; p.oldGun = uz; save("tabal", "idle"); p.drawT = -1f; p.oldGun = null; p.slot = 1
     p.bendE = 0.42f; save("kosu", "run_r"); p.bendE = 0.10f; p.bendD = 0.42f; save("bekle", "idle_r"); p.bendE = 0.18f; p.bendD = 0.20f; save("comel", "crouch_r"); p.bendE = 0f; p.bendD = 0f; p.carry = 0f
     for (k in 0..2) for ((i, q) in listOf(0.15f, 0.30f, 0.50f, 0.66f, 0.85f).withIndex()) { p.healKind = k; p.healT = Hava.MED_TIME[k] * (1f - q); save("ilk$k$i", "idle_r") }; p.healT = 0f; p.healKind = -1
 }

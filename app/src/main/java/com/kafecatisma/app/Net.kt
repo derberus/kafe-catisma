@@ -77,7 +77,8 @@ class Lobby(val map: Int, val mode: Int, val size: Int, val diff: Int, val seats
 class Net {
     companion object {
         const val VERSION = 1
-        const val UDP_PORT = 47853
+        /** Oda aramasının bağlantı noktaları: ilki doluysa sıradaki kullanılır, arayan hepsine sorar. */
+        private val UDP_PORTS = intArrayOf(21853, 47853, 25853)
         const val MAX = 8
         const val OFF = 0
         const val HOST = 1
@@ -261,9 +262,11 @@ class Net {
             val srv = ServerSocket()
             srv.reuseAddress = true
             srv.bind(InetSocketAddress(0))
-            val u = DatagramSocket(null)
-            u.reuseAddress = true
-            u.bind(InetSocketAddress(UDP_PORT))
+            val u = UDP_PORTS.firstNotNullOfOrNull { q ->
+                val x = DatagramSocket(null)
+                try { x.reuseAddress = true; x.bind(InetSocketAddress(q)); x } catch (e: Exception) { x.close(); null }
+            }
+            if (u == null) { srv.close(); throw java.io.IOException() }
             val me = addresses()
             synchronized(lock) {
                 server = srv
@@ -424,7 +427,7 @@ class Net {
 
     private fun ask(u: DatagramSocket, turn: Int) {
         val q = ASK.toByteArray(Charsets.UTF_8)
-        fun put(a: InetAddress) { try { u.send(DatagramPacket(q, q.size, a, UDP_PORT)) } catch (e: Exception) {} }
+        fun put(a: InetAddress) { for (n in UDP_PORTS) try { u.send(DatagramPacket(q, q.size, a, n)) } catch (e: Exception) {} }
         put(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
         put(InetAddress.getByAddress(byteArrayOf(-1, -1, -1, -1)))
         for ((me, all) in addresses().take(3)) {

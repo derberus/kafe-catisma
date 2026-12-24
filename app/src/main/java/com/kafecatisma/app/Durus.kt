@@ -408,7 +408,7 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         private val ID = FloatArray(16).also { it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f }
 
         /** İlk yardımdan önce silahın sırta konma süresi. */
-        const val PUT = 0.36f
+        const val PUT = Hava.HEAL_PUT
         const val RIGHT = 0
         const val LEFT = 1
         const val HIP = 2
