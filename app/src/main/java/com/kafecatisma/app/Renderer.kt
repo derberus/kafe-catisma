@@ -1447,7 +1447,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val tk = if (p.alive && p.air == 0 && p.landT <= 0f && game.phase != Game.MENU) game.tpK else 0f
         val scope = game.scoped && p.alive && game.spec == null
         // Omuzdan göze inerken görüş yavaşça daralır; dürbün ancak kamera göze varınca açılır
-        val want = if (scope) game.aimFov() else if (game.aiming) (if (game.optic(p) >= 1) 60f else game.aimFov()) * (1f - tk) + 82f * tk else 72f + 10f * tk
+        val want = if (scope) game.aimFov() else if (game.aiming) (if (game.optic(p) >= 1) 60f else game.aimFov()) * (1f - tk) + 82f * tk else 72f + 10f * tk + (if (game.running) ((p.speedNow - 4.4f) * 4f).coerceIn(0f, 5f) else 0f) // tam koşuda görüş hafifçe açılır
         fovNow = if (game.phase == Game.MENU) want else fovNow + (want - fovNow) * min(1f, dt * 20f)
         val fov = fovNow
         val farZ = if (wd.id == World.ADA) 1400f else if (wd.id >= World.LIMAN) 320f else 150f
@@ -1852,7 +1852,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** Kaydedilmiş adımların hızı, m/sn (araclar/hareket_uydur.py yazar). Sondaki harf: r sağa, b geri, l sola. */
     private val GAIT_V = mapOf(
         "walk" to 1.5f, "walkb" to 1.15f, "walkr" to 0.88f, "walkl" to 0.88f,
-        "jog" to 2.9f, "jogb" to 1.95f, "jogr" to 1.65f, "jogl" to 1.65f, "run" to 3.83f,
+        "jog" to 2.9f, "jogb" to 1.95f, "jogr" to 1.65f, "jogl" to 1.65f, "run" to 4.41f, "sprint" to 5.6f,
         "crouchwalk" to 1.8f, "crouchwalkb" to 1.6f, "crouchwalkr" to 1.4f, "crouchwalkl" to 1.4f
     )
     private val SIDE4 = arrayOf("", "r", "b", "l")
@@ -1884,6 +1884,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f.landT > 0f -> "land"
             f.crouch > 0.5f -> (if (moving) "crouchwalk$sd" else "crouch") + hold
             f.side4 != 0 -> (if (f.speedNow > 1.4f) "jog" else "walk") + sd + hold
+            f.speedNow > (if (f.clip.startsWith("sprint")) 4.5f else 4.8f) -> "sprint$hold"
             f.speedNow > 3.4f || f === game.player && game.running && f.speedNow > 2.6f -> "run$hold"
             f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
@@ -1908,7 +1909,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Koşan asker bütün gövdesiyle gittiği yöne döner ve silahını çapraz taşır; ateş ederken gösterilen yere döner
         val aimed = f.fireT > 0f || f.flash > 0f || own && (game.aiming || game.input.fire) || f.ai?.state == Game.B_FIGHT
         val menu = f === game.menuMan || game.phase == Game.MENU
-        val sprint = moving && f.alive && !aimed && clipName.startsWith("run")
+        val full = clipName.startsWith("sprint")
+        val sprint = moving && f.alive && !aimed && (full || clipName.startsWith("run"))
         // Kendi ilk yardımını arkadan izlerken yana döner: elleri ve malzeme görünür
         val show = own && game.tpOut && f.healT > 0f && !moving
         val turnTo = if (sprint && abs(way) < 2.45f) way else if (show) (if (f.healKind == 1) 0.95f else 1.15f) else 0f
@@ -1929,8 +1931,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Koşarken gövde öne yatar, omuzlar adımla döner, dönüşte içe yatar; dururken yan durur
         val low = f.crouch > 0.5f
         val still = f.healT > 0f || menu || using
-        val be = f.pushK + if (still) 0f else if (sprint) 0.46f else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
-        val bd = if (still || !slung || moving) 0f else if (low) 0.20f else 0.42f
+        val be = f.pushK + if (still) 0f else if (sprint) (if (full) 0.64f else 0.52f) else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
+        val bd = if (still || !slung) 0f else if (sprint) -0.36f else if (moving) (if (low) 0f else -0.15f) else if (low) 0.20f else 0.42f
         f.bendE += (be - f.bendE) * min(1f, dt * (if (aimed) 16f else 8f))
         f.bendD += (bd - f.bendD) * min(1f, dt * (if (aimed) 16f else 6f))
         val head = f.yaw + f.bodyOff

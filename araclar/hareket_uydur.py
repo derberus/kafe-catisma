@@ -39,7 +39,7 @@ def al(ad):
     b0 = np.mean([np.linalg.norm(Q['h' + s] - Q['k' + s], axis=1).mean() + np.linalg.norm(Q['k' + s] - Q['a' + s], axis=1).mean() for s in 'lr'])
     return {k: v * BACAK / b0 for k, v in Q.items()}, fps
 def donder(v, a): c, s = math.cos(a), math.sin(a); return np.stack([c * v[..., 0] - s * v[..., 2], v[..., 1], s * v[..., 0] + c * v[..., 2]], -1)
-def donguler(ad, yon):
+def donguler(ad, yon, elle=None):
     """Kayıttaki düz ve tek hızlı adımlar; sağ ayağın yere değdiği andan yine ona. yon: gövdeye göre gidilen açı (0 ileri, 90 sağ)."""
     Q, fps = al(ad); kal = (Q['hl'] + Q['hr']) / 2; F = len(kal); out = []; w = int(fps * .5)
     k5 = np.ones(max(3, int(fps * .05)) | 1); sm = lambda x: np.convolve(np.pad(x, len(k5) // 2, 'edge'), k5 / len(k5), 'valid')
@@ -48,7 +48,7 @@ def donguler(ad, yon):
     vx = np.array([np.convolve(np.pad(x, len(gen) // 2, 'edge'), gen, 'valid') for x in vx]); u = vx / np.maximum(np.hypot(*vx), 1e-6)
     ile = sm((Q['ar'][:, 0] - kal[:, 0]) * u[0] + (Q['ar'][:, 2] - kal[:, 2]) * u[1]); g = int(fps * .22)
     pk = [i for i in range(g, F - g) if ile[i] == ile[i - g:i + g + 1].max() and ile[i] - ile[i - g:i + 2 * g].min() > .12]
-    for a, b in zip(pk, pk[1:]):
+    for a, b in ([elle] if elle else zip(pk, pk[1:])):
         T = (b - a) / fps
         if not .35 < T < 1.7: continue
         d = kal[b] - kal[a]; v = math.hypot(d[0], d[2]) / T; y = math.atan2(d[0], -d[2]); sg = Q['hr'][a:b] - Q['hl'][a:b]
@@ -65,7 +65,7 @@ def donguler(ad, yon):
         out.append(dict(C={k: X - o for k, X in C.items()}, v=v, T=T, hata=ek + abs(f) * .012, f=f))
     return out
 def sec(adlar, yon, hiz):
-    H = [d for a in adlar for d in donguler(a, yon)]; assert H, (adlar, yon)
+    H = [d for a in adlar for d in (donguler(a[0], yon, a[1:]) if isinstance(a, tuple) else donguler(a, yon))]; assert H, (adlar, yon)
     for d in H: d['puan'] = d['hata'] * 1.2 + abs(d['v'] - hiz) * .9
     H.sort(key=lambda d: d['puan']); H = H[:8]
     ort = {k: np.mean([d['C'][k] for d in H], 0) for k in H[0]['C']}
@@ -121,7 +121,8 @@ SW = dict(yuru=['Swat_FW'], kos=['Swat_FR'], geri=['Swat_BW'], gerik=['Swat_BR']
 HAREKET = {
     'walk': (SW['yuru'], 0, 1.2, 1.5, .06), 'walkb': (SW['geri'], 180, .9, 1.15, .04), 'walkr': (SW['yan'], 90, .9, .88, .04), 'walkl': (SW['yan'], -90, .9, .88, .04),
     'jog': (['16_35', '16_36', '16_45', '35_17', '35_18', '35_22', '35_24', '09_01'], 0, 2.7, 2.9, .03), 'jogb': (SW['gerik'], 180, 1.4, 1.95, .04), 'jogr': (SW['yank'], 90, 1.4, 1.65, .04), 'jogl': (SW['yank'], -90, 1.4, 1.65, .04),
-    'run': (['16_35', '16_36', '16_45', '16_46', '16_55', '16_56', '09_01', '09_02', '09_03', '09_05'], 0, 4.4, None, .08),
+    # Kısa kayıt: döngünün kareleri elle verildi. sprint: aynı koşunun uzun adımlısı
+    'run': ([('16_46', 11, 92)], 0, 4.4, None, .06, 1., 1.05), 'sprint': ([('16_46', 11, 92)], 0, 4.4, 5.6, .06, 1., 1.1),
     'crouchwalk': (SW['kos'], 0, 1.5, 1.8, -.24), 'crouchwalkb': (SW['gerik'], 180, 1.4, 1.6, -.25), 'crouchwalkr': (SW['yank'], 90, 1.4, 1.4, -.24), 'crouchwalkl': (SW['yank'], -90, 1.4, 1.4, -.24)}
 hiz = {}
 V = np.frombuffer(b, '<f4', nv * 19, 32 if b[3:4] == b'2' else 176).reshape(nv, 19).astype(float); J, W = V[:, 9:13].astype(int), V[:, 13:17]; PH = np.c_[V[:, :3], np.ones(nv)]

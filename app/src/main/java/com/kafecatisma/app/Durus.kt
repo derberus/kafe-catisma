@@ -41,7 +41,18 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         val sw = f.drawT >= 0f && f.drawT < f.inT && f.healT <= 0f
         if (sw) twist(f)
         if (f.carry > 0.002f) {
-            put(if (shown.id == 0 || shown.id == 6) LOW else PORT)
+            val short = shown.id == 0 || shown.id == 6
+            put(if (short) LOW else PORT)
+            // Koşarken silah karın hizasına kalkar; gövde öne yattıkça namlu yere sarkmaz, yatay kalır
+            val lean = Math.toDegrees(f.bendE.toDouble()).toFloat()
+            if (short) soldier.carryX += lean * 0.6f
+            else {
+                val u = smooth(((f.runK - 0.35f) / 0.65f).coerceIn(0f, 1f))
+                for (i in 0..2) soldier.carryP[i] += (PORT_RUN[i] - PORT[i]) * u
+                soldier.carryX = -20f + lean
+                soldier.carryY += (PORT_RUN[4] - PORT[4]) * u
+                soldier.carryZ += (PORT_RUN[5] - PORT[5]) * u
+            }
             soldier.carryP[0] += f.runK * 0.022f * sin(st - 0.7f)
             soldier.carryP[1] += f.runK * 0.020f * sin(st * 2f - 0.9f)
             soldier.carryZ += f.runK * 5f * sin(st - 0.7f)
@@ -403,7 +414,8 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
 
     companion object {
         // Sağ bileğin göğse göre yeri (x, y, z) ve silahın dönüşü (x, y, z derece)
-        private val PORT = floatArrayOf(0.13f, -0.25f, -0.24f, -14f, 58f, -12f)
+        private val PORT = floatArrayOf(0.13f, -0.23f, -0.24f, -14f, 58f, -12f)
+        private val PORT_RUN = floatArrayOf(0.15f, -0.17f, -0.24f, 0f, 64f, -8f)
         private val LOW = floatArrayOf(0.20f, -0.36f, -0.16f, -50f, 15f, 0f)
         private val ID = FloatArray(16).also { it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f }
 

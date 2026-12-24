@@ -253,8 +253,8 @@ private fun durusDump() {
     p.oldGun = hm; p.slot = 1; p.drawT = 0.34f; save("solkoy", "idle_m"); p.drawT = 0.93f; save("sagal", "idle_r"); p.sidearm = null; p.slot = 0; p.drawT = 0.93f; p.oldGun = uz; save("tabal", "idle"); p.drawT = -1f; p.oldGun = null; p.slot = 1
     p.bendE = 0.42f; save("kosu", "run_r"); p.bendE = 0.10f; p.bendD = 0.42f; save("bekle", "idle_r"); p.bendE = 0.18f; p.bendD = 0.20f; save("comel", "crouch_r"); p.bendD = 0f
     // Kaydedilmiş adımların bütün döngüsü, silah göğüste
-    for ((n, cl, e) in listOf(Triple("kosu", "run_r", 0.46f), Triple("yuru", "walk_r", 0.08f), Triple("yan", "jogr_r", 0.08f), Triple("cyuru", "crouchwalk_r", 0.18f))) for (i in 0 until 7) {
-        val t = sk.clips[cl]!!.duration * i / 7f; p.bendE = e; p.clip = cl; p.animT = t; p.runK = if (n == "kosu") 1f else 0f; save("$n$i", cl, t)
+    for ((n, cl, e) in listOf(Triple("kosu", "sprint_r", 0.64f), Triple("yuru", "walk_r", 0.08f), Triple("yan", "jogr_r", 0.08f), Triple("cyuru", "crouchwalk_r", 0.18f))) for (i in 0 until 7) {
+        val t = sk.clips[cl]!!.duration * i / 7f; p.bendE = e; p.clip = cl; p.animT = t; p.runK = if (n == "kosu") 1f else 0f; p.bendD = if (n == "kosu") -0.36f else if (n == "yuru") -0.15f else 0f; save("$n$i", cl, t)
     }
     p.clip = ""; p.animT = 0f; p.runK = 0f; p.bendE = 0f; p.bendD = 0f; p.carry = 0f
     for (k in 0..2) for ((i, q) in listOf(0.15f, 0.30f, 0.50f, 0.66f, 0.85f).withIndex()) { p.healKind = k; p.healT = Hava.MED_TIME[k] * (1f - q); save("ilk$k$i", "idle_r") }; p.healT = 0f; p.healKind = -1

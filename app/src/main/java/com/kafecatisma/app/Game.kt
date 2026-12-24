@@ -525,7 +525,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         /** Omuz kamerası: gözün üstü, sağı ve arkası (metre). */
         /** Yürüme ve ileri koşu, normal hızın katı. */
         const val WALK = 0.46f
-        const val SPRINT = 1.14f
+        /** Tam koşu: küçük haritalarda ve paraşüt adasında (saniyede yaklaşık 5,2 ve 6 metre). */
+        const val SPRINT = 1.24f
+        const val SPRINT_FAR = 1.42f
         const val TP_UP = 0.30f
         const val TP_SIDE = 0.58f
         const val TP_BACK = 4.0f
@@ -1376,6 +1378,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     @Volatile var thirdPerson = true
     var running = false
         private set
+    /** Koşunun hızlanması (0..1): yarım saniyede tam hıza çıkar. */
+    private var rush = 0f
     /** Dürbün ekranı açık mı? Omuzdan göze inilmeden açılmaz. */
     val scoped get() = aiming && optic(player) >= 1 && tpK <= 0f
     /** Kamera omuzda mı? Nişan alınca göze iner, bırakınca omuza döner. */
@@ -2279,13 +2283,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         tpSwitch()
         // Çubuk az itilince yürür, sürüklenince koşar; ileri doğru koşu biraz daha hızlıdır
         running = input.run && !aiming && p.healT <= 0f && p.crouch < 0.5f
-        val pace = if (!input.run) (if (aiming || p.crouch > 0.5f) 0.75f else WALK) else if (running && -input.moveY > 0.6f) SPRINT else 1f
-        move(p, input.moveX, input.moveY, dt, p.weapon.speed * pace * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
+        val dash = running && -input.moveY > 0.35f && !input.fire && p.reloadT <= 0f
+        rush = if (dash) min(1f, rush + dt / 0.5f) else max(0f, rush - dt / 0.2f)
+        val pace = if (!input.run) (if (aiming || p.crouch > 0.5f) 0.75f else WALK) else 1f + ((if (mode == DROP) SPRINT_FAR else SPRINT) - 1f) * rush
+        // Silahın ağırlığı tam koşuda daha az yavaşlatır
+        move(p, input.moveX, input.moveY, dt, (p.weapon.speed + (1f - p.weapon.speed) * 0.5f * rush) * pace * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
         // Ayak sesi
         if (p.onGround && p.speedNow > 1f && p.crouch < 0.5f) {
             p.stepDist += p.speedNow * dt
             val fast = p.speedNow > 2.4f
-            if (p.stepDist > (if (fast) 1.6f else 0.95f)) {
+            if (p.stepDist > (if (p.speedNow > 5f) 1.9f else if (fast) 1.6f else 0.95f)) {
                 p.stepDist = 0f
                 sounds.step(if (fast) 0.32f else 0.13f)
             }
@@ -4537,7 +4544,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Dünya koordinatında hareket: move() bakış yönüne göre çevirdiği için burada doğrudan hız verilir
         val target = if (b.crouchWanted) 1f else 0f
         b.crouch += (target - b.crouch) * min(1f, dt * 8f)
-        val sp = spd * b.weapon.speed * (1f - 0.55f * b.crouch) * (if (b.blindT > 0f) 0.35f else 1f)
+        // Büyük adada çatışmıyorken onlar da koşar
+        val sp = spd * (if (mode == DROP && b.ai?.state != B_FIGHT) 1.35f else 1f) * b.weapon.speed * (1f - 0.55f * b.crouch) * (if (b.blindT > 0f) 0.35f else 1f)
         b.vx += (mx * sp - b.vx) * min(1f, 10f * dt)
         b.vz += (mz * sp - b.vz) * min(1f, 10f * dt)
         if (mode == DROP) {
