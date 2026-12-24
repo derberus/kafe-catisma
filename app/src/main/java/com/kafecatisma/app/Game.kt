@@ -525,9 +525,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         /** Omuz kamerası: gözün üstü, sağı ve arkası (metre). */
         /** Yürüme ve ileri koşu, normal hızın katı. */
         const val WALK = 0.46f
-        /** Tam koşu: küçük haritalarda ve paraşüt adasında (saniyede yaklaşık 5,2 ve 6 metre). */
-        const val SPRINT = 1.24f
-        const val SPRINT_FAR = 1.42f
+        /** Tam koşu: küçük haritalarda ve paraşüt adasında (saniyede yaklaşık 4,8 ve 5,3 metre). */
+        const val SPRINT = 1.16f
+        const val SPRINT_FAR = 1.29f
         const val TP_UP = 0.30f
         const val TP_SIDE = 0.58f
         const val TP_BACK = 4.0f
@@ -4545,7 +4545,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val target = if (b.crouchWanted) 1f else 0f
         b.crouch += (target - b.crouch) * min(1f, dt * 8f)
         // Büyük adada çatışmıyorken onlar da koşar
-        val sp = spd * (if (mode == DROP && b.ai?.state != B_FIGHT) 1.35f else 1f) * b.weapon.speed * (1f - 0.55f * b.crouch) * (if (b.blindT > 0f) 0.35f else 1f)
+        val sp = spd * (if (mode == DROP && b.ai?.state != B_FIGHT) 1.25f else 1f) * b.weapon.speed * (1f - 0.55f * b.crouch) * (if (b.blindT > 0f) 0.35f else 1f)
         b.vx += (mx * sp - b.vx) * min(1f, 10f * dt)
         b.vz += (mz * sp - b.vz) * min(1f, 10f * dt)
         if (mode == DROP) {

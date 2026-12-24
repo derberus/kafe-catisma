@@ -1884,7 +1884,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f.landT > 0f -> "land"
             f.crouch > 0.5f -> (if (moving) "crouchwalk$sd" else "crouch") + hold
             f.side4 != 0 -> (if (f.speedNow > 1.4f) "jog" else "walk") + sd + hold
-            f.speedNow > (if (f.clip.startsWith("sprint")) 4.5f else 4.8f) -> "sprint$hold"
+            f.speedNow > (if (f.clip.startsWith("sprint")) 4.3f else 4.5f) -> "sprint$hold"
             f.speedNow > 3.4f || f === game.player && game.running && f.speedNow > 2.6f -> "run$hold"
             f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
