@@ -94,6 +94,8 @@ NR = 96   # doldurma: süreye oranlı, 0..1
 for wid in (0, 1, 2, 3, 4, 6, 7, 8, 9):
     T = hp.reload_track(H, wid); gm = np.eye(4); gm[1, 3], gm[2, 3] = hp.GRIP[wid]
     clips.append((f'fp_r{wid}', [mats(*hp.reload_frame(H, T, wid, i / NR)) for i in range(NR + 1)], gm, float(NR)))
+for k in (0, 1, 2):   # sağlık malzemesi (kamera uzayında, süreye oranlı): "gun" eşyanın, "mag" kapağın yeri
+    q = [hp.tedavi_frame(k, i / 120) for i in range(121)]; clips.append((f'fp_h{k}', [mats(x[1], x[2]) for x in q], [x[0] for x in q], 120.))
 with open(a[1], 'wb') as f:
     f.write(b'SKN1' + struct.pack('<iiii', len(V), len(BONES), len(idx), len(clips)))
     for v in V: f.write(struct.pack('<17f', *v))

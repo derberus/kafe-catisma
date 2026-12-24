@@ -3,7 +3,7 @@
 # Kullanım: python -P build_durbun.py <assets>
 import sys, struct, math, numpy as np
 from PIL import Image, ImageDraw
-A = sys.argv[1]; PI = math.pi
+A = sys.argv[1] if len(sys.argv) > 1 else "."; PI = math.pi
 # Doku: 8 renkli hücre (4x2, 32 piksel)
 RENK = [(38, 40, 44), (24, 25, 28), (70, 73, 78), (92, 120, 150), (46, 22, 60), (200, 60, 30), (225, 225, 228), (96, 88, 70)]
 SIYAH, KOYU, METAL, CAM, MOR, TURUNCU, BEYAZ, KUM = range(8)

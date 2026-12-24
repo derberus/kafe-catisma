@@ -256,7 +256,13 @@ class SkinModel(
     }
 
     /** Dışarıdan bakılan askerin el ve gövde ayarlarını kapatır. */
-    fun relax() { aimA = 0f; carryK = 0f; reachL[3] = 0f; reachR[3] = 0f }
+    fun relax() { aimA = 0f; carryK = 0f; reachL[3] = 0f; reachR[3] = 0f; nod = 0f }
+
+    /** Başın geriye yatması (radyan; ilaç içerken). */
+    var nod = 0f
+
+    /** Bir noktanın son duruştaki yeri (kemik j, dinlenme konumu). */
+    fun point(j: Int, x: Float, y: Float, z: Float, o: FloatArray) = joint(blend, j, x, y, z, o)
 
     /** (px,py,pz) çevresinde, tepeyi flinch yönüne deviren dönüş. */
     private fun tip(a: Float, px: Float, py: Float, pz: Float, o: FloatArray) {
@@ -341,6 +347,7 @@ class SkinModel(
         if (aimA != 0f) aimUp(m)
         if (carryK > 0.001f) carry(m)
         if (reachL[3] > 0f || reachR[3] > 0f) { reach(m, true); reach(m, false) }
+        if (nod != 0f) { joint(m, 5, 0f, 1.60f, 0f, jC); tiltX(nod, jC[0], jC[1], jC[2], rot); turn(m, 5, rot) }
         if (flinchA != 0f) flinch(m)
         if (reachL[3] > 0f || reachR[3] > 0f) {
             joint(m, 9, -0.775f, 1.445f, 0.05f, palmL)

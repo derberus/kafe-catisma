@@ -312,3 +312,33 @@ def punch_frame(t, sag=True):
     """t anında iki elin duruşu; sag: vuran el."""
     k = ramp(t, .045, PUNCH_HIT) - ramp(t, .175, PUNCH_T); g = ramp(t, 0, .045) - ramp(t, .05, .12); a = mixp(mixp(GARD, GERI, g), VUR, k); b = mixp(GARD, GERI, .8 * (ramp(t, .02, .14) - ramp(t, .2, .4)))
     return dict(r=a, l=_mir(b)) if sag else dict(r=b, l=_mir(a))
+
+# ---------------- Sağlık malzemesi: 0 hap şişesi ağza götürülür, 1 sargı ön kola dolanır, 2 iğne ön kola batırılır ----------------
+# Kamera uzayında; zaman kullanma süresinin oranıdır (0..1). Aynı hareketin dışarıdan görüneni: Durus.kt Tedavi.
+def _tut(at, d, n0, curl, thumb, elbow, index=None):
+    """Sağ el: d eksenli eşyayı sarar (başparmak d yönünde), avuç n0'a bakar."""
+    d = nrm(d); n = np.asarray(n0, float); n = nrm(n - d * (n @ d)); f = np.cross(n, d); return P(np.asarray(at, float) - n * .016, n, f, curl, thumb, elbow, index=index)
+def _eks(d):
+    """+y eksenini d yönüne götüren dönüş."""
+    return swing((0, 1, 0), d)
+def _kar(a, b, k):
+    r = mixp(a, b, k)
+    for q in ('n', 'f', 'elbow'): r[q] = nrm(nrm(a[q]) * (1 - k) + nrm(b[q]) * k)
+    return r
+KOL_ON = nrm((-.72, -.40, .57))
+def tedavi_sar(q): return min(1., max(0., (q - .12) / .74))
+def tedavi_frame(k, q):
+    """(eşyanın kamera uzayındaki matrisi, iki el, kapağın yeri)"""
+    v = np.array; gir = 1 - ramp(q, 0, .10) * (1 - ramp(q, .90, 1.)); as_ = v([0, -.34, .06]) * gir; M = np.eye(4); C = np.eye(4); C[1, 3] = -9; sol = _mir(dict(right((0, 0, 0)))); acik = lambda at, e, f=None: P(v(at, float), (.10, 1, .28), -nrm(e) if f is None else f, (16, 24, 14), (14, 10, 8), e, index=(12, 18, 10))
+    if k == 2:
+        L = v([.055, -.095, -.47]); F = L + KOL_ON * .14; dB = nrm((-.62, -.70, -.34)); a = ramp(q, .16, .30); j = ramp(q, .33, .365) - ramp(q, .74, .79); c = ramp(q, .82, .90)
+        A = v([.13, -.07, -.38]); B = F - dB * (.17 - .075 * j) + v([0, .030, 0]); at = (A * (1 - a) + B * a) * (1 - c) + v([.20, -.16, -.34]) * c; d = nrm(nrm((-.25, -.72, -.65)) * (1 - a) + dB * a); at = at + as_
+        r = _tut(at, -d, (-.90, .10, .35), (56, 74, 42), (10, 34, 40), (.52, -.76, .38), index=(48, 66, 36)); l = acik(L + as_, KOL_ON); M[:3, :3] = _eks(d)
+    elif k == 0:
+        m = ramp(q, .36, .52) - ramp(q, .76, .92); y = .014 * math.sin(q * 70) * ramp(q, .20, .24) * (1 - ramp(q, .30, .34)); at = v([.06, -.085 + y, -.40]) * (1 - m) + v([.030, -.075, -.20]) * m + as_; d = nrm(v([.10, 1, -.10]) * (1 - m) + v([-.10, .12, 1]) * m)
+        r = _tut(at, d, (-.90, .05, -.35), (52, 66, 40), (28, 26, 22), (.45, -.78, .44)); c = ramp(q, .10, .24); lt = v([.045, -.015, -.405]) * (1 - c) + v([-.15, -.11, -.42]) * c + as_
+        l = P(lt + v([-.030, .030, .012]), (.62, -.70, -.12), (.62, .42, -.62), (46, 52, 32), (34, 26, 18), (-.60, -.62, .50), index=(40, 48, 28)); C[:3, 3] = lt; M[:3, :3] = _eks(d)
+    else:
+        w = tedavi_sar(q); L = v([.060, -.085, -.47]); s = .075 + .13 * w; c = L + KOL_ON * s; p1 = nrm(np.cross(KOL_ON, (0, 0, 1))); p2 = np.cross(KOL_ON, p1); a = w * 2 * math.pi * 5 + .6; T = ramp(q, .86, .90)
+        at = c + p1 * math.cos(a) * .092 + p2 * math.sin(a) * .092 + v([.012, 0, 0]) + v([.10, .03, .05]) * T + as_; r = _tut(at, KOL_ON, (-.55, -.45, -.60), (50, 62, 38), (26, 22, 18), (.60, -.60, .53)); l = acik(L + as_, KOL_ON); M[:3, :3] = _eks(KOL_ON)
+    M[:3, 3] = at; return M, dict(l=l, r=r), C

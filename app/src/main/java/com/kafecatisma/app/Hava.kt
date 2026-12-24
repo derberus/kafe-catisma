@@ -78,7 +78,9 @@ object Hava {
     const val OPEN_AT = 62f
     /** Serbest düşüşün ve açık paraşütün en yüksek iniş hızı; paraşütün dolma süresi; yere inince toparlanma. */
     const val FALL_V = 25f
-    const val SINK_V = 6.2f
+    const val SINK_V = 5.4f
+    /** İleri basılınca paraşütle dik inişin eklediği hız. */
+    const val DIVE_V = 9f
     const val FILL_T = 1.5f
     const val LAND_T = 1.05f
     const val PLANE_V = 11f
