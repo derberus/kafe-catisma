@@ -105,9 +105,16 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         val turn = (f.leanR / 30f).coerceIn(-1f, 1f)
         for (side in 0..1) {
             val sg = if (side == 0) -1f else 1f
-            val u = 0.40f - 0.30f * max(0f, turn * sg) - 0.32f * f.brake
-            aimAt(if (side == 0) soldier.reachL else soldier.reachR, sg * 0.25f, 0.08f + u * c + 0.08f * s, u * s - 0.08f * c, k)
+            // Dönülen yanın kolu kalçaya dek iner, öbürü askıya uzanır
+            val u = 0.40f - 0.46f * max(0f, turn * sg) + 0.05f * max(0f, -turn * sg) - 0.32f * f.brake
+            val out = 0.25f + 0.08f * max(0f, turn * sg)
+            aimAt(if (side == 0) soldier.reachL else soldier.reachR, sg * out, 0.08f + u * c + 0.08f * s, u * s - 0.08f * c, k)
         }
+        // Omuzlar dönüşe girer, bakış döndüğü yanı arar, bacaklar dışa savrulur
+        soldier.bendY = 0.16f * turn * k
+        soldier.bendD = 0.30f * turn * k
+        soldier.bendHead = 0.4f
+        soldier.bendLook = -1.6f
     }
 
     val med = Tedavi()
@@ -324,7 +331,7 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             val n = sqrt(x * x + y * y).coerceAtLeast(1e-4f)
             val ax = y / n; val ay = -x / n
             val bx = -z * ay; val by = z * ax; val bz = x * ay - y * ax
-            val a = o.wrap * 31.416f + 0.4f
+            val a = o.wrap * 25.133f + 0.4f
             val c = cos(a); val s = sin(a)
             val yx = ax * c + bx * s; val yy = ay * c + by * s; val yz = bz * s
             val ux = bx * c - ax * s; val uy = by * c - ay * s; val uz = bz * c

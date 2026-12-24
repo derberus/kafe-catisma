@@ -1176,8 +1176,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawText("Yükseklik  ${p.y.toInt()} m", vw / 2f, 803f, text)
         c.drawText(when (p.air) {
             Hava.IN_PLANE -> "Parmağınla bak, inmek istediğin yerin üstünde ATLA"
-            Hava.FALLING -> "Yürüme düğmesiyle süzül  •  paraşüt kendi açılır"
-            else -> "İLERİ: dik in  •  BIRAK: süzül  •  GERİ: frenle"
+            Hava.FALLING -> "AŞAĞI BAK + İLERİ: dik dalış  •  paraşüt kendi açılır"
+            else -> "SAĞ / SOL: dön  •  İLERİ: hızlan  •  GERİ: frenle"
         }, vw / 2f, 843f, small)
     }
 
@@ -2172,82 +2172,77 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawCircle(cx, cy, 2f, cross)
     }
 
-    private val scopePath = Path()
-
     /** Dürbünün içinden görünüş: her büyütmenin çizgileri ayrıdır. */
     private fun drawScope(c: Canvas) {
         val cx = vw / 2f
         val cy = 450f
         val k = game.optic(game.player).coerceIn(1, 5)
-        val r = floatArrayOf(0f, 436f, 428f, 420f, 414f, 408f)[k]
-        scopePath.reset()
-        scopePath.fillType = Path.FillType.EVEN_ODD
-        scopePath.addRect(0f, 0f, vw, 900f, Path.Direction.CW)
-        scopePath.addCircle(cx, cy, r, Path.Direction.CW)
-        fill.color = Color.BLACK
-        c.drawPath(scopePath, fill)
+        val r = 450f * Weapons.LENS[k]
         val red = Color.rgb(255, 44, 30)
         fun ln(x0: Float, y0: Float, x1: Float, y1: Float, w: Float, col: Int = Color.BLACK) { cross.color = col; cross.strokeWidth = w; c.drawLine(cx + x0, cy + y0, cx + x1, cy + y1, cross) }
         fun dot(x: Float, y: Float, q: Float, col: Int) { fill.color = col; c.drawCircle(cx + x, cy + y, q, fill) }
+        fun arc(q: Float, w: Float, a0: Float, a1: Float) { stroke.color = red; stroke.strokeWidth = w; arcRect.set(cx - q, cy - q, cx + q, cy + q); c.drawArc(arcRect, a0, a1, false, stroke) }
+        // Çizgiler ince siyah gölgeyle her zeminde seçilir
+        val soft = Color.argb(200, 12, 12, 14)
         when (k) {
             1 -> {
                 // 2x: ışıklı halka ve nokta
-                stroke.color = red
-                stroke.strokeWidth = 4f
-                c.drawCircle(cx, cy, 62f, stroke)
-                for (q in 0..3) { val a = if (q % 2 == 0) 62f else 0f; val b = if (q % 2 == 0) 0f else 62f; val s = if (q < 2) 1f else -1f; ln(a * s, b * s, a * s * 1.35f, b * s * 1.35f, 4f, red) }
-                dot(0f, 0f, 4.5f, red)
+                arc(46f, 4f, 0f, 360f)
+                for (q in 0..3) { val s = if (q < 2) 1f else -1f; val h = if (q % 2 == 0) 1f else 0f; ln(46f * s * h, 46f * s * (1f - h), 64f * s * h, 64f * s * (1f - h), 4f, red) }
+                dot(0f, 0f, 4f, red)
             }
             2 -> {
-                // 3x: ışıklı ok ucu ve altında uzaklık çizgileri
-                ln(0f, 0f, -20f, 26f, 5f, red)
-                ln(0f, 0f, 20f, 26f, 5f, red)
-                ln(0f, 34f, 0f, 200f, 2.5f)
-                for (q in 1..4) { val y = 26f + q * 40f; val w = 46f - q * 8f; ln(-w, y, w, y, 2.5f) }
-                ln(-r, 0f, -150f, 0f, 3f)
-                ln(150f, 0f, r, 0f, 3f)
+                // 3x: ışıklı yarım halka, nokta ve altında uzaklık çizgileri
+                arc(40f, 4f, 150f, 240f)
+                dot(0f, 0f, 4f, red)
+                ln(0f, 22f, 0f, 150f, 2f, soft)
+                for (q in 1..4) { val y = 24f + q * 28f; val w = 30f - q * 5f; ln(-w, y, w, y, 2f, soft) }
+                ln(-r, 0f, -90f, 0f, 2.5f, soft)
+                ln(90f, 0f, r, 0f, 2.5f, soft)
             }
             3 -> {
-                // 4x: klasik ince artı, dışta kalın kollar
-                ln(-r, 0f, r, 0f, 2f)
-                ln(0f, -r, 0f, r, 2f)
-                ln(-r, 0f, -170f, 0f, 9f)
-                ln(170f, 0f, r, 0f, 9f)
-                ln(0f, 170f, 0f, r, 9f)
-                dot(0f, 0f, 3f, red)
+                // 4x: ışıklı yay ve ok ucu, altında cetvel
+                arc(58f, 5f, 200f, 140f)
+                ln(0f, 0f, -13f, 17f, 4f, red)
+                ln(0f, 0f, 13f, 17f, 4f, red)
+                ln(0f, 24f, 0f, 190f, 2.5f, red)
+                for (q in 1..5) { val y = 24f + q * 31f; val w = 36f - q * 5f; ln(-w, y, w, y, 2.5f, red) }
+                ln(-r, 0f, -110f, 0f, 2.5f, soft)
+                ln(110f, 0f, r, 0f, 2.5f, soft)
+                ln(0f, 215f, 0f, r, 5f, soft)
             }
             4 -> {
                 // 6x: eşit aralıklı noktalar
-                ln(-r, 0f, r, 0f, 1.8f)
-                ln(0f, -r, 0f, r, 1.8f)
-                for (q in 1..6) for (s in -1..1 step 2) { dot(s * q * 40f, 0f, 4f, Color.BLACK); dot(0f, s * q * 40f, 4f, Color.BLACK) }
-                ln(-r, 0f, -280f, 0f, 7f)
-                ln(280f, 0f, r, 0f, 7f)
-                ln(0f, 280f, 0f, r, 7f)
+                ln(-r, 0f, r, 0f, 1.6f, soft)
+                ln(0f, -r, 0f, r, 1.6f, soft)
+                for (q in 1..6) for (s in -1..1 step 2) { dot(s * q * 28f, 0f, 3.2f, soft); dot(0f, s * q * 28f, 3.2f, soft) }
+                ln(-r, 0f, -200f, 0f, 6f, soft)
+                ln(200f, 0f, r, 0f, 6f, soft)
+                ln(0f, 200f, 0f, r, 6f, soft)
                 dot(0f, 0f, 3f, red)
             }
             else -> {
                 // 8x: aşağı doğru genişleyen ince cetvel
-                ln(-r, 0f, -14f, 0f, 1.5f)
-                ln(14f, 0f, r, 0f, 1.5f)
-                ln(0f, -r, 0f, -14f, 1.5f)
-                ln(0f, 14f, 0f, r, 1.5f)
-                for (q in 1..14) { val h = if (q % 5 == 0) 13f else 7f; for (s in -1..1 step 2) ln(s * q * 26f, -h, s * q * 26f, h, 1.5f) }
-                for (q in 1..6) { val y = q * 52f; val w = 26f + q * 20f; ln(-w, y, w, y, 1.5f); for (m in -1..1 step 2) ln(m * w, y - 6f, m * w, y + 6f, 1.5f) }
+                ln(-r, 0f, -10f, 0f, 1.5f, soft)
+                ln(10f, 0f, r, 0f, 1.5f, soft)
+                ln(0f, -r, 0f, -10f, 1.5f, soft)
+                ln(0f, 10f, 0f, r, 1.5f, soft)
+                for (q in 1..13) { val h = if (q % 5 == 0) 10f else 5.5f; for (s in -1..1 step 2) ln(s * q * 20f, -h, s * q * 20f, h, 1.5f, soft) }
+                for (q in 1..6) { val y = q * 38f; val w = 18f + q * 14f; ln(-w, y, w, y, 1.5f, soft); for (m in -1..1 step 2) ln(m * w, y - 5f, m * w, y + 5f, 1.5f, soft) }
                 dot(0f, 0f, 3f, red)
             }
         }
         cross.strokeWidth = 3f
         // Camın kenarı içe doğru kararır
-        for (q in 0..5) {
-            stroke.color = Color.argb(150 - q * 24, 0, 0, 0)
-            stroke.strokeWidth = 9f
-            c.drawCircle(cx, cy, r - 3f - q * 8f, stroke)
+        for (q in 0..8) {
+            stroke.color = Color.argb(190 - q * 21, 0, 0, 0)
+            stroke.strokeWidth = 6.5f
+            c.drawCircle(cx, cy, r + 1f - q * 6f, stroke)
         }
         small.textAlign = Paint.Align.CENTER
         small.textSize = 30f
         small.color = Color.argb(230, 225, 225, 225)
-        c.drawText("${Weapons.ZOOM[k]}x", cx + r * 0.72f + 52f, cy + r * 0.72f + 40f, small)
+        c.drawText("${Weapons.ZOOM[k]}x", cx + r * 1.22f + 30f, cy + r * 1.10f, small)
         small.textSize = 26f
         small.color = Color.argb(230, 255, 255, 255)
         stroke.strokeWidth = 3f

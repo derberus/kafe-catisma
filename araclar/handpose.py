@@ -325,20 +325,32 @@ def _kar(a, b, k):
     r = mixp(a, b, k)
     for q in ('n', 'f', 'elbow'): r[q] = nrm(nrm(a[q]) * (1 - k) + nrm(b[q]) * k)
     return r
-KOL_ON = nrm((-.72, -.40, .57))
-def tedavi_sar(q): return min(1., max(0., (q - .12) / .74))
+# Sol ön kol ekranın altında yatay durur (saate bakar gibi): iğne üstüne batar, sargı çevresine dolanır. Yön: bilekten dirseğe.
+KOL_ON = nrm((-.93, -.30, .20))
+def tedavi_sar(q): return min(1., max(0., (q - .13) / .72))
 def tedavi_frame(k, q):
     """(eşyanın kamera uzayındaki matrisi, iki el, kapağın yeri)"""
-    v = np.array; gir = 1 - ramp(q, 0, .10) * (1 - ramp(q, .90, 1.)); as_ = v([0, -.34, .06]) * gir; M = np.eye(4); C = np.eye(4); C[1, 3] = -9; sol = _mir(dict(right((0, 0, 0)))); acik = lambda at, e, f=None: P(v(at, float), (.10, 1, .28), -nrm(e) if f is None else f, (16, 24, 14), (14, 10, 8), e, index=(12, 18, 10))
+    v = np.array; gir = 1 - ramp(q, 0, .10) * (1 - ramp(q, .90, 1.)); as_ = v([0, -.34, .06]) * gir; M = np.eye(4); C = np.eye(4); C[1, 3] = -9
+    yumruk = lambda at, c=0.: P(v(at, float), (.05, -.72, -.69), -KOL_ON, (46 + 22 * c, 62 + 20 * c, 34), (22, 22, 14), KOL_ON, index=(40 + 24 * c, 56 + 22 * c, 30))
     if k == 2:
-        L = v([.055, -.095, -.47]); F = L + KOL_ON * .14; dB = nrm((-.62, -.70, -.34)); a = ramp(q, .16, .30); j = ramp(q, .33, .365) - ramp(q, .74, .79); c = ramp(q, .82, .90)
-        A = v([.13, -.07, -.38]); B = F - dB * (.17 - .075 * j) + v([0, .030, 0]); at = (A * (1 - a) + B * a) * (1 - c) + v([.20, -.16, -.34]) * c; d = nrm(nrm((-.25, -.72, -.65)) * (1 - a) + dB * a); at = at + as_
-        r = _tut(at, -d, (-.90, .10, .35), (56, 74, 42), (10, 34, 40), (.52, -.76, .38), index=(48, 66, 36)); l = acik(L + as_, KOL_ON); M[:3, :3] = _eks(d)
+        # iğne: önce yukarı kaldırılıp fiskelenir, sonra ön kola yukarıdan saplanır; başparmak pistona basar
+        L = v([.095, -.150, -.43]); F = L + KOL_ON * .125 + v([0, .030, .012]); a = ramp(q, .22, .32); j = ramp(q, .335, .36) - ramp(q, .71, .745); c = ramp(q, .80, .90); fis = .006 * math.sin(q * 230) if .10 < q < .22 else 0.
+        dA = nrm((-.18, .97, -.12)); dB = nrm((-.34, -.90, -.26)); A = v([.085 + fis, -.045, -.40]); B = F - dB * (.185 - .078 * j); d = nrm(dA * (1 - a) + dB * a + v([-.9, 0, -.2]) * a * (1 - a) * 2)
+        at = (A * (1 - a) + B * a + v([.05, .05, 0]) * a * (1 - a) * 4) * (1 - c) + v([.20, -.13, -.36]) * c + as_; M[:3, :3] = _eks(d); s = 1 if a > .5 else -1
+        r = _tut(at, -d if a > .5 else d, (-.90, .10, -.10 + .45 * a), (56, 74, 42), (10, 34, 40) if a > .5 else (30, 26, 22), (.52, -.76, .38), index=(48, 66, 36))
+        if .38 < a < .62:   # parmaklar şırıngayı avuçta çevirir
+            z = (a - .38) / .24; r = _kar(_tut(at, d, (-.90, .10, .08), (40, 54, 32), (30, 26, 22), (.52, -.76, .38)), _tut(at, -d, (-.90, .10, .16), (40, 54, 32), (10, 34, 40), (.52, -.76, .38)), z)
+        l = yumruk(L + as_ + v([0, -.10, .02]) * (1 - ramp(q, .14, .28)), ramp(q, .33, .38) * (1 - ramp(q, .70, .80)))
     elif k == 0:
-        m = ramp(q, .36, .52) - ramp(q, .76, .92); y = .014 * math.sin(q * 70) * ramp(q, .20, .24) * (1 - ramp(q, .30, .34)); at = v([.06, -.085 + y, -.40]) * (1 - m) + v([.030, -.075, -.20]) * m + as_; d = nrm(v([.10, 1, -.10]) * (1 - m) + v([-.10, .12, 1]) * m)
-        r = _tut(at, d, (-.90, .05, -.35), (52, 66, 40), (28, 26, 22), (.45, -.78, .44)); c = ramp(q, .10, .24); lt = v([.045, -.015, -.405]) * (1 - c) + v([-.15, -.11, -.42]) * c + as_
-        l = P(lt + v([-.030, .030, .012]), (.62, -.70, -.12), (.62, .42, -.62), (46, 52, 32), (34, 26, 18), (-.60, -.62, .50), index=(40, 48, 28)); C[:3, 3] = lt; M[:3, :3] = _eks(d)
+        # hap: kapak çevrilip çıkarılır, şişe çalkalanır, sol avuca iki hap dökülür, avuç ağza gider
+        c = ramp(q, .12, .22); y = .020 * math.sin(q * 90) * ramp(q, .23, .26) * (1 - ramp(q, .33, .36)); m = ramp(q, .37, .46) - ramp(q, .58, .66); at = v([.075, -.105 + y, -.40]) * (1 - m) + v([.070, -.015, -.40]) * m + as_; at = at + v([.06, -.05, .04]) * ramp(q, .60, .72); d = nrm(v([.06, 1, -.10]) * (1 - m) + v([-.86, -.42, -.10]) * m)
+        r = _tut(at, d, (-.90, .05, -.35) if m < .5 else (-.35, .40, -.85), (52, 66, 40), (28, 26, 22), (.50, -.74, .44)) if m < .3 or m > .7 else _kar(_tut(at, d, (-.90, .05, -.35), (52, 66, 40), (28, 26, 22), (.50, -.74, .44)), _tut(at, d, (-.35, .40, -.85), (52, 66, 40), (28, 26, 22), (.50, -.74, .44)), (m - .3) / .4)
+        lt = v([.066, -.030, -.405]); lt = lt + v([-.004 * math.sin(q * 160), 0, .004 * math.cos(q * 160)]) * (1 - c) * (q > .04); lt = lt * (1 - c) + v([-.13, -.135, -.40]) * c + as_
+        kap = P(lt + v([-.030, .030, .012]), (.62, -.70, -.12), (.62, .42, -.62), (46, 52, 32), (34, 26, 18), (-.60, -.62, .50), index=(40, 48, 28)); g = ramp(q, .58, .70) * (1 - ramp(q, .80, .88)); pl = v([-.045, -.125, -.39]) * (1 - g) + v([-.010, -.105, -.19]) * g + as_
+        avuc = P(pl, (.10, .96, .24), (.62, .10, -.78), (20, 26, 14), (16, 12, 8), (-.66, -.60, .45), index=(16, 20, 12)); z = ramp(q, .26, .37); l = kap if z <= 0 else avuc if z >= 1 else _kar(kap, avuc, z); C[:3, 3] = lt; M[:3, :3] = _eks(d)
+        if z > .3: C[1, 3] = -9
     else:
-        w = tedavi_sar(q); L = v([.060, -.085, -.47]); s = .075 + .13 * w; c = L + KOL_ON * s; p1 = nrm(np.cross(KOL_ON, (0, 0, 1))); p2 = np.cross(KOL_ON, p1); a = w * 2 * math.pi * 5 + .6; T = ramp(q, .86, .90)
-        at = c + p1 * math.cos(a) * .092 + p2 * math.sin(a) * .092 + v([.012, 0, 0]) + v([.10, .03, .05]) * T + as_; r = _tut(at, KOL_ON, (-.55, -.45, -.60), (50, 62, 38), (26, 22, 18), (.60, -.60, .53)); l = acik(L + as_, KOL_ON); M[:3, :3] = _eks(KOL_ON)
+        # sargı: rulo kolun çevresinde dört tur döner, bilekten dirseğe ilerler; sonunda çekilip koparılır
+        w = tedavi_sar(q); L = v([.115, -.135, -.43]); s = .02 + .150 * w; c = L + KOL_ON * s; p1 = nrm(np.cross(KOL_ON, (0, 0, 1))); p2 = np.cross(KOL_ON, p1); a = w * 2 * math.pi * 4 + .4; T = ramp(q, .86, .90); y = p1 * math.cos(a) + p2 * math.sin(a); u = p2 * math.cos(a) - p1 * math.sin(a)
+        at = c + y * .088 + u * .012 + v([.09, .05, .05]) * T + as_; r = _tut(at - KOL_ON * .040, KOL_ON, (-.10, -.55, -.83), (54, 66, 40), (26, 22, 18), (.72, -.52, .46)); l = yumruk(L + as_, .5); M[:3, :3] = _eks(KOL_ON)
     M[:3, 3] = at; return M, dict(l=l, r=r), C

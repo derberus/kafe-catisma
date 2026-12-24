@@ -1,24 +1,19 @@
-# Iskalayan mermi sesleri: yanından geçen (s_vizz) ve yakına düşüp seken (s_sek). Hepsi burada hesaplanır.
-# Kullanım: python -P build_iska.py <res/raw>
+# Iskalayan mermi sesleri: mermi toprağa gömülür. Tok, boğuk vuruş ve dökülen toprak; vızıltı, ıslık, metal sekmesi yoktur.
+# Altı çeşit (s_vizz_1..3, s_sek_1..3). Kullanım: python -P build_iska.py <res/raw>
 import sys, subprocess, numpy as np
 RAW = sys.argv[1]; SR = 44100
 def band(a, lo, hi): w = np.fft.rfft(a); f = np.fft.rfftfreq(len(a), 1 / SR); return np.fft.irfft(w * (f / lo) ** 2 / (1 + (f / lo) ** 2) / (1 + (f / hi) ** 4), len(a))
+def birim(a): return a / (np.abs(a).max() + 1e-9)
 def yaz(n, m):
-    m = np.tanh(1.3 * m / np.abs(m).max()); k = int(.03 * SR); m[-k:] *= np.linspace(1, 0, k); m *= .95 / np.abs(m).max()
+    m = np.tanh(1.5 * birim(m)); k = int(.05 * SR); m[-k:] *= np.linspace(1, 0, k) ** 1.5; m = birim(m) * .95
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libvorbis', '-q:a', '5', f'{RAW}/{n}.ogg'], input=(m * 32767).astype('<i2').tobytes(), check=True)
-for i, (ust, alt, orta, t0) in enumerate(((5200, 1500, .045, 1.), (6400, 2100, .035, .8), (4300, 1200, .055, 1.2)), 1):
-    r = np.random.default_rng(i); n = int(.34 * SR); t = np.arange(n) / SR; m = np.zeros(n)
-    # ses üstü şaklama: çok kısa N dalgası
-    k = int(.0011 * SR * t0); s = int(orta * SR); m[s:s + 2 * k] += np.concatenate([np.linspace(1, -1, 2 * k)]) * 1.5; m += band(r.normal(size=n), 1800, 9000) * np.where(t >= orta, np.exp(-(t - orta) * 190), 0) * .9
-    # vızıltı: yaklaşırken ince, geçince kalın (Doppler); dar bantlı hışırtı
-    f = alt + (ust - alt) / (1 + np.exp((t - orta - .012) / .016)); ph = 2 * np.pi * np.cumsum(f) / SR; g = np.where(t < orta, np.exp((t - orta) / .022), np.exp(-(t - orta) / .075)); nz = band(r.normal(size=n), 60, 420); nz /= nz.std()
-    m += np.sin(ph + .9 * np.cumsum(nz) / SR * 900) * (.75 + .25 * nz.clip(-2, 2)) * g * .55 + band(r.normal(size=n), 900, 5200) * g * .35
-    yaz(f's_vizz_{i}', m)
-for i, (f0, f1, sr) in enumerate(((3600, 1900, .30), (2700, 1300, .36), (0, 0, .20)), 1):
-    r = np.random.default_rng(20 + i); n = int(.5 * SR); t = np.arange(n) / SR
-    # çarpma: tok darbe + saçılan parça hışırtısı
-    m = np.sin(2 * np.pi * (170 * t - 160 * t * t)) * np.exp(-t * 46) * .9 + band(r.normal(size=n), 500, 6500) * np.exp(-t * 62) * 1.1
-    for _ in range(9): a = int(r.uniform(.03, .22) * SR); q = n - a; m[a:] += band(r.normal(size=q), 1500, 7000) * np.exp(-np.arange(q) / SR * 260) * r.uniform(.1, .3)
-    if f0:   # seken merminin ıslığı
-        f = f0 + (f1 - f0) * (1 - np.exp(-t / sr * 2.2)); f *= 1 + .012 * np.sin(2 * np.pi * 31 * t); ph = 2 * np.pi * np.cumsum(f) / SR; m += (np.sin(ph) + .35 * np.sin(2.02 * ph)) * np.exp(-t / sr * 3.2) * np.clip(t / .01, 0, 1) * .42
-    yaz(f's_sek_{i}', m)
+    w = np.abs(np.fft.rfft(m)) ** 2; f = np.fft.rfftfreq(len(m), 1 / SR); print(n, 'agirlik merkezi %.0f Hz' % ((w * f).sum() / w.sum()), '1500 Hz ustu %%%.1f' % (100 * w[f > 1500].sum() / w.sum()))
+for i, ad in enumerate(('s_vizz_1', 's_vizz_2', 's_vizz_3', 's_sek_1', 's_sek_2', 's_sek_3')):
+    r = np.random.default_rng(60 + i); n = int(.42 * SR); t = np.arange(n) / SR; f0 = r.uniform(125, 175); d = r.uniform(24, 34)
+    # vuruş: hızla pesleşen gövde + kısa boğuk gürültü
+    m = np.sin(2 * np.pi * (f0 * t + 130 * (1 - np.exp(-t * 55)) / 55)) * np.exp(-t * d) * np.clip(t / .0015, 0, 1) * 1.0
+    m += birim(band(r.normal(size=n), 110, 620)) * np.exp(-t * r.uniform(38, 52)) * .9
+    # savrulan ve geri dökülen toprak: seyrek, yumuşak taneler
+    m += birim(band(r.normal(size=n), 200, 850)) * np.exp(-((t - .10) / .07) ** 2) * .13
+    for _ in range(14): a = int(r.uniform(.05, .30) * SR); q = n - a; u = np.arange(q) / SR; m[a:] += birim(band(r.normal(size=q), 180, 1000)) * np.exp(-u * r.uniform(110, 200)) * np.clip(u / .003, 0, 1) * r.uniform(.03, .11)
+    yaz(ad, m)

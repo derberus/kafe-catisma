@@ -56,10 +56,12 @@ def borulu(y, prof, on, arka, tepe, halkalar, yan=False):
     return o
 K = []
 # 1x: açık çerçeveli kırmızı nokta
-o = M(); H = .025; o.kutu(-.0135, -.0015, -.024, .0135, .006, .024, SIYAH); o.kutu(-.017, 0, -.012, -.0135, .005, .012, KOYU); o.kutu(.0135, .0005, -.006, .0205, .0055, .006, METAL)
+o = M(); H = .025; o.kutu(-.0165, -.0035, -.026, .0165, .0062, .030, SIYAH); o.kutu(-.0200, -.001, -.012, -.0165, .005, .012, KOYU); o.kutu(.0165, .0002, -.006, .0225, .0055, .006, METAL)
+for q in (-.0095, 0, .0095): o.kutu(q - .0034, -.0012, .030, q + .0034, .0040, .0312, METAL if q else KOYU)   # arkadaki düğmeler
+o.kutu(-.0120, .0062, .016, -.0040, .0070, .026, KOYU); o.kutu(.0040, .0062, .016, .0120, .0070, .026, KOYU)
 P = lambda a, w, h: (math.copysign(abs(math.cos(a)) ** .55, math.cos(a)) * w, H + math.copysign(abs(math.sin(a)) ** .55, math.sin(a)) * h); n = 32
 for i in range(n):
-    a, b = 2 * PI * i / n, 2 * PI * (i + 1) / n; o0, o1, i0, i1 = P(a, .0158, .02), P(b, .0158, .02), P(a, .0133, .0168), P(b, .0133, .0168); m = np.array([math.cos((a + b) / 2), math.sin((a + b) / 2), 0]); u, v = -.016, .016
+    a, b = 2 * PI * i / n, 2 * PI * (i + 1) / n; o0, o1, i0, i1 = P(a, .0222, .0204), P(b, .0222, .0204), P(a, .0192, .0176), P(b, .0192, .0176); m = np.array([math.cos((a + b) / 2), math.sin((a + b) / 2), 0]); u, v = -.016, .016
     o.dort((*o0, u), (*o1, u), (*o1, v), (*o0, v), m, SIYAH); o.dort((*i0, u), (*i1, u), (*i1, v), (*i0, v), -m, KOYU)
     for z, s in ((u, -1), (v, 1)): o.dort((*o0, z), (*o1, z), (*i1, z), (*i0, z), (0, 0, s), SIYAH)
 K.append(o)

@@ -35,6 +35,8 @@ class Weapon(
 object Weapons {
     // Dürbünler: 0 kırmızı nokta (1x), 1: 2x, 2: 3x, 3: 4x, 4: 6x, 5: 8x; -1: yok
     val ZOOM = intArrayOf(1, 2, 3, 4, 6, 8)
+    /** Dürbünde camın çapı, ekranın yüksekliğine oranla: çevresinde dürbünün kendisi ve ortalık görünür. */
+    val LENS = floatArrayOf(0f, 0.47f, 0.48f, 0.62f, 0.65f, 0.67f)
     /** Silaha takılabilen en güçlü dürbün: tabancaya yalnız 1x, makinelilere en çok 6x, tek tek atan uzun tüfeklere hepsi. */
     fun maxOptic(w: Weapon) = if (w.slot == 0) 0 else if (w.slot > 1) -1 else if (w.id == 4 || w.id == 9) 5 else 4
     /** Silahla birlikte gelen dürbün. */

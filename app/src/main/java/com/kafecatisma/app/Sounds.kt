@@ -221,8 +221,7 @@ class Sounds(context: Context) {
     fun enemyShot(volume: Float) {
         pool.play(rifleId, volume, volume, 2, 0, 0.82f + Random.nextFloat() * 0.1f)
     }
-    /** Merminin yakından geçişi / yanında beton kırılması. */
-    /** Yanından geçen ve yakınına düşen mermi (araclar/build_iska.py). */
+    /** Arkaya ve yakına, toprağa gömülen mermi: alçak, tok vuruş (araclar/build_iska.py). */
     private val passIds = intArrayOf(pool.load(context, R.raw.s_vizz_1, 1), pool.load(context, R.raw.s_vizz_2, 1), pool.load(context, R.raw.s_vizz_3, 1))
     private val ricoIds = intArrayOf(pool.load(context, R.raw.s_sek_1, 1), pool.load(context, R.raw.s_sek_2, 1), pool.load(context, R.raw.s_sek_3, 1))
     fun bulletPass(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(passIds[Random.nextInt(passIds.size)], v, v, 4, 0, 0.92f + Random.nextFloat() * 0.18f) }

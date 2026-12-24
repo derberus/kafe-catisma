@@ -96,11 +96,14 @@ class Fighter {
     var leanR = 0f
     var leanVF = 0f
     var leanVR = 0f
-    /** Paraşütte gövdenin uzanması (derece: 0 dik, 90 yatay) ve hızı; dive: dik iniş 0..1, brake: frenleme 0..1, low: yerden yükseklik. */
+    /** Paraşütte gövdenin uzanması (derece: 0 dik, 90 yatay) ve hızı; dive: düşüşte baş aşağı dalış, paraşütte ileri yüklenme 0..1, brake: frenleme 0..1, low: yerden yükseklik. */
     var tilt = 0f
     var tiltV = 0f
     var dive = 0f
     var brake = 0f
+    /** Paraşütün dönüş hızı (radyan/sn) ve çekilen ip (-1 sol .. 1 sağ). */
+    var yawV = 0f
+    var steer = 0f
     var low = 99f
     /** Yere yeni inenin çöküp doğrulması: kalan süre. */
     @Volatile var landT = 0f
@@ -138,6 +141,7 @@ class Fighter {
     var sway = 0f
     /** Silahların sırtta duracağı çantanın seviyesi. */
     var bagSeen = 2
+    var drawnAt = -1
     /** Zıpladı, henüz yere değmedi (dışarıdan bakarken bacakları toplanır). */
     var hop = false
     var tuck = 0f
@@ -1064,6 +1068,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.tilt = 0f
         f.tiltV = 0f
         f.dive = 0f
+        f.yawV = 0f
+        f.steer = 0f
         f.brake = 0f
         f.low = 99f
         f.airYaw = yaw
@@ -2597,7 +2603,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     private var missT = 0f
 
-    /** Rakibin ıskalayan mermisi: yanından geçerse vızlar, yakına düşerse seker. */
+    /** Rakibin ıskalayan mermisi toprağa tok bir sesle gömülür; tarama yese de yalnız birkaçı duyulur. */
     private fun nearMiss(ox: Float, oy: Float, oz: Float, yaw: Float, pitch: Float, len: Float) {
         val p = player
         if (!p.alive || p.air > 0 || missT > 0f) return
@@ -2616,11 +2622,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val d = sqrt(ex * ex + ey * ey + ez * ez)
         val passes = along <= len + 0.3f
         if (d > (if (passes) 2.6f else 3.4f)) return
-        missT = 0.07f
+        missT = 0.38f + Random.nextFloat() * 0.35f
         val v = (1.05f - d / 4f).coerceIn(0.25f, 1f)
-        if (passes) sounds.bulletPass(v)
-        // Yakına düştü: yerden ya da duvardan sekme
-        if (!passes || len - along < 3f) sounds.bulletHit(v * 0.85f)
+        if (passes) sounds.bulletPass(v * 0.8f) else sounds.bulletHit(v)
         if (d < 1.2f) { shake = max(shake, 0.16f); buzz(12, 60) }
     }
 
@@ -3606,7 +3610,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (f === player) { shake = max(shake, 0.7f); buzz(120, 190) }
     }
 
-    /** Havadaki hareket: (wx, wz) istenen yön, boyu en çok 1. dive: paraşütle dik ve hızlı iniş (0..1), brake: frenleme. */
+    /** Havadaki hareket: (wx, wz) istenen yön, boyu en çok 1. dive: düşüşte baş aşağı dik dalış, paraşütte ileri yüklenme (0..1), brake: frenleme. */
     private fun airMove(f: Fighter, wx: Float, wz: Float, dt: Float, dive: Float = 0f, brake: Float = 0f) {
         if (f.air == Hava.IN_PLANE) {
             f.x = lift.x
@@ -3620,17 +3624,23 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         val chute = f.air == Hava.CHUTE
         val top = if (chute) 9.5f else 15f
-        val k = min(1f, (if (chute) 1.7f else 1.5f) * dt)
+        val k = min(1f, (if (chute) 1.7f else 1.5f + 1.5f * dive) * dt)
         f.vx += (wx * top - f.vx) * k
         f.vz += (wz * top - f.vz) * k
         if (chute) {
             f.open = min(1f, f.open + dt / Hava.FILL_T)
             f.dive += (dive - f.dive) * min(1f, 3f * dt)
             f.brake += (brake - f.brake) * min(1f, 4f * dt)
-            // Bez doldukça frenler; dik inerken yere yaklaşınca kendiliğinden yavaşlar
-            val sink = min(Hava.SINK_V + Hava.DIVE_V * f.dive, Hava.SINK_V + max(0f, f.low - 3f) * 0.9f) - 1.3f * f.brake
+            // Bez doldukça frenler; ileri yüklenince ve keskin dönüşte biraz daha çabuk iner, yere yaklaşınca yavaşlar
+            val more = Hava.PUSH_V * f.dive + Hava.TURN_V * min(1f, abs(f.yawV) / 1.2f)
+            val sink = Hava.SINK_V + min(more, max(0f, f.low - 3f) * 0.9f) - 1.3f * f.brake
             f.vy += (-sink - f.vy) * min(1f, (0.35f + 3.6f * f.open * f.open) * dt)
-        } else f.vy = max(-Hava.FALL_V, f.vy - 9.8f * dt)
+        } else {
+            // Baş aşağı dalışta hava direnci azalır; doğrulunca yeniden yavaşlar
+            f.dive += (dive - f.dive) * min(1f, 3.2f * dt)
+            val end = Hava.FALL_V + Hava.DIVE_V * f.dive
+            f.vy = if (f.vy < -end) f.vy + (-end - f.vy) * min(1f, 1.6f * dt) else max(-end, f.vy - 9.8f * dt)
+        }
         lean(f, chute, top, dt)
         val nx = f.x + f.vx * dt
         if (!world.blocked(nx, f.z, R, f.y, f.y + 1.8f)) f.x = nx else f.vx = 0f
@@ -3647,23 +3657,31 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Gidilen yöne dönme ve yatma: paraşüt gidilen yana devrilir, gövde altında sarkaç gibi salınarak izler. */
     private fun lean(f: Fighter, chute: Boolean, top: Float, dt: Float) {
         val s0 = (f.vx * cos(f.yaw) + f.vz * sin(f.yaw)) / top
-        val turnTo = f.yaw + s0.coerceIn(-1f, 1f) * (if (chute) 0.75f else 0.55f)
-        val old = f.airYaw
-        f.airYaw += angDiff(turnTo, f.airYaw) * min(1f, dt * (if (chute) 2.2f else 3.5f))
-        val rate = angDiff(f.airYaw, old) / max(dt, 1e-4f)
+        val rate: Float
+        if (chute) {
+            // İpi çekilen yana ağır ağır girer, döndükçe hızlanır; bırakınca savrularak doğrulur
+            val turnTo = f.yaw + f.steer * 1.35f
+            f.yawV += ((angDiff(turnTo, f.airYaw) * 2.1f).coerceIn(-1.5f, 1.5f) * f.open - f.yawV) * min(1f, 2.8f * dt)
+            f.airYaw += f.yawV * dt
+            rate = f.yawV
+        } else {
+            val old = f.airYaw
+            f.airYaw += angDiff(f.yaw + s0.coerceIn(-1f, 1f) * 0.55f * (1f - f.dive), f.airYaw) * min(1f, dt * 3.5f)
+            rate = angDiff(f.airYaw, old) / max(dt, 1e-4f)
+        }
         val fw = (f.vx * sin(f.airYaw) - f.vz * cos(f.airYaw)) / top
         val rt = (f.vx * cos(f.airYaw) + f.vz * sin(f.airYaw)) / top
-        val tf = if (chute) f.dive * 14f + fw * 5f * (1f - f.dive) - f.brake * 12f else (if (fw > 0f) fw * 30f else fw * 26f)
-        val tr = if (chute) rt * 27f + rate * 9f else rt * 34f + rate * 10f
+        val tf = if (chute) fw * 5f + f.dive * 9f - f.brake * 12f else (if (fw > 0f) fw * 30f else fw * 26f) * (1f - f.dive)
+        val tr = if (chute) rt * 8f + rate * 25f else (rt * 34f + rate * 10f) * (1f - 0.7f * f.dive)
         val w = if (chute) 2.6f else 4.5f
         val z = if (chute) 0.32f else 0.7f
         val h = min(dt, 0.05f)
         f.leanVF += ((tf - f.leanF) * w * w - 2f * z * w * f.leanVF) * h
         f.leanVR += ((tr.coerceIn(-42f, 42f) - f.leanR) * w * w - 2f * z * w * f.leanVR) * h
         if (chute) {
-            // Süzülürken yatay uzanır, dik inerken yere tam dik durur; açılışta yüzükoyundan aşağı savrulur, inerken ayakları öne alır
-            val lie = 64f * (1f - f.dive) * (1f - 0.55f * f.brake) * ((f.open - 0.62f) / 0.38f).coerceIn(0f, 1f)
-            val want = if (f.low < 6f) 0f else lie - f.leanF * f.dive
+            // Süzülürken öne uzanır, dönerken savrulup biraz dikleşir; açılışta yüzükoyundan aşağı savrulur, inerken ayakları öne alır
+            val lie = (58f + 8f * f.dive) * (1f - 0.55f * f.brake) * (1f - 0.35f * min(1f, abs(f.yawV) / 1.2f)) * ((f.open - 0.62f) / 0.38f).coerceIn(0f, 1f)
+            val want = if (f.low < 6f) 0f else lie
             f.tiltV += ((want - f.tilt) * 11f - 3.6f * f.tiltV) * h
             f.tilt = (f.tilt + f.tiltV * h).coerceIn(-35f, 85f)
         }
@@ -3753,13 +3771,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val fx0 = sin(p.yaw)
         val fz0 = -cos(p.yaw)
         if (p.air == Hava.CHUTE) {
-            // İleri: dik iner; bırakınca baktığı yöne yatay süzülür; geri: frenler
-            val dive = (-my).coerceIn(0f, 1f)
+            // Hep baktığı yöne süzülür; ileri: hızlanır, geri: frenler; sağ/sol: o yanın ipini çeker, paraşüt yatarak döner
+            val push = (-my).coerceIn(0f, 1f)
             val brake = my.coerceIn(0f, 1f)
-            val fw = 0.80f * (1f - dive) * (1f - 0.92f * brake) * min(1f, p.open * 1.4f)
-            val sd = mx * 0.60f * (1f - 0.4f * dive)
-            var wx = cos(p.yaw) * sd + fx0 * fw
-            var wz = sin(p.yaw) * sd + fz0 * fw
+            p.steer += (mx * (1f - 0.35f * brake) - p.steer) * min(1f, 5f * dt)
+            val fw = (0.80f + 0.25f * push) * (1f - 0.92f * brake) * min(1f, p.open * 1.4f)
+            var wx = sin(p.airYaw) * fw + cos(p.yaw) * mx * 0.16f
+            var wz = -cos(p.airYaw) * fw + sin(p.yaw) * mx * 0.16f
             // Yön verilmezse paraşüt gazın içine süzülmez: adanın kenarında dışa giden hız kesilir, kenar boyunca döner
             if (abs(mx) < 0.1f) {
                 val ex = p.x - Hava.CX
@@ -3770,15 +3788,20 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (go > 0f) { wx -= ex / er * go * k; wz -= ez / er * go * k }
                 if (er > Hava.EJECT_R + 2f) { val b = min(0.6f, (er - Hava.EJECT_R - 2f) * 0.12f); wx -= ex / er * b; wz -= ez / er * b }
             }
-            airMove(p, wx, wz, dt, dive, brake)
-        } else airMove(p, cos(p.yaw) * mx - fx0 * my, sin(p.yaw) * mx - fz0 * my, dt)
+            airMove(p, wx, wz, dt, push, brake)
+        } else {
+            // Tam aşağı bakıp ileri basınca baş aşağı, dimdik dalar: yana gitmez, çok daha hızlı düşer
+            val dive = (-my).coerceIn(0f, 1f) * ((-p.pitch - 0.85f) / 0.35f).coerceIn(0f, 1f)
+            val go = 1f - dive
+            airMove(p, (cos(p.yaw) * mx - fx0 * my) * go, (sin(p.yaw) * mx - fz0 * my) * go, dt, dive)
+        }
         input.fire = false
         input.aim = false
         aiming = false
         windSound -= dt
         if (p.air != Hava.IN_PLANE && p.air != Hava.GROUND && windSound <= 0f) {
             windSound = 0.75f
-            sounds.wind(if (p.air == Hava.FALLING) 0.35f + min(0.65f, -p.vy / 38f) else 0.2f + 0.35f * max(1f - p.open, p.dive))
+            sounds.wind(if (p.air == Hava.FALLING) 0.35f + min(0.65f, -p.vy / 38f) else 0.2f + 0.35f * max(1f - p.open, max(p.dive * 0.5f, min(1f, abs(p.yawV)) * 0.6f)))
         }
     }
 
@@ -4115,7 +4138,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val dz = s.dropZ - b.z
         val l = sqrt(dx * dx + dz * dz)
         val k = if (l < 0.05f) 0f else min(1f, l / 6f) / l
-        // Yerinin üstüne varınca dik iner
+        // Yerinin üstüne varınca düşüşte baş aşağı dalar, paraşütte ipleri çekip iner
+        b.steer = if (l > 4f) (angDiff(atan2(dx, -dz), b.airYaw) * 0.8f).coerceIn(-1f, 1f) else 0f
         airMove(b, dx * k, dz * k, dt, (1f - l / 9f).coerceIn(0f, 1f))
         if (b.air > 0 && l > 1.5f) b.yaw = turn(b.yaw, atan2(dx, -dz), 2.5f * dt)
     }
