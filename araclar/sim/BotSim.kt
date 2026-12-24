@@ -38,6 +38,8 @@ class Sounds {
     fun punch(hit: Boolean) { said.merge(if (hit) 78 else 77, 1, Int::plus) }
     fun kill() { said.merge(79, 1, Int::plus) }
     fun thud(volume: Float) { said.merge(80, 1, Int::plus) }
+    fun bulletPass(volume: Float) { said.merge(81, 1, Int::plus) }
+    fun bulletHit(volume: Float) { said.merge(82, 1, Int::plus) }
     fun crate(volume: Float) { said.merge(73, 1, Int::plus) }
     fun heal(kind: Int, volume: Float) { said.merge(74 + kind, 1, Int::plus) }
     fun mission(what: Int) { said.merge(20 + what, 1, Int::plus) }

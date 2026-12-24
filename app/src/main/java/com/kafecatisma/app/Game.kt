@@ -95,6 +95,16 @@ class Fighter {
     @Volatile var vest = 0
     @Volatile var helmetHp = 0f
     @Volatile var vestHp = 0f
+    /** Silah değiştirme: eldeki, bırakılan ve başlayalı geçen süre (-1: değişmiyor). Yeni silah çekilince kurulur. */
+    var held: Weapon? = null
+    var oldGun: Weapon? = null
+    @Volatile var drawT = -1f
+    var rack = false
+    /** Ateş ettikten sonra silahı bir süre hedefe doğrulu tutar. */
+    var fireT = 0f
+    // Çizici: koşarken gövdenin gidilen yöne dönüklüğü, silahın çapraz taşınması
+    var bodyOff = 0f
+    var carry = 0f
     /** Zıpladı, henüz yere değmedi (dışarıdan bakarken bacakları toplanır). */
     var hop = false
     var tuck = 0f
@@ -478,6 +488,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val PUNCH = 0.42f
         const val PUNCH_HIT = 0.13f
         const val KILL_POP = 2.2f
+
+        // Silah değiştirme: eski silah sırta gider, yenisi alınır, kurma kolu çekilip bırakılır (saniye)
+        const val DRAW_OUT = 0.24f
+        const val DRAW_IN = 0.50f
+        fun rackLen(w: Weapon) = if (w.slot >= 2) 0f else if (w.scope) 1.0f else 0.62f
+        /** Kolun çekildiği ve bırakıldığı an (kurma süresinin oranı; çizimdeki hareketle aynı: Renderer.rackPose). */
+        private val RACK = floatArrayOf(0.30f, 0.47f)
+        private val RACK_HM9 = floatArrayOf(0.30f, 0.62f)
+        private val RACK_PM12 = floatArrayOf(0.40f, 0.76f)
+        private val RACK_KARTAL = floatArrayOf(0.25f, 0.55f)
+        fun rackEv(w: Weapon) = if (w.scope) RACK_KARTAL else if (w.pellets > 1) RACK_PM12 else if (w.id == 1) RACK_HM9 else RACK
         const val FLASH_R = 17f
 
         // Telsiz konuşmaları
@@ -991,6 +1012,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.helmet = 0
         f.vest = 0
         f.hop = false
+        f.held = null
+        f.oldGun = null
+        f.drawT = -1f
+        f.fireT = 0f
+        f.bodyOff = 0f
+        f.carry = 0f
     }
 
     private fun botBuy(bot: Fighter) {
@@ -1134,6 +1161,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         indoorT -= dt
         if (indoorT <= 0f && phase != MENU) { indoorT = 0.3f; feelRoom() }
         painT -= dt
+        missT -= dt
         fleshT -= dt
         updateEffects(dt)
         gunKick *= max(0f, 1f - dt * 12f)
@@ -1161,6 +1189,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 phaseT -= dt
                 if (taskT > 0f) taskT -= dt
                 lookOnly()
+                for (f in fighters) tickDraw(f, dt)
                 if (phaseT <= 0f) goLive()
             }
             LIVE -> {
@@ -1309,14 +1338,32 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val dx = sin(yaw) * cos(pitch)
         val dy = sin(pitch)
         val dz = -cos(yaw) * cos(pitch)
-        world.raycast(ox, oy, oz, dx, dy, dz, 80f, camHit)
-        var t = if (camHit.hit) camHit.t else 80f
+        world.raycast(ox, oy, oz, dx, dy, dz, 160f, camHit)
+        var t = if (camHit.hit) camHit.t else 160f
+        val ground = !camHit.hit || camHit.ny > 0.5f
         tpFoe = false
         for (o in fighters) {
             if (o === player || o.team == player.team || !o.alive || o.air > 0) continue
             if (hitBody(o, ox, oy, oz, dx, dy, dz, t) > 0) { t = lastBodyT; tpFoe = true }
         }
-        t = max(t, 1.5f)
+        // Omuz ile göz arasındaki fark yüzünden derinlik önemli: rakibin yanındaki çimene bakılsa bile göz rakibin uzaklığına ayarlanır
+        if (!tpFoe) {
+            var best = 1f
+            var depth = 0f
+            for (o in fighters) {
+                if (o === player || o.team == player.team || !o.alive || o.air > 0) continue
+                val vx = o.x - ox
+                val vy = o.y + o.height * 0.7f - oy
+                val vz = o.z - oz
+                val along = vx * dx + vy * dy + vz * dz
+                if (along < 3f || along > 160f) continue
+                val off = sqrt(max(0f, vx * vx + vy * vy + vz * vz - along * along)) / max(1.1f, along * 0.09f)
+                if (off < best && world.clear(ox, oy, oz, o.x, o.y + o.height * 0.85f, o.z)) { best = off; depth = along }
+            }
+            // Yere sıyırarak bakınca değilen yer çok oynar: uzağa ayarlanır, nişan yerinden kaymaz
+            t = if (depth > 0f) depth else if (ground) max(t, 60f) else t
+        }
+        t = max(t, 2.5f)
         tpAt[0] = ox + dx * t
         tpAt[1] = oy + dy * t
         tpAt[2] = oz + dz * t
@@ -1529,6 +1576,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Satın alma sırasında basılan nişan düğmesi rounda dürbün açık başlatmasın
         aiming = false
         input.aim = false
+        for (f in fighters) { f.held = null; f.oldGun = null; f.drawT = -1f; f.cooldown = 0f }
         showMsg("BAŞLA!")
         fighters.filter { it !== player && it.team == player.team }.randomOrNull()?.let { say(it, V_GO) }
         if (mode == BOMB) taskT = 4f
@@ -1636,13 +1684,49 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.reloadT = 0f
         f.shellPend = false
         f.pumping = false
-        f.cooldown = if (n == 2) Weapons.knife.interval + 0.18f else if (n == 3) 0.3f else 0.45f
-        if (f === player) stabT = 0f
+        f.cooldown = 0f
         if (f === player) {
+            stabT = 0f
             aiming = false
             input.aim = false
-            if (n != 3) sounds.slideForward(1.1f)
         }
+        tickDraw(f, 0f)
+    }
+
+    private fun drawLen(f: Fighter) = DRAW_IN + if (f.rack) rackLen(f.weapon) else 0f
+
+    /** Eldeki silah değiştiyse (seçme, satın alma, yerden alma, yarışta basamak) değiştirme hareketini başlatır ve yürütür. */
+    private fun tickDraw(f: Fighter, dt: Float) {
+        val w = f.weapon
+        val h = f.held
+        if (h == null) { f.held = w; f.drawT = -1f; return }
+        if (w !== h) {
+            f.held = w
+            // Yere bırakılan silah sırta gitmez, boş elle doğrudan yenisi alınır
+            val kept = h === f.primary || h === f.side || h.slot == 2
+            f.oldGun = if (kept) h else null
+            f.drawT = if (kept) 0f else DRAW_OUT
+            f.rack = w.slot < 2 && f.mag[f.slot] > 0
+            f.reloadT = 0f
+            f.pumping = false
+            f.shellPend = false
+            f.cooldown = max(f.cooldown, drawLen(f) - f.drawT)
+            if (f === player) aiming = false
+        }
+        if (f.drawT < 0f) return
+        val a = f.drawT
+        f.drawT += dt
+        val b = f.drawT
+        if (f.rack) {
+            val v = mechVol(f)
+            val l = rackLen(w)
+            val ev = rackEv(w)
+            val t0 = DRAW_IN + ev[0] * l
+            val t1 = DRAW_IN + ev[1] * l
+            if (v > 0f && a < t0 && b >= t0) { if (w.scope) sounds.boltOpen(v) else sounds.rackBack(1.08f, v) }
+            if (v > 0f && a < t1 && b >= t1) { if (w.scope) sounds.boltClose(v) else sounds.slideForward(1.08f, v); if (f === player) buzz(16, 90) }
+        }
+        if (b >= drawLen(f)) { f.drawT = -1f; f.oldGun = null }
     }
 
     private fun lookOnly() {
@@ -2044,7 +2128,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (nadeOut) input.aim = false
         // Kartal'da kurma kolu çekilirken dürbüne bakılmaz; basılıysa kurma bitince açılır
         if (p.melee) input.aim = false
-        aiming = input.aim && p.reloadT <= 0f && !(p.pumping && p.weapon.scope)
+        aiming = input.aim && p.reloadT <= 0f && p.drawT < 0f && !(p.pumping && p.weapon.scope)
         tpSwitch()
         // Çubuk az itilince yürür, sürüklenince koşar; ileri doğru koşu biraz daha hızlıdır
         running = input.run && !aiming && p.healT <= 0f && p.crouch < 0.5f
@@ -2142,6 +2226,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun tickWeapon(f: Fighter, dt: Float) {
+        tickDraw(f, dt)
+        if (f.fireT > 0f) f.fireT -= dt
         val cd0 = f.cooldown
         if (f.cooldown > 0f) f.cooldown -= dt
         if (f.pumping && f.reloadT <= 0f) {
@@ -2203,10 +2289,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     private fun startReload(f: Fighter) {
         val w = f.weapon
-        if (f.reloadT > 0f || f.mag[f.slot] >= w.mag || f.reserve[f.slot] <= 0) return
+        if (f.reloadT > 0f || f.drawT >= 0f || f.mag[f.slot] >= w.mag || f.reserve[f.slot] <= 0) return
         f.reloadT = w.reload
         f.reloadStage = 0
-        if (f === player) aiming = false
+        // Omuz kamerasında şarjör dışarıdan izlenir: kamera göze inmez, nişandaysa omuza döner
+        if (f === player) { aiming = false; if (thirdPerson && mode == DROP) input.aim = false }
     }
 
     /** Daire biçimli gövdeyi kutulara çarparak yürütür; masalara zıplanabilir. */
@@ -2286,6 +2373,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Biriken zamanı koru (ateş hızı kare hızına bağlı kalmasın)
         f.cooldown = if (f.cooldown < 0f && f.cooldown > -w.interval) f.cooldown + w.interval else w.interval
         f.flash = 0.06f
+        f.fireT = 1.4f
         f.flashRot = Random.nextFloat() * 6.28f
         f.pumping = w.pellets > 1 || w.scope
         if (w.pellets > 1 || w.scope) f.shellPend = true else eject(f)
@@ -2309,7 +2397,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val dx = sin(yy) * cos(pp)
             val dy = sin(pp)
             val dz = -cos(yy) * cos(pp)
-            val maxT = 80f
+            val maxT = 170f
             world.raycast(ox, oy, oz, dx, dy, dz, maxT, rh)
             val wallT = if (rh.hit) rh.t else maxT
             // Sadece karşı takım vurulur (takım arkadaşına mermi işlemez); en yakın gövde
@@ -2365,11 +2453,41 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (f.team != player.team) f.seenT = 2f
             botHear(f.x, f.z, f.team)
         }
+        if (!isPlayer && other !== player && f.team != player.team) nearMiss(ox, oy, oz, yaw, pitch, lastBodyT)
         val o = other
         if (hitAny && o != null) {
             bleed(hitPX, hitPY, hitPZ, hitDX, hitDY, hitDZ, if (head) 9 else 5)
             damage(o, totalDmg, f, head, part = if (head) 3 else hitWhere)
         }
+    }
+
+    private var missT = 0f
+
+    /** Rakibin ıskalayan mermisi: yanından geçerse vızlar, yakına düşerse seker. */
+    private fun nearMiss(ox: Float, oy: Float, oz: Float, yaw: Float, pitch: Float, len: Float) {
+        val p = player
+        if (!p.alive || p.air > 0 || missT > 0f) return
+        val dx = sin(yaw) * cos(pitch)
+        val dy = sin(pitch)
+        val dz = -cos(yaw) * cos(pitch)
+        val hx = p.x - ox
+        val hy = p.eyeY - 0.15f - oy
+        val hz = p.z - oz
+        val along = hx * dx + hy * dy + hz * dz
+        if (along < 1.5f) return
+        val t = min(along, len)
+        val ex = hx - dx * t
+        val ey = hy - dy * t
+        val ez = hz - dz * t
+        val d = sqrt(ex * ex + ey * ey + ez * ez)
+        val passes = along <= len + 0.3f
+        if (d > (if (passes) 2.6f else 3.4f)) return
+        missT = 0.07f
+        val v = (1.05f - d / 4f).coerceIn(0.25f, 1f)
+        if (passes) sounds.bulletPass(v)
+        // Yakına düştü: yerden ya da duvardan sekme
+        if (!passes || len - along < 3f) sounds.bulletHit(v * 0.85f)
+        if (d < 1.2f) { shake = max(shake, 0.16f); buzz(12, 60) }
     }
 
     private var lastBodyT = 0f
@@ -2674,12 +2792,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         p.reloadStage = 0
         p.shellPend = false
         p.pumping = false
-        p.cooldown = 0.45f
+        p.cooldown = 0f
         stabT = 0f
         aiming = false
         input.aim = false
         triggerHeld = true
-        sounds.rackBack(1f)
+        tickDraw(p, 0f)
         buzz(25, 110)
     }
 
@@ -3370,10 +3488,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (p.landT > 0f) return
         // Göze dönünce hâlâ biraz çömelik: doğrularak kalkar
         p.crouch = 0.75f
-        p.cooldown = 0.35f
+        p.cooldown = 0f
         tpReset()
         if (!tpOut) p.clip = ""
-        sounds.slideForward(1f, 0.6f)
     }
 
     /** Büyük haritada dokunulan yer: ekranda uzaklığıyla görünür. */
@@ -3390,6 +3507,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val hard = min(1f, -f.vy / 7f)
         f.air = Hava.GROUND
         f.landT = Hava.LAND_T
+        // Silahlar sırtındadır: doğrulunca çeker ve kurar
+        f.held = Weapons.fist
         f.vy = 0f
         f.vx *= 0.55f
         f.vz *= 0.55f

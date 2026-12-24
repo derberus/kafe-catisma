@@ -86,6 +86,7 @@ class MainActivity : Activity() {
         game.onBuzz = buzzer::buzz
         hud.menu.onExit = { finishAndRemoveTask() }
         hud.menu.onIntro = { on -> if (on) sounds.introStart() else sounds.introStop() }
+        hud.menu.introClock = sounds::introAt
 
         val root = FrameLayout(this)
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))

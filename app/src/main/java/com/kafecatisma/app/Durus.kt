@@ -25,11 +25,33 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             if (f.flash > 0f || game.input.fire && !game.nadeOut) shootT = 1.4f else shootT -= dt
             val up = shootT > 0f && !f.melee && !game.nadeOut && f.healT <= 0f && f.reloadT <= 0f
             raise += ((if (up) 1f else 0f) - raise) * min(1f, dt * (if (up) 20f else 6f))
-            soldier.aimA = ((if (game.tpOut) game.tpPitch else f.pitch) - gunUp.coerceIn(-0.7f, 0.3f) * raise).coerceIn(-0.95f, 0.95f)
+            soldier.aimA = ((if (game.tpOut) game.tpPitch else f.pitch) - gunUp.coerceIn(-0.7f, 0.3f) * raise).coerceIn(-0.95f, 0.95f) * (1f - f.carry)
+        }
+        val shown = gun(f)
+        val sw = stow(f)
+        if (sw > 0f) {
+            // Silah değiştirme: sağ el eskisini sırta (tabancayı kılıfa) koyar, yenisini oradan alır
+            put(if (shown.slot == 0 && shown.id != 1 || shown.slot >= 2) HOLSTER else BACK)
+            soldier.carryK = sw
+            soldier.carryL = 0f
+        } else if (f.carry > 0.002f) {
+            put(if (shown.id == 0 || shown.id == 6) LOW else PORT)
+            soldier.carryK = smooth(f.carry)
+            soldier.carryL = if (shown.id == 0 || shown.id == 6) 0f else 1f
         }
         l[0] = lx; l[1] = ly; l[2] = lz
         var fast = 15f
-        if (f.healT > 0f) {
+        if (sw > 0f) aimAt(l, -0.17f, -0.20f, -0.26f, sw)
+        else if (f.drawT > Game.DRAW_IN && f.rack) {
+            // Kurma kolu: el uzanır, çeker, bırakır
+            val w = f.weapon
+            val q = (f.drawT - Game.DRAW_IN) / Game.rackLen(w)
+            val ev = Game.rackEv(w)
+            val k = smooth((q / 0.18f).coerceIn(0f, 1f)) * (1f - smooth(((q - 0.72f) / 0.28f).coerceIn(0f, 1f)))
+            val pull = 0.13f * (ramp(q, ev[0] - 0.13f, ev[0]) - ramp(q, ev[1], ev[1] + 0.05f))
+            if (w.id == 2 || w.id == 9 || w.scope) aimAt(r, 0.13f, 0.02f, -0.32f + pull, k) else aimAt(l, 0.03f, 0.03f, -0.36f + pull, k)
+            fast = 30f
+        } else if (f.healT > 0f) {
             val t = f.healT * 7f
             aimAt(r, 0.08f, -0.10f + 0.02f * sin(t * 0.7f), -0.30f, 1f)
             aimAt(l, -0.06f + 0.05f * sin(t), -0.10f + 0.05f * cos(t), -0.31f, 1f)
@@ -68,6 +90,28 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             if (h[3] < 0.004f) h[3] = 0f
             for (i in 0..3) o[i] = h[i]
         }
+    }
+
+    companion object {
+        // Sağ bileğin göğse göre yeri (x, y, z) ve silahın dönüşü (x, y, z derece)
+        private val PORT = floatArrayOf(0.17f, -0.20f, -0.22f, 30f, 62f, -10f)
+        private val LOW = floatArrayOf(0.20f, -0.36f, -0.16f, -50f, 15f, 0f)
+        private val BACK = floatArrayOf(0.20f, 0.28f, 0.10f, 120f, 0f, 10f)
+        private val HOLSTER = floatArrayOf(0.25f, -0.44f, 0.05f, -95f, 0f, 0f)
+
+        /** Elde görünen silah: değiştirirken ilk anda hâlâ eskisidir. */
+        fun gun(f: Fighter): Weapon = f.oldGun?.takeIf { f.drawT in 0f..Game.DRAW_OUT } ?: f.weapon
+        /** Elin sırta uzanması: 0 silah önde, 1 el sırtta. */
+        fun stow(f: Fighter): Float {
+            val t = f.drawT
+            if (t < 0f || t >= Game.DRAW_IN) return 0f
+            val k = if (t < Game.DRAW_OUT) (if (f.oldGun == null) 1f else t / Game.DRAW_OUT) else 1f - (t - Game.DRAW_OUT) / (Game.DRAW_IN - Game.DRAW_OUT)
+            return k * k * (3f - 2f * k)
+        }
+    }
+    private fun put(a: FloatArray) {
+        for (i in 0..2) soldier.carryP[i] = a[i]
+        soldier.carryX = a[3]; soldier.carryY = a[4]; soldier.carryZ = a[5]
     }
 
     private fun smooth(t: Float) = t * t * (3f - 2f * t)

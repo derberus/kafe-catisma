@@ -222,6 +222,11 @@ class Sounds(context: Context) {
         pool.play(rifleId, volume, volume, 2, 0, 0.82f + Random.nextFloat() * 0.1f)
     }
     /** Merminin yakından geçişi / yanında beton kırılması. */
+    /** Yanından geçen ve yakınına düşen mermi (araclar/build_iska.py). */
+    private val passIds = intArrayOf(pool.load(context, R.raw.s_vizz_1, 1), pool.load(context, R.raw.s_vizz_2, 1), pool.load(context, R.raw.s_vizz_3, 1))
+    private val ricoIds = intArrayOf(pool.load(context, R.raw.s_sek_1, 1), pool.load(context, R.raw.s_sek_2, 1), pool.load(context, R.raw.s_sek_3, 1))
+    fun bulletPass(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(passIds[Random.nextInt(passIds.size)], v, v, 4, 0, 0.92f + Random.nextFloat() * 0.18f) }
+    fun bulletHit(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(ricoIds[Random.nextInt(ricoIds.size)], v, v, 3, 0, 0.9f + Random.nextFloat() * 0.22f) }
     fun nearMiss(volume: Float) { pool.play(impactId, volume, volume, 2, 0, 1.6f + Random.nextFloat() * 0.3f) }
     fun silencedShot() { pool.play(silencedId, 1f, 1f, 3, 0, 0.95f + Random.nextFloat() * 0.1f) }
 
@@ -339,7 +344,9 @@ class Sounds(context: Context) {
 
     fun release() { introStop(); pool.release() }
 
-    private var intro: android.media.MediaPlayer? = null
+    /** Açılış sesinin şu anki saniyesi; çalmıyorsa -1. Animasyon bu saati izler, ses ile görüntü ayrılmaz. */
+    fun introAt(): Float = try { intro?.let { if (it.isPlaying) it.currentPosition / 1000f else -1f } ?: -1f } catch (_: Exception) { -1f }
+    @Volatile private var intro: android.media.MediaPlayer? = null
     /** Açılış animasyonunun sesi (araclar/build_intro.py). */
     fun introStart() {
         try {

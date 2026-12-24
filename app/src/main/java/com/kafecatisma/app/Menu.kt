@@ -55,6 +55,11 @@ class Menu(private val context: Context, private val game: Game, private val pre
     var onSettings: () -> Unit = {}
     /** Açılış sesi başlasın / sussun. */
     var onIntro: (Boolean) -> Unit = {}
+    /** Sesin çaldığı saniye (-1: çalmıyor). Animasyon bu saate uyar. */
+    var introClock: () -> Float = { -1f }
+    private var smoothN = 0
+    private var waitT = 0f
+    private var soundT = 0f
 
     private var diff = prefs.getFloat("zorluk", 1f).toInt().coerceIn(0, 2)
     private var pageT = 0f
@@ -131,7 +136,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     }
 
     private fun skip() {
-        if (game.mapReady && introT < HOLD) { introT = HOLD; onIntro(false) }
+        if (game.mapReady && introT < HOLD) { introT = HOLD; started = true; onIntro(false) }
     }
 
     /** Deneme için: açılışı verilen saniyeye getirir. */
@@ -255,8 +260,27 @@ class Menu(private val context: Context, private val game: Game, private val pre
     fun draw(c: Canvas) {
         val dt = tick()
         if (introT >= 0f) {
-            if (!started) { started = true; onIntro(true) }
-            introT = if (introT < HOLD && introT + dt >= HOLD && !game.mapReady) HOLD - 0.001f else introT + dt
+            if (!started) {
+                // Uygulama açılırken telefon takılır: ekran akmaya başlayınca ses ve görüntü birlikte başlar
+                c.drawColor(Color.rgb(7, 8, 11))
+                waitT += dt
+                smoothN = if (dt in 0.001f..0.034f) smoothN + 1 else 0
+                if (smoothN < 8 && waitT < 2.5f) return
+                started = true
+                soundT = 0f
+                onIntro(true)
+            }
+            val at = introClock()
+            if (introT <= 0f && at <= 0f && soundT < 0.8f) {
+                // Ses gerçekten çalana kadar ilk karede beklenir
+                soundT += dt
+                c.drawColor(Color.rgb(7, 8, 11))
+                return
+            }
+            val next = introT + dt
+            introT = if (introT < HOLD && next >= HOLD && !game.mapReady) HOLD - 0.001f
+                else if (at > 0f && next < HOLD - 0.2f) { if (kotlin.math.abs(at - next) > 0.12f) at else next + (at - next) * 0.15f }
+                else next
             if (introT >= END) { introT = -1f; pageT = 5f } else { drawIntro(c, introT); return }
         }
         pageT += dt
