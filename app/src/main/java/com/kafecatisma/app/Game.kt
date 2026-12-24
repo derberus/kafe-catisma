@@ -122,11 +122,22 @@ class Fighter {
     var oldGun: Weapon? = null
     @Volatile var drawT = -1f
     var rack = false
+    /** Eldekinin sırta konduğu ve yenisinin öne geldiği an (saniye). */
+    var outT = 0.28f
+    var inT = 0.56f
     /** Ateş ettikten sonra silahı bir süre hedefe doğrulu tutar. */
     var fireT = 0f
     // Çizici: koşarken gövdenin gidilen yöne dönüklüğü, silahın çapraz taşınması
     var bodyOff = 0f
     var carry = 0f
+    /** Gövdenin eğilmesi, silah hazırda beklerken yana dönmesi, dönerken içe yatması (radyan). */
+    var bendE = 0f
+    var bendD = 0f
+    var bank = 0f
+    var lastWay = 0f
+    var sway = 0f
+    /** Silahların sırtta duracağı çantanın seviyesi. */
+    var bagSeen = 2
     /** Zıpladı, henüz yere değmedi (dışarıdan bakarken bacakları toplanır). */
     var hop = false
     var tuck = 0f
@@ -521,8 +532,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val KILL_POP = 2.2f
 
         // Silah değiştirme: eski silah sırta gider, yenisi alınır, kurma kolu çekilip bırakılır (saniye)
-        const val DRAW_OUT = 0.24f
-        const val DRAW_IN = 0.50f
+        const val DRAW_OUT = 0.28f
+        const val DRAW_IN = 0.56f
+        /** Paraşüt türünde kurma yoktur; silah omzun üstünden sırta gidip gelir. */
+        const val DROP_OUT = 0.44f
+        const val DROP_IN = 0.94f
         fun rackLen(w: Weapon) = if (w.slot >= 2) 0f else if (w.scope) 1.0f else 0.62f
         /** Kolun çekildiği ve bırakıldığı an (kurma süresinin oranı; çizimdeki hareketle aynı: Renderer.rackPose). */
         private val RACK = floatArrayOf(0.30f, 0.47f)
@@ -1066,6 +1080,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.drawT = -1f
         f.fireT = 0f
         f.bodyOff = 0f
+        f.bendE = 0f
+        f.bendD = 0f
+        f.bank = 0f
         f.carry = 0f
     }
 
@@ -1790,7 +1807,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         return if (player.weapon.scope) 55f else player.weapon.zoomFov
     }
 
-    private fun drawLen(f: Fighter) = DRAW_IN + if (f.rack) rackLen(f.weapon) else 0f
+    private fun drawLen(f: Fighter) = f.inT + if (f.rack) rackLen(f.weapon) else 0f
+
+    private fun swapTimes(f: Fighter) { f.outT = if (mode == DROP) DROP_OUT else DRAW_OUT; f.inT = if (mode == DROP) DROP_IN else DRAW_IN }
 
     /** Eldeki silah değiştiyse (seçme, satın alma, yerden alma, yarışta basamak) değiştirme hareketini başlatır ve yürütür. */
     private fun tickDraw(f: Fighter, dt: Float) {
@@ -1802,8 +1821,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             // Yere bırakılan silah sırta gitmez, boş elle doğrudan yenisi alınır
             val kept = h === f.primary || h === f.side || h.slot == 2
             f.oldGun = if (kept) h else null
-            f.drawT = if (kept) 0f else DRAW_OUT
-            f.rack = w.slot < 2 && f.mag[f.slot] > 0
+            swapTimes(f)
+            f.drawT = if (kept) 0f else f.outT
+            f.rack = w.slot < 2 && f.mag[f.slot] > 0 && mode != DROP
             f.reloadT = 0f
             f.pumping = false
             f.shellPend = false
@@ -1818,8 +1838,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val v = mechVol(f)
             val l = rackLen(w)
             val ev = rackEv(w)
-            val t0 = DRAW_IN + ev[0] * l
-            val t1 = DRAW_IN + ev[1] * l
+            val t0 = f.inT + ev[0] * l
+            val t1 = f.inT + ev[1] * l
             if (v > 0f && a < t0 && b >= t0) { if (w.scope) sounds.boltOpen(v) else sounds.rackBack(1.08f, v) }
             if (v > 0f && a < t1 && b >= t1) { if (w.scope) sounds.boltClose(v) else sounds.slideForward(1.08f, v); if (f === player) buzz(16, 90) }
         }
@@ -3813,7 +3833,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     private fun stopHeal(f: Fighter) {
         // Silahını yeniden eline alır
-        if (f.healT > -1f && f.healKind >= 0 && f.alive && f.held === f.weapon && f.drawT < 0f) { f.oldGun = null; f.rack = false; f.drawT = DRAW_OUT; f.cooldown = max(f.cooldown, DRAW_IN - DRAW_OUT) }
+        if (f.healT > -1f && f.healKind >= 0 && f.alive && f.held === f.weapon && f.drawT < 0f) { f.oldGun = null; f.rack = false; swapTimes(f); f.drawT = f.outT; f.cooldown = max(f.cooldown, f.inT - f.outT) }
         f.healKind = -1
         f.healT = 0f
     }

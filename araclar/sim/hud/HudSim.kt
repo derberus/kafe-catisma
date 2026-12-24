@@ -222,9 +222,8 @@ private fun durusDump() {
     val sk = ModelLoader.loadSkn(Context(), "soldier"); val g = Game(Sounds()); val p = g.player; val d = Durus(sk, g)
     g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); g.thirdPerson = false; repeat(4) { g.update(0.016f) }; p.air = 0; p.landT = 0f
     fun save(n: String, clip: String) {
-        val c = sk.clips[clip]!!; val g0 = FloatArray(16); sk.gun(c, 0.2f, true, g0); val up = kotlin.math.atan2(-g0[9], kotlin.math.sqrt(g0[8] * g0[8] + g0[10] * g0[10])); repeat(90) { d.pose(p, 0.016f, up) }; val m = sk.bones(c, 0.2f, true)
-        val b = java.nio.ByteBuffer.allocate(sk.nv * 32 + 16 * 4 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN); val gm = FloatArray(16); sk.gun(c, 0.2f, true, gm)
-        if (sk.aimA != 0f) { val o = FloatArray(16); for (i in 0..3) for (j in 0..3) { var s = 0f; for (k in 0..3) s += sk.aimMat[k * 4 + i] * gm[j * 4 + k]; o[j * 4 + i] = s }; System.arraycopy(o, 0, gm, 0, 16) }
+        val c = sk.clips[clip]!!; val g0 = FloatArray(16); sk.gun(c, 0.2f, true, g0); val up = kotlin.math.atan2(-g0[9], kotlin.math.sqrt(g0[8] * g0[8] + g0[10] * g0[10])); repeat(90) { d.pose(p, 0.016f, up) }; System.arraycopy(g0, 0, sk.grip, 0, 16); val m = sk.bones(c, 0.2f, true)
+        val b = java.nio.ByteBuffer.allocate(sk.nv * 32 + 16 * 4 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN); val gm = sk.grip.copyOf(); if (p.healT > 0f) { sk.palmR[0] = d.item[0]; sk.palmR[1] = d.item[1]; sk.palmR[2] = d.item[2] }
         for (v in gm) b.putFloat(v); for (v in sk.palmL) b.putFloat(v); for (v in sk.palmR) b.putFloat(v)
         for (v in 0 until sk.nv) { val q = v * 19; val r = FloatArray(6); for (k in 0..3) { val w = sk.base[q + 13 + k]; if (w <= 0f) continue; val j = sk.base[q + 9 + k].toInt() * 12; for (a in 0..2) { r[a] += w * (m[j + a * 4] * sk.base[q] + m[j + a * 4 + 1] * sk.base[q + 1] + m[j + a * 4 + 2] * sk.base[q + 2] + m[j + a * 4 + 3]); r[a + 3] += w * (m[j + a * 4] * sk.base[q + 3] + m[j + a * 4 + 1] * sk.base[q + 4] + m[j + a * 4 + 2] * sk.base[q + 5]) } }; for (a in r) b.putFloat(a); b.putFloat(sk.base[q + 17]); b.putFloat(sk.base[q + 18]) }
         File("hud/durus_$n.bin").writeBytes(b.array())
@@ -234,6 +233,11 @@ private fun durusDump() {
     for ((n, q) in listOf("dolum1" to 0.11f, "dolum2" to 0.34f, "dolum3" to 0.62f)) { p.reloadT = p.weapon.reload * (1f - q); save(n, "idle_r") }; p.reloadT = 0f
     g.nadeOut = true; g.cookT = -1f; g.windT = -1f; save("bomba", "idle_r"); g.cookT = 5f; save("bomba_cek", "idle_r"); g.windT = 0.1f; save("bomba_at", "run_r"); g.nadeOut = false; g.cookT = -1f; g.windT = -1f
     p.slot = 3; save("yumruk", "idle"); g.stabT = Game.PUNCH - 0.1f; save("yumruk_at", "idle"); g.stabT = 0f; p.slot = 1; p.healKind = 1; p.healT = 1f; save("sargi", "crouch_r"); p.healT = 0f; save("zipla", "crouch_r")
+    p.outT = 0.44f; p.inT = 0.94f; p.sidearm = Weapons.byId(1); p.carry = 1f; val uz = Weapons.byId(2)!!; val hm = Weapons.byId(1)!!
+    p.oldGun = uz; p.slot = 0; for ((i, t) in listOf(0.10f, 0.20f, 0.30f, 0.43f).withIndex()) { p.drawT = t; save("koy$i", "idle_r") }; for ((i, t) in listOf(0.50f, 0.62f, 0.75f, 0.90f).withIndex()) { p.drawT = t; save("al$i", "idle_m") }
+    p.oldGun = hm; p.slot = 1; p.drawT = 0.25f; save("solkoy", "idle_m"); p.drawT = 0.70f; save("sagal", "idle_r"); p.sidearm = null; p.slot = 0; p.drawT = 0.70f; p.oldGun = uz; save("tabal", "idle"); p.drawT = -1f; p.oldGun = null; p.slot = 1
+    p.bendE = 0.42f; save("kosu", "run_r"); p.bendE = 0.10f; p.bendD = 0.42f; save("bekle", "idle_r"); p.bendE = 0.18f; p.bendD = 0.20f; save("comel", "crouch_r"); p.bendE = 0f; p.bendD = 0f; p.carry = 0f
+    for (k in 0..2) for ((i, q) in listOf(0.15f, 0.30f, 0.50f, 0.66f, 0.85f).withIndex()) { p.healKind = k; p.healT = Hava.MED_TIME[k] * (1f - q); save("ilk$k$i", "idle_r") }; p.healT = 0f; p.healKind = -1
 }
 /** Efektlerin köşe dökümü: gerçek gölgelendiriciyle bilgisayarda resme çevrilir. */
 private fun fxDump() {

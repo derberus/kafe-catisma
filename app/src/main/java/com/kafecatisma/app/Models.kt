@@ -86,6 +86,63 @@ class SkinModel(
     }
     private val headMat = FloatArray(16)
 
+    /** Silahın eldeki matrisi (model uzayı): bones() çağrılmadan klipten yazılır, gövdenin ve ellerin her hareketiyle birlikte döner. */
+    val grip = FloatArray(16)
+    /** Kemikler hazırlanırken gövde eğildikten sonra araya giren hareket (silah değiştirme, ilk yardım). */
+    fun interface Act { fun move(m: FloatArray) }
+    var act: Act? = null
+
+    /** Gövdenin öne eğilmesi, sağa dönmesi, sağa yatması (radyan; üç omurda paylaşılır); başın ileri ve öne bakmayı sürdürme payı (0..1). */
+    var bendE = 0f
+    var bendD = 0f
+    var bendY = 0f
+    var bendHead = 0f
+    var bendLook = 0f
+    private val bendMat = FloatArray(16)
+    private val BEND_J = floatArrayOf(1.02f, 0f, 1.187f, -0.004f, 1.32f, -0.007f)
+    private val BEND_K = floatArrayOf(0.40f, 0.32f, 0.28f)
+
+    /** Ry(b) * Rx(a) * Rz(c), p çevresinde. */
+    private fun euler(a: Float, b: Float, c: Float, p: FloatArray, o: FloatArray) {
+        val cx = kotlin.math.cos(a); val sx = kotlin.math.sin(a)
+        val cy = kotlin.math.cos(b); val sy = kotlin.math.sin(b)
+        val cz = kotlin.math.cos(c); val sz = kotlin.math.sin(c)
+        o[0] = cy * cz + sy * sx * sz; o[4] = -cy * sz + sy * sx * cz; o[8] = sy * cx
+        o[1] = cx * sz; o[5] = cx * cz; o[9] = -sx
+        o[2] = -sy * cz + cy * sx * sz; o[6] = sy * sz + cy * sx * cz; o[10] = cy * cx
+        o[12] = p[0] - (o[0] * p[0] + o[4] * p[1] + o[8] * p[2])
+        o[13] = p[1] - (o[1] * p[0] + o[5] * p[1] + o[9] * p[2])
+        o[14] = p[2] - (o[2] * p[0] + o[6] * p[1] + o[10] * p[2])
+        o[3] = 0f; o[7] = 0f; o[11] = 0f; o[15] = 1f
+    }
+
+    fun bend(m: FloatArray, e: Float, d: Float, y: Float, head: Float, look: Float) {
+        for (i in 0..2) {
+            joint(m, i + 1, 0f, BEND_J[i * 2], BEND_J[i * 2 + 1], jC)
+            val k = BEND_K[i]
+            euler(-e * k, -d * k, -y * k, jC, bendMat)
+            for (j in i + 1..13) turn(m, j, bendMat)
+            mul(rot, bendMat, grip)
+            System.arraycopy(rot, 0, grip, 0, 16)
+        }
+        if (head == 0f && look == 0f) return
+        joint(m, 4, 0f, 1.52f, 0f, jC)
+        euler(e * head * 0.4f, d * look * 0.4f, 0f, jC, bendMat)
+        turn(m, 4, bendMat)
+        turn(m, 5, bendMat)
+        joint(m, 5, 0f, 1.60f, 0f, jC)
+        euler(e * head * 0.8f, d * look * 0.5f, 0f, jC, bendMat)
+        turn(m, 5, bendMat)
+    }
+
+    /** Başı geriye yatırır (radyan). */
+    fun tipHead(m: FloatArray, a: Float) { joint(m, 5, 0f, 1.60f, 0f, jC); tiltX(a, jC[0], jC[1], jC[2], rot); turn(m, 5, rot) }
+
+    /** o = a * b (sütun öncelikli 4x4). */
+    fun mul(o: FloatArray, a: FloatArray, b: FloatArray) {
+        for (c in 0..3) for (r in 0..3) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]
+    }
+
     // ---- Dışarıdan görünen el hareketleri (doldurma, bomba, yumruk, sargı) ----
 
     /** Yukarı/aşağı nişan: göğüsten yukarısı bu kadar kalkar (radyan). Silah da aimMat ile döner. */
@@ -103,7 +160,7 @@ class SkinModel(
     private val jC = FloatArray(3)
     private val rot = FloatArray(16)
 
-    private fun joint(m: FloatArray, j: Int, x: Float, y: Float, z: Float, o: FloatArray) {
+    fun joint(m: FloatArray, j: Int, x: Float, y: Float, z: Float, o: FloatArray) {
         val q = j * 12
         for (r in 0..2) o[r] = m[q + r * 4] * x + m[q + r * 4 + 1] * y + m[q + r * 4 + 2] * z + m[q + r * 4 + 3]
     }
@@ -123,6 +180,8 @@ class SkinModel(
         for (j in 3..13) turn(m, j, aimMat)
         tiltX(aimA * 0.5f, jC[0], jC[1], jC[2], rot)
         turn(m, 2, rot)
+        mul(rot, aimMat, grip)
+        System.arraycopy(rot, 0, grip, 0, 16)
     }
 
     /** p çevresinde a yönünü b yönüne çeviren dönüş (rot'a yazılır). */
@@ -184,6 +243,8 @@ class SkinModel(
             val gz = o[2] * lx + o[6] * ly + o[10] * lz + o[14]
             ik(m, true, lx + (gx - lx) * carryL, ly + (gy - ly) * carryL, lz + (gz - lz) * carryL, carryL > 0.99f)
         }
+        mul(rot, carryMat, grip)
+        System.arraycopy(rot, 0, grip, 0, 16)
     }
 
     /** El hedefe (göğse göre) gider. */
@@ -196,8 +257,8 @@ class SkinModel(
         ik(m, left, jH[0] + (jC[0] + r[0] - jH[0]) * k, jH[1] + (jC[1] + r[1] - jH[1]) * k, jH[2] + (jC[2] + r[2] - jH[2]) * k, false, k)
     }
 
-    /** İki kemikli kol: bilek hedefe gider, dirsek kendi yanında (biraz aşağıda) kalır. keep: el, silahla (carryMat) birlikte döner. */
-    private fun ik(m: FloatArray, left: Boolean, gx: Float, gy: Float, gz: Float, keep: Boolean, k: Float = 1f) {
+    /** İki kemikli kol: bilek hedefe gider, dirsek kendi yanında (biraz aşağıda) kalır. keep: el, silahla (by) birlikte döner. */
+    fun ik(m: FloatArray, left: Boolean, gx: Float, gy: Float, gz: Float, keep: Boolean, k: Float = 1f, by: FloatArray = carryMat) {
         val s = if (left) 7 else 11
         val sg = if (left) -1f else 1f
         if (keep) System.arraycopy(m, (s + 2) * 12, hand, 0, 12)
@@ -233,7 +294,7 @@ class SkinModel(
         turn(m, s + 2, rot)
         if (keep) {
             System.arraycopy(hand, 0, m, (s + 2) * 12, 12)
-            turn(m, s + 2, carryMat)
+            turn(m, s + 2, by)
             joint(m, s + 2, sg * 0.706f, 1.465f, 0.065f, jH)
             m[(s + 2) * 12 + 3] += jS[0] + tx * d - jH[0]
             m[(s + 2) * 12 + 7] += jS[1] + ty * d - jH[1]
@@ -256,7 +317,7 @@ class SkinModel(
     }
 
     /** Dışarıdan bakılan askerin el ve gövde ayarlarını kapatır. */
-    fun relax() { aimA = 0f; carryK = 0f; reachL[3] = 0f; reachR[3] = 0f; nod = 0f }
+    fun relax() { aimA = 0f; carryK = 0f; reachL[3] = 0f; reachR[3] = 0f; nod = 0f; act = null; bendE = 0f; bendD = 0f; bendY = 0f }
 
     /** Başın geriye yatması (radyan; ilaç içerken). */
     var nod = 0f
@@ -344,10 +405,12 @@ class SkinModel(
             for (i in m.indices) m[i] = m[i] * fadeK + blend2[i] * (1f - fadeK)
         }
         if (legYaw != 0f) turnLegs(m)
+        if (bendE != 0f || bendD != 0f || bendY != 0f) bend(m, bendE, bendD, bendY, bendHead, bendLook)
         if (aimA != 0f) aimUp(m)
         if (carryK > 0.001f) carry(m)
         if (reachL[3] > 0f || reachR[3] > 0f) { reach(m, true); reach(m, false) }
-        if (nod != 0f) { joint(m, 5, 0f, 1.60f, 0f, jC); tiltX(nod, jC[0], jC[1], jC[2], rot); turn(m, 5, rot) }
+        act?.move(m)
+        if (nod != 0f) tipHead(m, nod)
         if (flinchA != 0f) flinch(m)
         if (reachL[3] > 0f || reachR[3] > 0f) {
             joint(m, 9, -0.775f, 1.445f, 0.05f, palmL)

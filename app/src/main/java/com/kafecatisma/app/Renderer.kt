@@ -1810,15 +1810,34 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var legTarget = 0f
         val own = f === game.player
         // Koşan asker bütün gövdesiyle gittiği yöne döner ve silahını çapraz taşır; ateş ederken gösterilen yere döner
-        val aimed = f.fireT > 0f || f.flash > 0f || own && (game.aiming || game.input.fire)
+        val aimed = f.fireT > 0f || f.flash > 0f || own && (game.aiming || game.input.fire) || f.ai?.state == Game.B_FIGHT
+        val menu = f === game.menuMan || game.phase == Game.MENU
         val sprint = moving && f.alive && !aimed && clipName.startsWith("run")
         val way = if (moving) atan2(f.vx * cos(f.yaw) + f.vz * sin(f.yaw), f.vx * sin(f.yaw) - f.vz * cos(f.yaw)) else 0f
-        val turnTo = if (sprint && abs(way) < 2.45f) way else 0f
-        f.bodyOff += (turnTo - f.bodyOff) * min(1f, dt * (if (aimed) 18f else 9f))
-        val slung = sprint && f.reloadT <= 0f && f.healT <= 0f && f.drawT < 0f && f.slot < 2 && !(own && (game.nadeOut || game.throwT > 0f))
+        // Kendi ilk yardımını arkadan izlerken yana döner: elleri ve malzeme görünür
+        val show = own && game.tpOut && f.healT > 0f && !moving
+        val turnTo = if (sprint && abs(way) < 2.45f) way else if (show) (if (f.healKind == 1) 0.95f else 1.15f) else 0f
+        f.bodyOff += (turnTo - f.bodyOff) * min(1f, dt * (if (aimed) 18f else if (show) 6f else 9f))
+        // Ateş etmiyor, nişan almıyorsa silah göğsün önünde, namlu yana ve aşağı
+        val slung = !aimed && !menu && !using && f.reloadT <= 0f && !(f.rack && f.drawT > f.inT) && f.slot < 2 && !Durus.healing(f) && !(own && (game.nadeOut || game.throwT > 0f))
+        // Koşarken gövde öne yatar, omuzlar adımla döner, dönüşte içe yatar; dururken yan durur
+        val low = f.crouch > 0.5f
+        val still = f.healT > 0f || menu || using
+        val be = if (still) 0f else if (sprint) 0.42f else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
+        val bd = if (still || !slung || moving) 0f else if (low) 0.20f else 0.42f
+        f.bendE += (be - f.bendE) * min(1f, dt * (if (aimed) 16f else 8f))
+        f.bendD += (bd - f.bendD) * min(1f, dt * (if (aimed) 16f else 6f))
+        val head = f.yaw + f.bodyOff
+        var hv = head - f.lastWay
+        f.lastWay = head
+        if (hv > 3.1416f) hv -= 6.2832f else if (hv < -3.1416f) hv += 6.2832f
+        val bk = if (sprint) (hv / max(dt, 0.004f) * 0.07f).coerceIn(-0.20f, 0.20f) else 0f
+        f.bank += (bk - f.bank) * min(1f, dt * 7f)
         f.carry += ((if (slung) 1f else 0f) - f.carry) * min(1f, dt * (if (aimed) 20f else 8f))
         if (f.carry < 0.004f) f.carry = 0f
-        if (!f.alive || f.air > 0) { f.bodyOff = 0f; f.carry = 0f }
+        if (!f.alive || f.air > 0) { f.bodyOff = 0f; f.carry = 0f; f.bendE = 0f; f.bendD = 0f; f.bank = 0f }
+        // Takım kıyafetinde çanta yoksa silahlar sırta yakın durur
+        f.bagSeen = if (game.mode == Game.DROP && !menu) f.bag else if (min(f.team, 1) == 0) 2 else 0
         if (moving && f.alive) {
             var a = way - f.bodyOff
             val pi = Math.PI.toFloat()
@@ -1848,9 +1867,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         soldier.flinchA = hk * when (f.hitPart) { 3 -> 0.12f; 1 -> 0.16f; else -> 0.27f }
         soldier.flinchHead = if (f.hitPart == 3) hk * 0.5f else hk * -0.1f
         val busy = f.alive && !aloft && !using
+        f.sway = if (busy && moving && !aimed) (if (sprint) 0.17f else 0.07f) * cos(f.animT / clip.duration * 6.2832f) else 0f
+        // Silahın klipteki yeri; gövdenin bütün hareketleri SkinModel.bones içinde buna da işlenir
+        soldier.gun(clip, f.animT, loop, soldier.grip)
+        val fc0 = soldier.fadeClip
+        if (fc0 != null && soldier.fadeK > 0f && f.prevClip.substringAfter('_', "") == clipName.substringAfter('_', "")) {
+            soldier.gun(fc0, f.prevT, true, gunMat)
+            val o = soldier.grip
+            for (i in 0 until 16) o[i] = gunMat[i] * soldier.fadeK + o[i] * (1f - soldier.fadeK)
+        }
+        System.arraycopy(soldier.grip, 0, gunMat, 0, 16)
         if (busy) {
             // Namlunun bu duruştaki yüksekliği (radyan; aşağı eksi)
-            if (f === game.player) soldier.gun(clip, f.animT, loop, gunMat)
             durus.pose(f, dt, if (f === game.player) atan2(-gunMat[9], sqrt(gunMat[8] * gunMat[8] + gunMat[10] * gunMat[10])) else 0f)
         } else if (f.alive && f.air == Hava.CHUTE) durus.hang(f)
         else soldier.relax()
@@ -1932,12 +1960,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             pop()
         }
 
-        drawSlung(f, gun, aloft)
+        val healing = Durus.healing(f)
+        drawSlung(f, if (healing) null else gun, aloft)
         // Elindeki silah (ölünce yere düşer: Game.drops)
         val nadeHand = f === game.player && (game.nadeOut || game.throwT > 0f)
-        if (busy && (nadeHand && game.nadeOut || f.healT > 0f)) {
+        if (busy && (nadeHand && game.nadeOut || healing)) {
             // Elindeki bomba ya da sağlık malzemesi
-            if (f.healT > 0f) drawHealTools(f.healKind)
+            if (healing) drawHealTools(f.healKind)
             else {
                 val a = soldier.palmR
                 Matrix.translateM(model, 0, a[0], a[1] - 0.02f, a[2] - 0.02f)
@@ -1945,19 +1974,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 drawGun(nadeModels[game.nadeKind], vp, 1.1f)
             }
         }
-        if (f.alive && !aloft && gun.slot != 3 && !nadeHand && f.healT <= 0f) {
-            soldier.gun(clip, f.animT, loop, gunMat)
-            val fc = soldier.fadeClip
-            if (fc != null && soldier.fadeK > 0f && f.prevClip.substringAfter('_', "") == clipName.substringAfter('_', "")) {
-                System.arraycopy(gunMat, 0, tmp2, 0, 16)
-                soldier.gun(fc, f.prevT, true, gunMat)
-                for (i in 0 until 16) gunMat[i] = gunMat[i] * soldier.fadeK + tmp2[i] * (1f - soldier.fadeK)
-            }
+        if (f.alive && !aloft && gun.slot != 3 && !nadeHand && !healing) {
             System.arraycopy(model, 0, tmp2, 0, 16)
-            if (soldier.aimA != 0f) { Matrix.multiplyMM(tmp, 0, soldier.aimMat, 0, gunMat, 0); System.arraycopy(tmp, 0, gunMat, 0, 16) }
-            if (soldier.carryK > 0.001f) { Matrix.multiplyMM(tmp, 0, soldier.carryMat, 0, gunMat, 0); System.arraycopy(tmp, 0, gunMat, 0, 16) }
             if (soldier.flinchA != 0f) { Matrix.multiplyMM(tmp, 0, tmp2, 0, soldier.flinchMat, 0); System.arraycopy(tmp, 0, tmp2, 0, 16) }
-            Matrix.multiplyMM(model, 0, tmp2, 0, gunMat, 0)
+            Matrix.multiplyMM(model, 0, tmp2, 0, soldier.grip, 0)
             val w = gun
             val gm = gunModels[w.id]
             if (using) drawBombModel(vp, 1f)
@@ -1984,11 +2004,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun near(x: Float, z: Float): Boolean { val dx = x - eye[0]; val dz = z - eye[2]; return (dx * dx + dz * dz) * lodK < 28f * 28f }
     private val slungBody = FloatArray(16)
     private val slungBone = FloatArray(16)
-    /** Sırttaki silahın yeri: göğsün dinlenme duruşuna göre x, y, z ve dönüş (z, y, x derece). */
-    private val SLUNG = arrayOf(floatArrayOf(-0.03f, 1.20f, 0.385f, 24f, 0f, 90f), floatArrayOf(0.155f, 1.16f, 0.30f, -5f, -90f, 92f), floatArrayOf(0.245f, 0.925f, 0.045f, 0f, 0f, -90f))
+    private val slungRest = FloatArray(16)
 
     /** Elde olmayan silahlar çantaya asılı durur, tabanca kalçadaki kılıftadır. inHand: şu an eldeki. */
-    private fun drawSlung(f: Fighter, inHand: Weapon, aloft: Boolean) {
+    private fun drawSlung(f: Fighter, inHand: Weapon?, aloft: Boolean) {
         if (f.held == null && !aloft && f !== game.menuMan) return
         val dx = f.x - eye[0]
         val dz = f.z - eye[2]
@@ -1999,16 +2018,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (!f.alive && f.slot == 1 - k) continue
             if (!aloft && f.alive && w === inHand) continue
             val gm = gunModels[w.id] ?: continue
-            val hip = w.id == 0 || w.id == 6
-            val a = SLUNG[if (hip) 2 else k]
-            soldier.boneMat(if (hip) 18 else 3, slungBone)
-            Matrix.multiplyMM(model, 0, slungBody, 0, slungBone, 0)
-            // Çanta büyüdükçe silahlar dışarı çıkar
-            val bag = if (hip || game.mode != Game.DROP) 2 else f.bag
-            Matrix.translateM(model, 0, a[0] + (if (k == 1) (if (bag == 3) 0.115f else if (bag == 1) -0.025f else 0f) else 0f), a[1], a[2] + (if (bag == 3) (if (k == 0) 0.075f else 0f) else if (bag == 1) (if (k == 0) -0.11f else -0.05f) else 0f))
-            Matrix.rotateM(model, 0, a[3], 0f, 0f, 1f)
-            Matrix.rotateM(model, 0, a[4], 0f, 1f, 0f)
-            Matrix.rotateM(model, 0, a[5], 1f, 0f, 0f)
+            val side = Durus.sideOf(f, w)
+            soldier.boneMat(if (side == Durus.HIP) 18 else 3, slungBone)
+            Durus.place(side, f.bagSeen, slungRest)
+            Matrix.multiplyMM(tmp2, 0, slungBody, 0, slungBone, 0)
+            Matrix.multiplyMM(model, 0, tmp2, 0, slungRest, 0)
             Matrix.translateM(model, 0, 0f, -gripY(w.id), -gripZ(w.id))
             drawGun(gm, vp, lod = max(1, lodAt(f.x, f.z, 3.5f, 14f)), gold = w.gold, own = f === game.player || f === game.menuMan)
             if (near(f.x, f.z)) drawOptic(w.id, game.optic(f, if (k == 0) 1 else 0), vp)
@@ -2157,22 +2171,22 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun drawHealTools(kind: Int) {
         val t = durus.med
         System.arraycopy(model, 0, toolBase, 0, 16)
-        val a = soldier.palmR
-        along(a[0], a[1], a[2], t.dir[0], t.dir[1], t.dir[2], 1.25f, 1.25f)
+        val a = durus.item
+        along(a[0], a[1], a[2], a[3], a[4], a[5], if (kind == 2) 1.7f else 1.55f, if (kind == 2) 1.7f else 1.55f)
         when (kind) {
             2 -> drawGun(needleTool, vp, 1.1f, bolt = plunger(t.press), bodyMat = 14f)
             0 -> {
                 drawGun(pillTool, vp, 1.1f, bodyMat = 14f)
-                val b = soldier.palmL
-                if (t.cap < 0.95f) { along(b[0], b[1], b[2], 0f, 1f, 0f, 1.25f, 1.25f); drawGun(capTool, vp, 1.1f, bodyMat = 14f) }
+                val b = durus.cap
+                if (t.cap < 0.98f) { along(b[0], b[1], b[2], 0f, 1f, 0f, 1.55f, 1.55f); drawGun(capTool, vp, 1.1f, bodyMat = 14f) }
             }
             else -> {
                 drawGun(rollTool, vp, 1.1f, bodyMat = 14f)
-                soldier.point(8, -0.463f, 1.465f, 0.073f, pA)
-                soldier.point(9, -0.706f, 1.465f, 0.065f, pB)
-                val dx = pA[0] - pB[0]; val dy = pA[1] - pB[1]; val dz = pA[2] - pB[2]
-                val l = sqrt(dx * dx + dy * dy + dz * dz)
-                if (t.wrap > 0f) { along(pB[0] + dx * 0.1f, pB[1] + dy * 0.1f, pB[2] + dz * 0.1f, dx, dy, dz, 0.064f, 0.02f + 0.60f * l * t.wrap); drawGun(wrapTool, vp, 1.1f, bodyMat = 14f) }
+                val s = durus.strip
+                along(s[0], s[1], s[2], s[3], s[4], s[5], 0.012f, sqrt(s[3] * s[3] + s[4] * s[4] + s[5] * s[5]))
+                drawGun(wrapTool, vp, 1.1f, bodyMat = 14f)
+                val w = durus.wrap
+                if (t.wrap > 0f) { along(w[0], w[1], w[2], w[3], w[4], w[5], 0.062f, w[6]); drawGun(wrapTool, vp, 1.1f, bodyMat = 14f) }
             }
         }
         System.arraycopy(toolBase, 0, model, 0, 16)
@@ -2673,7 +2687,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Oynayan hareket: doldurma (0..1), Kartal'ın kurma kolu, PM-12'nin kundağı (sn) ya da sabit duruş
         var clip = arms.clips["fp_${w.id}"]
         var clipT = 0f
-        val rackQ = if (p.rack && p.drawT > Game.DRAW_IN && w === p.weapon) (p.drawT - Game.DRAW_IN) / Game.rackLen(w) else -1f
+        val rackQ = if (p.rack && p.drawT > p.inT && w === p.weapon) (p.drawT - p.inT) / Game.rackLen(w) else -1f
         arms.fadeK = 0f
         if (rackQ >= 0f) {
             pumpClock = 9f
