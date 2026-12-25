@@ -146,7 +146,11 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
             c.drawRoundRect(-hw * s, -6.2f * s, hw * s, 6.2f * s, 2f, 2f, fill)
             c.restore()
         }
-        if (big) for ((n, at) in PLACES) say(c, n, ox + at[0] * k, oy + at[1] * k, 20f, at = Paint.Align.CENTER)
+        if (big) for ((n, at) in PLACES) {
+            // Karın üstünde de okunsun: altına koyu gölge
+            for (q in 0..3) say(c, n, ox + at[0] * k + (if (q < 2) -1.6f else 1.6f), oy + at[1] * k + (if (q % 2 == 0) -1.6f else 1.6f), 20f, Color.argb(210, 8, 12, 18), at = Paint.Align.CENTER)
+            say(c, n, ox + at[0] * k, oy + at[1] * k, 20f, at = Paint.Align.CENTER)
+        }
         c.restore()
     }
 

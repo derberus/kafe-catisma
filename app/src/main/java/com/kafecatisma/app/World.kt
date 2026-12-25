@@ -128,7 +128,7 @@ class World(val id: Int = 0) {
         val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN", "KARLI ÜS", "ZEHİRLİ ADA", "KARAYEL ADASI")
         /** Menüdeki köşe etiketi. */
         val SIZES = arrayOf("KÜÇÜK", "BÜYÜK", "BÜYÜK", "ORTA", "ÇOK BÜYÜK", "DEV")
-        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi", "Dağ başında kışla, hangar, radar", "Köy, orman, karakol; çevresi zehirli gaz", "Kasaba, liman, fabrika, kışla; küçülen alan")
+        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi", "Dağ başında kışla, hangar, radar", "Köy, orman, karakol; çevresi zehirli gaz", "Kar, çöl, şelale, şehir, liman; küçülen alan")
     }
     /** Büyük haritaların verisi (Map2.kt, Map3.kt); ilk harita kodla kurulur. */
     val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; KARLI -> Map4; ADA -> Map5; KARAYEL -> Map6; else -> null }
@@ -1041,6 +1041,9 @@ class World(val id: Int = 0) {
     fun nodeCol(x: Float) = (x / 4f).toInt().coerceIn(0, nw - 1)
     fun nodeRow(z: Float) = (z / 4f).toInt().coerceIn(0, nd - 1)
     fun nodesAt(i: Int, j: Int) = nodeCell[j * nw + i]
+
+    /** Arası bomboşsa ya da yürünebiliyorsa: dümdüz gidilir. */
+    fun straight(ax: Float, az: Float, bx: Float, bz: Float) = abs(ax - bx) < 12f && abs(az - bz) < 12f && openBetween(ax, az, bx, bz) || walkable(ax, az, bx, bz)
 
     /** Bot iki nokta arasında takılmadan yürüyebilir mi? (yarıçap kadar sağdan ve soldan da bakar) */
     fun walkable(ax: Float, az: Float, bx: Float, bz: Float): Boolean {

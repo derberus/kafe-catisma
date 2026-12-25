@@ -387,7 +387,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bCancel, 290f, 432f)
         put(bUse, vw - 425f, 420f)
         put(bPick, vw - 560f, 505f)
-        put(bCar, vw - 420f, 726f)
+        put(bCar, vw - 393f, 706f)
         put(bDoor, vw - 545f, 640f)
         put(bJump, vw - 64f, 708f)
         put(bCrouch, vw - 206f, 830f)

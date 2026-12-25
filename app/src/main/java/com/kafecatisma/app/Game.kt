@@ -5610,6 +5610,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val c = world.nearestNode(x, z, true)
         s.path = if (world.big && dist(b.x, b.z, x, z) > 30f) world.path(a, c, 1.1f, s.route) else world.path(a, c)
         s.pathI = 0
+        // Yol yeniden çizilince arkadaki noktaya geri dönmez: doğrudan gidebildiği ilk noktadan başlar
+        while (s.pathI < 3 && s.pathI + 1 < s.path.size) { val m = world.nodes[s.path[s.pathI + 1]]; if (world.straight(b.x, b.z, m[0], m[1])) s.pathI++ else break }
         s.stuckT = 0f
     }
 
