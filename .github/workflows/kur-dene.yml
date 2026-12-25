@@ -64,3 +64,4 @@ jobs:
         with:
           name: resim-${{ matrix.surum }}
           path: resim
+# egilme ve durbun sahneleri

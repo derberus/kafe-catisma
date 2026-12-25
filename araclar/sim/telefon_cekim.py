@@ -36,7 +36,7 @@ t = t.replace(a, '''    private var cek = -1
                     for (m in 0 until 60000) {
                         val a = n[r.nextInt(n.size)]; val x = a[0] + (r.nextFloat() - 0.5f) * 3f; val z = a[1] + (r.nextFloat() - 0.5f) * 3f; val w = r.nextInt(4) * 1.5708f
                         val sx = cos(w) * q[1]; val sz = sin(w) * q[1]; val fx = sin(w); val fz = -cos(w)
-                        if (world.blocked(x, z, 0.3f, 0.3f, 2f) || !world.openSky(x, z) || world.groundAt(x, z, 0.3f, 0.5f) > 0.3f) continue
+                        if (world.blocked(x, z, 0.3f, 0.3f, 2f) || !world.openSky(x, z, 0.5f) || world.groundAt(x, z, 0.3f, 0.5f) > 0.3f) continue
                         if (world.clear(x, 1.6f, z, x + fx * 0.8f, 1.6f, z + fz * 0.8f) || world.clear(x - sx * 0.4f, 1f, z - sz * 0.4f, x - sx * 0.4f + fx * 0.8f, 1f, z - sz * 0.4f + fz * 0.8f)) continue
                         if (!world.clear(x + sx * 0.44f, 1.5f, z + sz * 0.44f, x + sx * 0.44f + fx * 25f, 1.5f, z + sz * 0.44f + fz * 25f) || !world.clear(x, 1.6f, z, x - fx * 4.5f, 1.6f, z - fz * 4.5f)) continue
                         bx = x; bz = z; by = w; break
