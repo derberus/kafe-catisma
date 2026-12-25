@@ -357,13 +357,13 @@ def parca(tex, flag, L, org=(0., 0.), asil=-1, yer_=None):
         if not V: continue
         V = np.vstack(V); I = np.concatenate(I)
         if not len(I): continue
-        kul, I = np.unique(I, return_inverse=True); V = V[kul]; I = I.ravel(); r = np.zeros(len(V), dtype=[('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)]); q_ = np.round(V[:, :3] * 20 if flag in (5, 6, 7) else (V[:, :3] - (org[0], 0, org[1])) * 200); assert np.abs(q_).max() < 32767, (tex, flag, np.abs(V[:, :3]).max()); r['p'][:, :3] = q_; r['n'][:, :3] = np.round(V[:, 3:6] * 127); r['u'] = V[:, 6:8]; r['c'][:, :3] = np.clip(V[:, 8:11] / 1.3 * 255, 0, 255); u, inv = np.unique(r, return_inverse=True); I = inv.ravel()[I].astype('<u2'); tri += len(I) // 3; tot[tex] = tot.get(tex, 0) + len(I) // 3
+        kul, I = np.unique(I, return_inverse=True); V = V[kul]; I = I.ravel(); r = np.zeros(len(V), dtype=[('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)]); q_ = np.round(V[:, :3] * 20 if flag in (5, 6, 7, 25) else (V[:, :3] - (org[0], 0, org[1])) * 200); assert np.abs(q_).max() < 32767, (tex, flag, np.abs(V[:, :3]).max()); r['p'][:, :3] = q_; r['n'][:, :3] = np.round(V[:, 3:6] * 127); r['u'] = V[:, 6:8]; r['c'][:, :3] = np.clip(V[:, 8:11] / 1.3 * 255, 0, 255); u, inv = np.unique(r, return_inverse=True); I = inv.ravel()[I].astype('<u2'); tri += len(I) // 3; tot[tex] = tot.get(tex, 0) + len(I) // 3
         b = tex.encode(); s0 = f3(V[:, :3].min(0)); s1 = f3(V[:, :3].max(0)); y_ = yer_ or (0., 0.); k = struct.pack('<i', len(b)) + b + struct.pack('<i6f', flag, *(s0 + (y_[0], 0, y_[1])), *(s1 + (y_[0], 0, y_[1]))); d = u.tobytes() + I.tobytes() + (b'\0\0' if len(I) % 2 else b''); boy[tex, flag] = boy.get((tex, flag), 0) + len(d)
-        if BUY: k += struct.pack('<2fi', *(yer_ or (org if flag not in (5, 6, 7) else (0., 0.))), -1)
+        if BUY: k += struct.pack('<2fi', *(yer_ or (org if flag not in (5, 6, 7, 25) else (0., 0.))), -1)
         buf.append(k + struct.pack('<ii', len(u), len(I)) + d); cik.append((np_, b, flag, s0, s1)); np_ += 1
     return cik
 for (tex, flag, i, j), L in sorted(Q.items(), key=lambda k: (k[0][1], k[0][0], k[0][2:])):
-    q_ = CELL // 2 if BUY and flag in (8, 20, 21, 22, 23, 24) else CELL; parca(tex, flag, L, ((i + .5) * q_, (j + .5) * q_) if BUY and flag not in (5, 6, 7) else (0., 0.))
+    q_ = CELL // 2 if BUY and flag in (8, 20, 21, 22, 23, 24) else CELL; parca(tex, flag, L, ((i + .5) * q_, (j + .5) * q_) if BUY and flag not in (5, 6, 7, 25) else (0., 0.))
 if BUY:   # hazır parçalar (ev içleri, ot kareleri) ve kopyaları
     HZ = {}; kop = 0
     for key, x, z in KOPYA:

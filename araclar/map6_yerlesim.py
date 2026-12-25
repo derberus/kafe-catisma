@@ -106,6 +106,15 @@ for ci in range(-16, 336, 16):
                 k = b * 17 + a; q = [k, k + 17, k + 18, k + 1]
                 if min(r[v] for v in q) < 12: I += [q[0], q[1], q[2], q[0], q[2], q[3]] if (a + b) % 2 else [q[0], q[1], q[3], q[1], q[2], q[3]]
         if I: y = zy(p); e = .5; N_ = np.stack([zy(p - (e, 0)) - zy(p + (e, 0)), np.full(len(p), 2 * e), zy(p - (0, e)) - zy(p + (0, e))], 1); N_ /= np.linalg.norm(N_, axis=1, keepdims=True); ADD1('zemin5', 7, np.stack([p[:, 0], y, p[:, 1]], 1), N_, p / 4., agirlik(p), I)
+# uzak zemin (bayrak 25): 128 m'lik kare tek parça, 4 m aralıklı
+for ci in range(-16, 336, 64):
+    for cj in range(-16, 336, 64):
+        nx, nz = (min(64, 336 - q) // 2 for q in (ci, cj)); gx, gz = np.meshgrid((ci + np.arange(nx + 1) * 2) * st, (cj + np.arange(nz + 1) * 2) * st); p = np.stack([gx.ravel(), gz.ravel()], 1); r = np.hypot(p[:, 0] - CX, p[:, 1] - CZ) - kiyi(aci(p)); I = []; g = nx + 1
+        for b in range(nz):
+            for a in range(nx):
+                k = b * g + a; q = [k, k + g, k + g + 1, k + 1]
+                if min(r[v] for v in q) < 12: I += [q[0], q[1], q[2], q[0], q[2], q[3]] if (a + b) % 2 else [q[0], q[1], q[3], q[1], q[2], q[3]]
+        if I: y = zy(p); e = 1.; N_ = np.stack([zy(p - (e, 0)) - zy(p + (e, 0)), np.full(len(p), 2 * e), zy(p - (0, e)) - zy(p + (0, e))], 1); N_ /= np.linalg.norm(N_, axis=1, keepdims=True); ADD1('zemin5', 25, np.stack([p[:, 0], y, p[:, 1]], 1), N_, p / 4., agirlik(p), I)
 solid(0, -.15, 0, W, 0., D)
 for i, (L, g) in enumerate(zip(ASF, AG)):   # asfalt şerit, kenar çizgisi, orta kesik çizgi
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]; T_ = np.arange(0, s[-1], 2.); C_ = np.stack([np.interp(T_, s, L[:, k]) for k in (0, 1)], 1); d = np.gradient(C_, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True); nn = np.stack([-d[:, 1], d[:, 0]], 1); y = .03 + i * .004
@@ -119,7 +128,7 @@ OF = [-5., -1.6, -.4, .6, 1.8, 3.6, 6.5, 11., 18., 30., 50., 90., 170., 330., 62
 for i, o in enumerate(OF):
     for j in range(na + 1): a = 2 * math.pi * (j % na) / na; w = float(sm(0, 90, o)); q = (float(kiyi(a)) + 4.6) * (1 - w) + 370 * w + o; x, z = CX + q * math.cos(a), CZ + q * math.sin(a); P.append((x, -1.1, z)); U.append((x / 9, z / 9)); C.append((math.exp(-max(0, o) / 13.), max(0., 1 - max(0., o) / 4.), 1.)); I += [i * (na + 1) + j + e for e in (-na - 1, 1, 0, -na - 1, -na, 1)] if i and j < na else []
 ADD1('su', 6, P, (0, 1, 0), U, C, I)
-exec(M5[M5.index('for ax, az, R_, H_ in'):M5.index('# ---------------- yapılar')].replace('((-300, -160, 120, 62), (420, -260, 170, 90), (520, 330, 130, 48), (-180, 470, 150, 70), (90, -420, 90, 34), (-420, 180, 100, 40))', '((-520, -300, 220, 112), (1010, -420, 300, 150), (1230, 760, 230, 86), (-330, 1110, 260, 120), (300, -640, 170, 62), (-700, 470, 180, 70))'))
+exec(M5[M5.index('for ax, az, R_, H_ in'):M5.index('# ---------------- yapılar')].replace('((-300, -160, 120, 62), (420, -260, 170, 90), (520, 330, 130, 48), (-180, 470, 150, 70), (90, -420, 90, 34), (-420, 180, 100, 40))', '((-520, -300, 220, 112), (1010, -420, 300, 150), (1230, 760, 230, 86), (-330, 1110, 260, 120), (300, -640, 170, 62), (-700, 470, 180, 70))').replace('(1 + .30 *', '(1 + min(1., 3 * f) * (.30 *').replace('- 6 * f)))', '- 6 * f))))'))   # doruk tek nokta olsun
 
 # ---------------- yapı yardımcıları (kapısı kendi açılan evler) ----------------
 s_ = M5[M5.index('# ---------------- yapılar'):M5.index('# ---------------- KÖY (orta)')]

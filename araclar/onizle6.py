@@ -34,8 +34,9 @@ for _ in range(n):
     else: nv, ni = struct.unpack_from('<2i', b, o); o += 8; v = np.frombuffer(b, dt, nv, o); o += nv * 24; I = np.frombuffer(b, '<u2', ni, o); o += (ni + ni % 2) * 2
     PR.append((v, I))
     d = min(math.hypot(max(0, bb[0] - k[0], k[0] - bb[3]), max(0, bb[2] - k[2], k[2] - bb[5])) for k in K); hy = min(k[1] for k in K) > 20
+    if f == (7 if hy else 25): continue
     if f in (11, 21, 22) and not (f == 22 and hy) or f == 12 and not hy or f == 13 and hy or f in (8, 10, 20, 24) and (d > 45 or hy): continue
-    P = v['p'][:, :3] / 20. if f in (5, 6, 7) else v['p'][:, :3] / 200. + (ox, 0, oz); ag(t, P, I, v['u'], v['c'][:, :3] / 255. * (1.3 if f != 7 else 1.), mat(t, f == 7), v['n'][:, :3] / 127. if f in (1, 7, 8, 12, 13) else None)
+    P = v['p'][:, :3] / 20. if f in (5, 6, 7, 25) else v['p'][:, :3] / 200. + (ox, 0, oz); ag(t, P, I, v['u'], v['c'][:, :3] / 255. * (1.3 if f not in (7, 25) else 1.), mat(t, f in (7, 25)), v['n'][:, :3] / 127. if f in (1, 7, 8, 12, 13, 25) else None)
 J = json.load(open(JS)); T = {}
 for q in J['boxes']:
     x0, y0, z0, x1, y1, z1, c, m = q[:8]

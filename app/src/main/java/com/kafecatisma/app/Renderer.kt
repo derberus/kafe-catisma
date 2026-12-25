@@ -16,6 +16,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -1191,7 +1192,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Gölge düşürmeyenler: ince teller, uzak cepheler, eşyaların yakın ve uzak hâli, zemin ve deniz. */
-    private fun casts(c: CityPart) = !(c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22 || c.flag == 12 || c.flag == 24 || c.flag in 5..8)
+    private fun casts(c: CityPart) = !(c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22 || c.flag == 12 || c.flag == 24 || c.flag == 25 || c.flag in 5..8)
 
     /** list[from..] parçalarını en çok most üçgen çizerek gölge resmine işler; sıradaki parçayı döndürür. */
     private fun shDraw(world: World, tex: Int, mat: FloatArray, list: List<CityPart>, from: Int, most: Int): Int {
@@ -1319,7 +1320,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var shadeList: Array<Shade> = emptyArray()
 
     /** Parça bayrağının yüzey türü. */
-    private fun kindOf(flag: Int) = when (flag) { 1, 8, 12, 13 -> 15; 2 -> 16; 4 -> 19; 6 -> 21; 7 -> 20; else -> 22 }
+    private fun kindOf(flag: Int) = when (flag) { 1, 8, 12, 13 -> 15; 2 -> 16; 4 -> 19; 6 -> 21; 7, 25 -> 20; else -> 22 }
 
     private fun makeShades(world: World) {
         for (s in shades.values) GLES20.glDeleteProgram(s.prog)
@@ -1364,12 +1365,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 // Ağaçlar: yakında tam, uzakta iki yüzlü hâli
                 12 -> d2 * lodK < TREE2 || d2 * lodK > tree2
                 13 -> d2 * lodK >= TREE2
-                5, 6 -> false
-                7 -> d2 * lodK > see2 * 2.2f
+                // Küçük kıyı kayaları uzakta çizilmez, dağlar hep görünür
+                5 -> wideMap && b[4] - b[1] < 12f && d2 * lodK > 170f * 170f
+                6 -> false
+                // Zemin: yakındaki 128 m'lik kareler ince, ötekiler tek parça sade
+                7 -> if (wideMap) blockFar(b) else false
+                25 -> d2 > see2 * 2.2f || !blockFar(b)
+                0 -> d2 * lodK > (if (c.tex == "camkabuk5") see2 * 0.35f else see2)
                 else -> d2 * lodK > see2
             }
             // Önce duvar ve eşya, sonra yer, deniz ve dağlar, en son yapraklar
-            val late = when (c.flag) { 1, 8, 12, 13 -> LEAVES; 4, 5, 6, 7 -> GROUND; else -> 0f }
+            val late = when (c.flag) { 1, 8, 12, 13 -> LEAVES; 4, 5, 6, 7, 25 -> GROUND; else -> 0f }
             if (skip || !boxInView(b)) continue
             c.key = d2 + late
             a[n++] = c
@@ -1377,6 +1383,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         for (i in n until cityN) a[i] = null
         cityN = n
         java.util.Arrays.sort(a, 0, n, NEARER)
+    }
+
+    /** Bu zemin parçasının 128 m'lik karesi 70 metreden uzak mı? */
+    private fun blockFar(b: FloatArray): Boolean {
+        val x0 = floor(((b[0] + b[3]) / 2f + 32f) / 128f) * 128f - 32f
+        val z0 = floor(((b[2] + b[5]) / 2f + 32f) / 128f) * 128f - 32f
+        val dx = max(0f, max(x0 - eye[0], eye[0] - x0 - 128f))
+        val dz = max(0f, max(z0 - eye[2], eye[2] - z0 - 128f))
+        return (dx * dx + dz * dz + eye[1] * eye[1]) * lodK > 70f * 70f
     }
 
     private fun drawCity(from: Float, to: Float) {
@@ -1394,7 +1409,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (c.key < from) continue
             if (c.key >= to) break
             // Uzak dağlar ve açık deniz 1/20 m ölçüsünde saklanır
-            val far = c.flag in 5..7
+            val far = c.flag in 5..7 || c.flag == 25
             val kind = kindOf(c.flag)
             val sh = shades[kind]!!
             if (sh !== cur || far != wide || c.ox != atX || c.oz != atZ) {
