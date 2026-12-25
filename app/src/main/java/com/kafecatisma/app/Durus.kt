@@ -13,6 +13,12 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
     private val handL = FloatArray(4)
     private val handR = FloatArray(4)
     private var shootT = 0f
+    /** Kurma kolunu tutan avucun yeri, kabzaya göre (model ölçüleri; x artıysa sağ el). */
+    private val KOL = mapOf(
+        0 to floatArrayOf(-0.02f, 0.095f, 0.03f), 1 to floatArrayOf(-0.045f, 0.135f, -0.30f), 2 to floatArrayOf(0.055f, 0.115f, -0.20f),
+        4 to floatArrayOf(0.050f, 0.035f, -0.085f), 6 to floatArrayOf(-0.035f, 0.09f, -0.10f), 7 to floatArrayOf(-0.02f, 0.11f, 0f),
+        8 to floatArrayOf(-0.025f, 0.135f, -0.10f), 9 to floatArrayOf(0.060f, 0.078f, -0.18f)
+    )
     private var raise = 0f
     /** Dışarıdan görünen silahın parçaları: sürgünün/kundağın geriye gelişi (metre), şarjörün göğse göre elle gittiği yol (0 yerinde, 1 cepte). */
     var boltZ = 0f
@@ -85,7 +91,8 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             val k = smooth((q / 0.18f).coerceIn(0f, 1f)) * (1f - smooth(((q - 0.72f) / 0.28f).coerceIn(0f, 1f)))
             val pull = 0.13f * (ramp(q, ev[0] - 0.13f, ev[0]) - ramp(q, ev[1], ev[1] + 0.05f))
             boltZ = min(pull, 0.09f)
-            if (w.id == 2 || w.id == 9 || w.scope) aimAt(soldier.grabR, 0.06f, 0.06f, (if (w.scope) 0.03f else -0.04f) + boltZ, k) else aimAt(soldier.grabL, -0.05f, 0.05f, -0.10f + boltZ, k)
+            if (w.id == 3) soldier.slideL = boltZ
+            else { val h = KOL[w.id]; if (h != null) aimAt(if (h[0] > 0f) soldier.grabR else soldier.grabL, h[0], h[1], h[2] + boltZ, k) }
             fast = 30f
         } else if (f.pumping && f.reloadT <= 0f && f.slot < 2) {
             // Atıştan sonra kurma: pompada sol el kundağı çeker, Kartal'da sağ el kolu geri alıp iter (anlar: Game.tickWeapon)
@@ -95,7 +102,8 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
                 val k = ramp(t, 0.16f, 0.36f) * (1f - ramp(t, 0.88f, 1.12f))
                 val pull = ramp(t, 0.38f, 0.52f) - ramp(t, 0.64f, 0.79f)
                 boltZ = 0.075f * pull
-                aimAt(soldier.grabR, 0.06f, 0.06f, 0.03f + boltZ, k)
+                val h = KOL[4]!!
+                aimAt(soldier.grabR, h[0], h[1], h[2] + boltZ, k)
                 soldier.bendD -= 0.05f * k
             } else {
                 boltZ = 0.085f * (ramp(t, 0.15f, 0.27f) - ramp(t, 0.36f, 0.47f))

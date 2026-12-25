@@ -330,8 +330,17 @@ class SkinModel(
         val x = grip[0] * g[0] + grip[4] * g[1] + grip[8] * g[2] + grip[12]
         val y = grip[1] * g[0] + grip[5] * g[1] + grip[9] * g[2] + grip[13]
         val z = grip[2] * g[0] + grip[6] * g[1] + grip[10] * g[2] + grip[14]
-        ik(m, left, jH[0] + (x - jH[0]) * k, jH[1] + (y - jH[1]) * k, jH[2] + (z - jH[2]) * k, false, 0.3f * k)
+        // Hedefe bilek değil avuç gider: önce uzanır, sonra kalan fark kadar düzeltir
+        val sg = if (left) -1f else 1f
+        joint(m, if (left) 9 else 13, sg * 0.805f, 1.424f, 0.054f, jP)
+        val tx = jP[0] + (x - jP[0]) * k; val ty = jP[1] + (y - jP[1]) * k; val tz = jP[2] + (z - jP[2]) * k
+        for (i in 0..2) {
+            joint(m, if (left) 9 else 13, sg * 0.805f, 1.424f, 0.054f, jP)
+            joint(m, if (left) 9 else 13, sg * 0.706f, 1.465f, 0.065f, jH)
+            ik(m, left, jH[0] + tx - jP[0], jH[1] + ty - jP[1], jH[2] + tz - jP[2], false, if (i == 0) 0.3f * k else 0f)
+        }
     }
+    private val jP = FloatArray(3)
     private val still = FloatArray(16).also { for (i in 0..3) it[i * 5] = 1f }
     private fun slide(m: FloatArray, left: Boolean, d: Float) {
         joint(m, if (left) 9 else 13, if (left) -0.706f else 0.706f, 1.465f, 0.065f, jH)
