@@ -934,6 +934,8 @@ private fun modMaclari() {
 }
 
 private fun izgara(w: World) {
+    // Kapi kanatlari yalniz izgaradadir, solids listesinde yoktur: karsilastirmadan once acilir
+    for (d in w.doors) w.shut(d, false)
     val r = java.util.Random(9); val a = RayHit(); val b = RayHit(); var bad = 0; var hits = 0
     repeat(200000) {
         val ox = r.nextFloat() * w.W; val oy = r.nextFloat() * 4f; val oz = r.nextFloat() * w.D
