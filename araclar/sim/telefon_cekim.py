@@ -37,4 +37,10 @@ t = t.replace(a, '''    private var cek = -1
 
     private fun step(dtA: Float) {
         val dt = cekim(dtA)
-'''); open(p, 'w', encoding='utf8', newline='').write(t)
+'''); 
+if 'var glide' not in t: t = t.replace('p.glide = 0f; ', '')   # eski sürümle karşılaştırma
+open(p, 'w', encoding='utf8', newline='').write(t)
+# Haritanın yüklenme süresi günlüğe
+p = 'app/src/main/java/com/kafecatisma/app/Renderer.kt'; t = open(p, encoding='utf8', newline='').read(); a = 'if (game.world !== mapWorld) { loadMap(game.world);'; assert t.count(a) == 1
+t = t.replace(a, 'if (game.world !== mapWorld) { val t0 = System.nanoTime(); loadMap(game.world); android.util.Log.i("CEKIMYUK", "harita ${game.world.id} ${(System.nanoTime() - t0) / 1000000} ms");'); open(p, 'w', encoding='utf8', newline='').write(t)
+

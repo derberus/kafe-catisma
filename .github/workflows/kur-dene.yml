@@ -13,9 +13,18 @@ permissions:
 jobs:
   kur:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        surum: [yeni, v0.1.179]
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.surum == 'yeni' && github.ref || matrix.surum }}
+      - uses: actions/checkout@v5
+        with:
+          path: arac
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -25,7 +34,7 @@ jobs:
           gradle-version: "8.11"
       - name: Derle
         run: |
-          python3 araclar/sim/telefon_cekim.py
+          python3 arac/araclar/sim/telefon_cekim.py
           GITHUB_RUN_NUMBER=99999 gradle assembleDebug --no-daemon -q
       - name: Kur ve aç
         env:
@@ -38,19 +47,20 @@ jobs:
           sdkmanager emulator platform-tools "$I" >/dev/null
           export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME resim
           echo no | avdmanager create avd -n t -k "$I" -d pixel_4 --force >/dev/null
-          (emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -partition-size 4096 >emu.txt 2>&1 &)
+          (emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 7000 -cores 4 -partition-size 4096 >emu.txt 2>&1 &)
           timeout 300 adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           gh release download -R ${{ github.repository }} -p KafeCatisma.apk -D eski
           for a in eski/KafeCatisma.apk app/build/outputs/apk/debug/app-debug.apk; do adb install -r $a 2>&1 | tail -2 | sed "s/^/SONUC kur /"; done
           adb shell settings put secure immersive_mode_confirmations confirmed
-          adb logcat -c
+          adb shell wm size 480x1014; adb shell wm density 180; adb shell settings put global hide_error_dialogs 1; adb shell am kill-all
+          adb logcat -G 16M; adb logcat -c
           adb shell am start -W -n com.kafecatisma.app/.MainActivity | sed 's/^/SONUC ac /'
           k=0; for i in $(seq 1 130); do sleep 3; if adb logcat -d -s CEKIM:I | grep -q "CEKIM *: $k"; then sleep 3; adb exec-out screencap -p > resim/$k.png; k=$((k+1)); [ $k = 11 ] && break; fi; done
           [ $k = 11 ] || adb exec-out screencap -p > resim/son.png
           echo "SONUC surec $(adb shell pidof com.kafecatisma.app) resim $k"
-          adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |CEKIM|glError|compile" | tail -40 | sed 's/^/SONUC log /' || true
+          adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |CEKIM|lowmemorykiller|ANR in|kafecatisma" | cut -c1-220 | tail -50; adb shell dumpsys meminfo com.kafecatisma.app | head -30; adb shell top -H -b -n 1 | head -20 | sed 's/^/SONUC log /' || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: resim
+          name: resim-${{ matrix.surum }}
           path: resim
