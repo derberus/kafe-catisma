@@ -24,9 +24,9 @@ jobs:
         with:
           gradle-version: "8.11"
       - name: Derle
-        env:
-          GITHUB_RUN_NUMBER: 99999
-        run: gradle assembleDebug --no-daemon -q
+        run: |
+          python3 araclar/sim/telefon_cekim.py
+          GITHUB_RUN_NUMBER=99999 gradle assembleDebug --no-daemon -q
       - name: Kur ve aç
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,11 +42,13 @@ jobs:
           timeout 300 adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           gh release download -R ${{ github.repository }} -p KafeCatisma.apk -D eski
           for a in eski/KafeCatisma.apk app/build/outputs/apk/debug/app-debug.apk; do adb install -r $a 2>&1 | tail -2 | sed "s/^/SONUC kur /"; done
+          adb shell settings put secure immersive_mode_confirmations confirmed
           adb logcat -c
           adb shell am start -W -n com.kafecatisma.app/.MainActivity | sed 's/^/SONUC ac /'
-          for i in 1 2 3 4 5; do sleep 12; adb exec-out screencap -p > resim/$i.png; done
-          echo "SONUC surec $(adb shell pidof com.kafecatisma.app)"
-          adb logcat -d | grep -iE "AndroidRuntime|FATAL|kafecatisma.*(error|died)|shader|link" | tail -40 | sed 's/^/SONUC log /' || true
+          k=0; for i in $(seq 1 130); do sleep 3; if adb logcat -d -s CEKIM:I | grep -q "CEKIM *: $k"; then sleep 3; adb exec-out screencap -p > resim/$k.png; k=$((k+1)); [ $k = 11 ] && break; fi; done
+          [ $k = 11 ] || adb exec-out screencap -p > resim/son.png
+          echo "SONUC surec $(adb shell pidof com.kafecatisma.app) resim $k"
+          adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |CEKIM|glError|compile" | tail -40 | sed 's/^/SONUC log /' || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
