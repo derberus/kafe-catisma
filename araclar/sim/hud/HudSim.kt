@@ -57,7 +57,7 @@ object HudSim {
         tap(1000f, 580f)
         shot("2_duzenle")
         down(1795f, 615f); moveTo(1700f, 480f); moveTo(1600f, 420f); shot("3_suruklerken"); up()
-        down(1908f, 815f); moveTo(1500f, 800f); up()
+        down(1930f, 700f); moveTo(1500f, 800f); up()
         down(1900f, 400f); moveTo(1000f, 20f); up() // üst skor alanına konamaz
         down(1000f, 134f + 36f); moveTo(1900f, 400f); up()
         tap(850f, 50f)
@@ -124,6 +124,7 @@ object HudSim {
         g.input.commands.add(Input.READY); g.update(dt)
         down(1600f, 420f); ok(g.input.fire, "yeni yerden ates"); up(); ok(!g.input.fire, "ates birakildi")
         down(1908f, 700f); ok(!g.input.fire, "eski yer bos"); up()
+        tap(1926f, 830f); ok(g.input.prone, "yatma dugmesi kosede"); tap(1794f, 830f); ok(!g.input.prone && g.input.crouch, "yatarken comelme"); tap(1794f, 830f)
         tap(1500f, 800f); g.update(dt); ok(g.player.vy > 0f, "yeni yerden ziplama")
         repeat(100) { g.update(dt) }
         for (f in g.fighters) if (f.ai != null && f.team == 0) { f.tagOn = true; f.tagX = 700f + 130f * g.fighters.indexOf(f); f.tagY = 400f }
