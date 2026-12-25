@@ -33,6 +33,11 @@ class Fighter {
     var proneWanted = false
     /** Yatarken bedenin zemin eğimine uyması (çizici). */
     var lieTilt = 0f
+    /** Yumruk: vuruşun kalan süresi, hangi el; gardda kalma süresi ve ellerin garda kalkması (0..1). */
+    var punchT = 0f
+    var punchR = false
+    var guardT = 0f
+    var guardK = 0f
     var money = 800
     var kills = 0
     var deaths = 0
@@ -2413,6 +2418,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             stabT = if (fist) PUNCH else STAB
             stabDone = false
             punchRight = !punchRight
+            if (fist) { p.punchT = PUNCH; p.punchR = punchRight; p.guardT = 2.4f }
             if (fist) sounds.punch(false) else sounds.knife(false)
         }
         triggerHeld = input.fire
@@ -2453,6 +2459,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun tickWeapon(f: Fighter, dt: Float) {
         tickDraw(f, dt)
         if (f.fireT > 0f) f.fireT -= dt
+        if (f.punchT > 0f) f.punchT -= dt
+        if (f.guardT > 0f) f.guardT -= dt
         val cd0 = f.cooldown
         if (f.cooldown > 0f) f.cooldown -= dt
         if (f.pumping && f.reloadT <= 0f) {

@@ -127,11 +127,22 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             aimAt(l, -0.20f, -0.16f, -0.24f, 1f)
             aimAt(r, 0.04f, -0.04f, -0.50f, 1f)
         } else if (f.slot == 3) {
-            val q = Game.PUNCH - game.stabT
-            val hit = own && game.stabT > 0f && q < Game.PUNCH_HIT + 0.09f
-            aimAt(r, 0.14f, 0.03f, -0.29f, 1f)
-            aimAt(l, -0.13f, 0.05f, -0.34f, 1f)
-            if (hit) { aimAt(if (game.punchRight) r else l, 0.02f, 0.14f, -0.60f, 1f); fast = 28f }
+            // Kavga yokken kollar koşu kaydındaki gibi savrulur; yumruk atınca bir süre gardda kalır
+            val q = Game.PUNCH - f.punchT
+            f.guardK += ((if (f.guardT > 0f) 1f else 0f) - f.guardK) * min(1f, dt * (if (f.guardT > 0f) 16f else 5f))
+            if (f.guardK < 0.01f) f.guardK = 0f
+            val g = f.guardK
+            soldier.aimA *= g
+            if (g > 0f) {
+                aimAt(r, 0.14f, 0.03f, -0.29f, g)
+                aimAt(l, -0.13f, 0.05f, -0.34f, g)
+                if (f.punchT > 0f && q < Game.PUNCH_HIT + 0.09f) {
+                    // Omuz ve bel yumruğun arkasından döner
+                    aimAt(if (f.punchR) r else l, 0.02f, 0.14f, -0.60f, 1f); fast = 28f
+                    soldier.bendD += (if (f.punchR) -0.34f else 0.30f) * sin(3.1416f * (q / (Game.PUNCH_HIT + 0.09f)).coerceIn(0f, 1f))
+                    soldier.bendE += 0.08f
+                }
+            }
         } else if (f.reloadT > 0f) {
             // Sol el şarjöre, beldeki cebe, yeniden şarjöre ve tutamağa gider
             val w = f.weapon

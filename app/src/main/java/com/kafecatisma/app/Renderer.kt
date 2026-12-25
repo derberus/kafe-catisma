@@ -1903,7 +1903,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (!fresh) {
                     // Hiç çizilmediyse (kendi bedenin, arkada kalan) hazır duruştan
                     soldier.relax(); soldier.fadeK = 0f; soldier.legYaw = 0f; soldier.flinchA = 0f; soldier.flinchHead = 0f
-                    val hold = when (Durus.gun(f).id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; else -> "" }
+                    val hold = when (Durus.gun(f).id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; Weapons.fist.id -> "_b"; else -> "" }
                     soldier.bones(soldier.clips[(if (f.crouch > 0.5f) "crouch" else "idle") + hold] ?: continue, 0.2f, true)
                 }
                 b = Beden(game.world, f.x, f.y, f.z, if (f.bagSeen > 0) 0.20f else 0.05f)
@@ -1936,7 +1936,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val moving = f.speedNow > 0.4f && !using && f.air == 0 && f.landT <= 0f
         val aloft = f.alive && (f.air > 0 || f.landT > 0f)
         val gun = Durus.gun(f)
-        val hold = when (gun.id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; else -> "" }
+        val hold = when (gun.id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; Weapons.fist.id -> if (f.prone > 0.03f) "" else "_b"; else -> "" }
         val way = if (moving) atan2(f.vx * cos(f.yaw) + f.vz * sin(f.yaw), f.vx * sin(f.yaw) - f.vz * cos(f.yaw)) else 0f
         // Yana ve geriye giderken kendi adımları; çok hızlıysa (ateş ederek koşma) bacaklar döner
         val lying = f.prone > 0.03f
@@ -2002,7 +2002,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Koşarken gövde öne yatar, omuzlar adımla döner, dönüşte içe yatar; dururken yan durur
         val low = f.crouch > 0.5f
         val still = f.healT > 0f || menu || using
-        val be = if (lying) 0f else f.pushK + if (still) 0f else if (sprint) (if (full) 0.64f else 0.52f) else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
+        val be = if (lying) 0f else f.pushK + if (still) 0f else if (sprint && gun.slot == 3) (if (full) 0.30f else 0.24f) else if (sprint) (if (full) 0.64f else 0.52f) else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
         val bd = if (still || !slung) 0f else if (sprint) -0.36f else if (moving) (if (low) 0f else -0.15f) else if (low) 0.20f else 0.42f
         f.bendE += (be - f.bendE) * min(1f, dt * (if (aimed) 16f else 8f))
         f.bendD += (bd - f.bendD) * min(1f, dt * (if (aimed) 16f else 6f))

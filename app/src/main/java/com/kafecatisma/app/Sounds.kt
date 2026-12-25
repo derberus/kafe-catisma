@@ -48,8 +48,6 @@ class Sounds(context: Context) {
     private val planeId: Int
     private val windId: Int
     private val chuteId: Int
-    private val punchIds: IntArray
-    private val punchHitId: Int
     private val killId: Int
     private val thudId: Int
     private val crateId: Int
@@ -180,8 +178,6 @@ class Sounds(context: Context) {
         planeId = load(dir, "ucak.wav", synthPlane())
         windId = load(dir, "ruzgar.wav", synthWind())
         chuteId = pool.load(context, R.raw.s_parasut, 1)
-        punchIds = IntArray(2) { load(dir, "yumruk_$it.wav", synthPunch(80 + it)) }
-        punchHitId = load(dir, "yumruk_et.wav", synthPunchHit())
         killId = load(dir, "oldurdun.wav", synthKill())
         thudId = load(dir, "yere_inis.wav", synthThud())
         crateId = load(dir, "sandik.wav", synthCrate())
@@ -198,10 +194,13 @@ class Sounds(context: Context) {
     fun crawl(volume: Float) { pool.play(crawlIds[Random.nextInt(3)], volume, volume, 1, 0, 0.9f + Random.nextFloat() * 0.2f) }
     fun chute(volume: Float) { pool.play(chuteId, volume, volume, 2, 0, 1f) }
     /** Yumruk: kolun hışırtısı ya da tok darbe. */
-    fun punch(hit: Boolean) {
-        if (hit) pool.play(punchHitId, 1f, 1f, 3, 0, 0.94f + Random.nextFloat() * 0.12f)
-        else pool.play(punchIds[Random.nextInt(2)], 0.7f, 0.7f, 1, 0, 0.94f + Random.nextFloat() * 0.12f)
+    fun punch(hit: Boolean, volume: Float = 1f) {
+        if (hit) pool.play(punchHitIds[Random.nextInt(3)], volume, volume, 3, 0, 0.93f + Random.nextFloat() * 0.13f)
+        else pool.play(punchIds[Random.nextInt(2)], 0.6f * volume, 0.6f * volume, 1, 0, 0.94f + Random.nextFloat() * 0.12f)
     }
+    // Gerçek yumruk kayıtlarından (araclar/build_yumruk.py; CC0)
+    private val punchIds = intArrayOf(pool.load(context, R.raw.s_savur_1, 1), pool.load(context, R.raw.s_savur_2, 1))
+    private val punchHitIds = intArrayOf(pool.load(context, R.raw.s_yumruk_1, 1), pool.load(context, R.raw.s_yumruk_2, 1), pool.load(context, R.raw.s_yumruk_3, 1))
     /** Rakibi düşürdün: isabet sesinden ayrı, kısa ve net. */
     fun kill() { pool.play(killId, 1f, 1f, 4, 0, 1f) }
     /** Paraşütle yere iniş: iki botun toprağa oturması, donanımın sallanması. */

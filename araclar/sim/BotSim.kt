@@ -38,7 +38,7 @@ class Sounds {
     fun plane(volume: Float) { said.merge(70, 1, Int::plus) }
     fun wind(volume: Float) { said.merge(71, 1, Int::plus) }
     fun chute(volume: Float) { said.merge(72, 1, Int::plus) }
-    fun punch(hit: Boolean) { said.merge(if (hit) 78 else 77, 1, Int::plus) }
+    fun punch(hit: Boolean, volume: Float = 1f) { said.merge(if (hit) 78 else 77, 1, Int::plus) }
     fun kill() { said.merge(79, 1, Int::plus) }
     fun thud(volume: Float) { said.merge(80, 1, Int::plus) }
     fun bulletPass(volume: Float) { said.merge(81, 1, Int::plus) }
