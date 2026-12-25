@@ -2797,7 +2797,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (!f.onGround) s += 6f
         s *= (1f - 0.3f * f.crouch) * (1f - 0.35f * f.prone)
         // Nişanda mermi arpacığın gösterdiği yere gider (pompalının saçması yine dağılır)
-        if (f === player && aiming) s *= if (w.scope) (if (optic(f) >= 0) 0.01f else 0.06f) else if (optic(f) >= 1) 0.05f else if (w.pellets > 1) 0.7f else 0.08f
+        if (f === player && aiming) s *= if (w.scope) (if (optic(f) >= 0) 0.003f else 0.06f) else if (optic(f) >= 1) 0.05f else if (w.pellets > 1) 0.7f else 0.08f
         return s
     }
 

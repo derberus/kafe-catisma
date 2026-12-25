@@ -1042,18 +1042,19 @@ private fun mermiVeEgilme() {
     fun park() { for (f in g.fighters) if (f !== p) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.vy = 0f; f.hp = 100f }; p.air = 0; p.landT = 0f; p.hp = 100f; g.phaseT = 600f }
     g.thirdPerson = false; park(); repeat(30) { park(); g.update(dt) }
     // Göğün ortasında, arada hiçbir şey yokken: hedef merminin ineceği yerde mi vurulur?
-    fun shot(id: Int, d: Float, low: Float): Pair<Boolean, Float> {
+    val hy = Game::class.java.getDeclaredField("hitPY"); hy.isAccessible = true
+    fun shot(id: Int, d: Float, low: Float): FloatArray {
         park(); p.give(Weapons.byId(id)!!); p.fit[p.slot] = if (id == 0) 0 else 4; p.spreadHeat = 0f; aim.setBoolean(g, true)
         p.x = 300f; p.z = 640f; p.y = 80f; p.vx = 0f; p.vz = 0f; p.onGround = true; p.crouch = 0f; p.prone = 0f; p.yaw = 1.5708f; p.pitch = 0f; p.peek = 0f
         e.air = 0; e.x = 300f + d; e.z = 640f; e.y = p.eyeY - low - e.height * 0.62f; e.protT = 0f; e.hp = 100f; e.car = null; e.vest = 0; e.helmet = 0
         val t = Game::class.java.getDeclaredField("tpPitch"); t.isAccessible = true; t.setFloat(g, 0f); val ty = Game::class.java.getDeclaredField("tpYaw"); ty.isAccessible = true; ty.setFloat(g, p.yaw)
         shoot.invoke(g, p, true); var s = 0f; while (g.flying > 0 && s < 3f) { fly.invoke(g, dt); s += dt }
-        return (e.hp < 100f) to s
+        return floatArrayOf(if (e.hp < 100f) p.eyeY - hy.getFloat(g) else 99f, s)
     }
     for ((id, d) in listOf(2 to 40f, 2 to 100f, 2 to 200f, 2 to 300f, 4 to 300f, 4 to 400f, 1 to 150f, 0 to 50f)) {
         val low = Weapons.dropAngle(Weapons.byId(id)!!, d) * d
-        val a = shot(id, d, low); val far = low > 0.6f; val c = if (far) shot(id, d, 0f) else null
-        ok(a.first && (c == null || !c.first), "mermi ${Weapons.byId(id)!!.name} %.0f m: %.2f m duser, %.2f sn ucar".format(d, low, a.second) + if (c == null) "" else ", duz nisan iskalar=${!c.first}")
+        val a = Array(12) { shot(id, d, low) }; val hit = a.filter { it[0] < 90f }; val avg = hit.map { it[0] }.average().toFloat()
+        ok(hit.size == 12 && kotlin.math.abs(avg - low) < 0.10f, "mermi ${Weapons.byId(id)!!.name} %.0f m: isabet ${hit.size}/12, beklenen dusus %.2f m, olculen %.2f m, 60 m'den sonra %.2f sn ucar".format(d, low, avg, a[0][1]))
     }
     // Eğilme: açık yerde baş yana çıkar
     aim.setBoolean(g, false); g.input.moveX = 0f; g.input.moveY = 0f
