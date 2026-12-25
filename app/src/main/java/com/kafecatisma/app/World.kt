@@ -46,6 +46,7 @@ interface MapData {
     val SITES: String
     val LIGHTS: String
     val INDOOR: FloatArray
+    val YER: Array<String> get() = emptyArray()
     /** Kapı ağızlarındaki ek yürüme noktaları (x z). */
     val NODES: String get() = ""
     /** Açılır kapılar (x z eksen genişlik yükseklik renk; eksen 1: duvar z boyunca), eşya yerleri (x y z tür) ve araçlar (tür x z yön). */
@@ -148,6 +149,7 @@ class World(val id: Int = 0) {
     val jumpR = if (id == KARAYEL) 596f else Hava.JUMP_R
     val ejectR = if (id == KARAYEL) 574f else Hava.EJECT_R
     val planeV = if (id == KARAYEL) 46f else Hava.PLANE_V
+    val planeY = if (id == KARAYEL) 450f else Hava.PLANE_Y
     val doors = ArrayList<Door>()
     val gaps: Array<Gap> by lazy { data?.WINDOWS.let { if (it.isNullOrEmpty()) emptyArray() else rows(it).map { r -> Gap(r[0], r[1], r[2] > 0.5f, r[3], r[4]) }.toTypedArray() } }
     val loot: Array<FloatArray> by lazy { data?.LOOT.let { if (it.isNullOrEmpty()) emptyArray() else rows(it) } }
@@ -843,6 +845,14 @@ class World(val id: Int = 0) {
         val len = sqrt(dx * dx + dy * dy + dz * dz)
         if (len < 1e-4f) return true
         return !raycast(ax, ay, az, dx / len, dy / len, dz / len, len, tmpHit)
+    }
+
+    /** Ayağın altındaki yer: 0 sert, 1 kar, 2 kum, 3 çimen ve toprak. */
+    fun under(x: Float, z: Float, y: Float): Int {
+        val t = data?.YER ?: return 0
+        if (t.isEmpty() || y > 0.25f) return 0
+        val r = t.getOrNull((z / 5f).toInt()) ?: return 0
+        return when (r.getOrNull((x / 5f).toInt())) { 'k' -> 1; 'c' -> 2; 'o' -> 3; else -> 0 }
     }
 
     /** Ayakların altındaki zemin yüksekliği (masanın üstüne çıkılabilir). */

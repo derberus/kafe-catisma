@@ -204,6 +204,29 @@ class Fx {
         }
     }
 
+    /** Koşan ayağın kaldırdığı kar ya da kum; kind World.under ile aynı. */
+    fun kick(x: Float, y: Float, z: Float, dx: Float, dz: Float, kind: Int) {
+        if (kind != 1 && kind != 2) return
+        for (i in 0 until 3) add().let {
+            it.x = x + rn(-0.08f, 0.08f); it.y = y + 0.05f; it.z = z + rn(-0.08f, 0.08f)
+            it.vx = -dx * rn(0.1f, 0.7f) + rn(-0.3f, 0.3f); it.vy = rn(0.3f, 0.9f); it.vz = -dz * rn(0.1f, 0.7f) + rn(-0.3f, 0.3f)
+            it.drag = 3.5f; it.grav = 1.6f; it.max = rn(0.35f, 0.65f); it.s0 = 0.05f; it.s1 = rn(0.16f, 0.28f)
+            it.tile = i and 1; it.rot = rn(0f, 6.28f); it.spin = rn(-1f, 1f)
+            if (kind == 1) { it.r = 0.90f; it.g = 0.93f; it.b = 0.98f; it.a = 0.38f } else { it.r = 0.78f; it.g = 0.64f; it.b = 0.44f; it.a = 0.34f }
+        }
+    }
+
+    /** Soğukta ağızdan çıkan buhar. */
+    fun vapor(x: Float, y: Float, z: Float, dx: Float, dz: Float) {
+        for (i in 0 until 2) add().let {
+            it.x = x; it.y = y; it.z = z
+            it.vx = dx * rn(0.35f, 0.6f); it.vy = rn(0.05f, 0.16f); it.vz = dz * rn(0.35f, 0.6f)
+            it.drag = 1.8f; it.max = rn(0.7f, 1.1f); it.s0 = 0.03f; it.s1 = rn(0.14f, 0.22f)
+            it.tile = i and 1; it.rot = rn(0f, 6.28f); it.spin = rn(-0.6f, 0.6f)
+            it.r = 0.92f; it.g = 0.95f; it.b = 1f; it.a = 0.13f
+        }
+    }
+
     /** Vurulan yerde bir an beliren ince kan pusu; merminin gittiği yöne savrulur. */
     fun mist(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float, k: Float) {
         for (i in 0 until 3) add().let {

@@ -19,7 +19,7 @@ class Sounds {
     fun echo(kind: Int, volume: Float, pan: Float) { said.merge(101, 1, Int::plus) }
     fun water(volume: Float, pan: Float) { said.merge(102, 1, Int::plus) }
     val mek = ArrayList<Float>()
-    fun step(volume: Float) {}
+    fun step(volume: Float, ground: Int = 0) { if (ground > 0) said.merge(110 + ground, 1, Int::plus) }
     fun tail(kind: Int, indoor: Float, volume: Float) { said.merge(if (indoor > 0.5f) 51 else 50, 1, Int::plus) }
     fun medal(level: Int) { said.merge(60 + level, 1, Int::plus) }
     fun hitTick() {}
@@ -1064,6 +1064,20 @@ private fun hayatKurallari() {
         git(8f); hold(5); git(1.2f); hold(60); ok(gor && kapali && d.k == 1f, "kapi dugmesi: gorunur=$gor kapandi=$kapali yeniden=${d.k}")
         git(0f); hold(3); g.input.commands.add(Input.DOOR); hold(40); ok(d.k == 1f, "icinde durulan kapi kapanmaz")
         p.x = w.cx; p.z = w.cz; hold(2)
+    }
+    // Serbest dusus: goge bakinca uzaga suzulur, yere bakinca dik iner
+    run {
+        fun dus(bakis: Float): FloatArray {
+            p.x = w.cx; p.z = w.cz; p.y = 420f; p.vx = 0f; p.vz = 0f; p.vy = 0f; p.dive = 0f; p.glide = 0f; p.air = Hava.FALLING; p.yaw = 0.8f; p.pitch = bakis; g.input.moveX = 0f; g.input.moveY = -1f
+            val y0 = p.y; val dt = 1f / 60f
+            repeat(480) { p.hp = 100f; p.pitch = bakis; p.yaw = 0.8f; g.update(dt) }
+            val o = floatArrayOf(kotlin.math.hypot(p.x - w.cx, p.z - w.cz), y0 - p.y, kotlin.math.hypot(p.vx, p.vz), -p.vy)
+            g.input.moveY = 0f; p.air = Hava.GROUND; p.x = w.cx; p.z = w.cz; p.y = w.groundAt(w.cx, w.cz, 0.28f, 0.5f); p.vx = 0f; p.vz = 0f; p.vy = 0f; p.pitch = 0f
+            return o
+        }
+        val a = dus(0.35f); val b = dus(-0.6f); val c = dus(-1.35f)
+        println("dusus 8 sn (yol, alcalma, yatay hiz, dusme hizi): goge ${a.toList()} egik ${b.toList()} yere ${c.toList()}")
+        ok(a[0] > 200f && a[0] > b[0] * 1.6f && a[1] < b[1] && c[0] < 6f && c[1] > a[1] * 1.6f, "suzulme")
     }
     // Pencereler: disaridan iceri, iceriden disari
     run {

@@ -210,7 +210,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     """
 
-    private val FRAME = arrayOf("uL", "uIn", "uCam", "uFl", "uFlC", "uFog", "uFogC", "uGaz")
+    private val FRAME = arrayOf("uL", "uIn", "uCam", "uFl", "uFlC", "uFog", "uFogC", "uGaz", "uBul")
 
     private val FS = """
         #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -239,6 +239,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uniform vec3 uFog;
         uniform vec3 uFogC;
         uniform vec4 uGaz;
+        // Yerde gezen bulut gölgesi: kayma ve koyuluk
+        uniform vec3 uBul;
         // Fotoğraf gibi ışık (doğrusal renk, film eğrisi): 1 açık; toprak ve kum dokuları
         #ifndef GER
         uniform float uGer;
@@ -365,12 +367,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 float cl = c1.g;
                 float kuru = smoothstep(0.30, 0.42, c2.r);
                 vec3 cim = mix(c1, c1 * vec3(1.14, 1.00, 0.92), kuru) * buyuk * 0.90;
+                // Bölge kenarında çimen önce sararır, karlı yana doğru kırağı tutar
+                cim = mix(cim, vec3(dot(cim, vec3(0.42, 0.46, 0.12))) * vec3(1.42, 1.16, 0.66), smoothstep(0.02, 0.45, col6 + (c2.g - 0.33) * 0.5) * 0.85);
+                cim = mix(cim, vec3(dot(cim, vec3(0.33))) * vec3(1.02, 1.06, 1.10) + 0.05, smoothstep(0.02, 0.45, kar + (c2.g - 0.33) * 0.5) * 0.70);
                 base = cim;
                 if (col6 > 0.03) {
                     vec3 k1 = texture2D(uKum, zu * 0.71, -0.4).rgb;
                     float k2 = texture2D(uKum, zu * 0.093 + 0.21).g;
                     float dalga = sin((vW.x * 0.8 + vW.z * 0.45) * 5.0 + k2 * 60.0 + k1.g * 3.0) * 0.045;
-                    base = mix(base, k1 * vec3(0.98, 0.80, 0.56) * (0.42 + 1.02 * k2 + dalga), smoothstep(0.34, 0.66, col6 + (k1.g - 0.585) * 0.8));
+                    base = mix(base, k1 * vec3(0.98, 0.80, 0.56) * (0.42 + 1.02 * k2 + dalga), smoothstep(0.36, 0.64, col6 + (k1.g - 0.585) * 0.9 + (k2 - 0.585) * 1.6 * (1.15 - col6)));
                 }
                 // Toprak ve kum yalnız bulundukları yerde okunur
                 if (q.r > 0.06) {
@@ -385,7 +390,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     float k1 = texture2D(uKum, zu * 0.83).g;
                     float k2 = texture2D(uKum, zu * 0.107 + 0.4).g;
                     vec3 ak = vec3(0.780, 0.825, 0.890) * (0.46 + 0.50 * k1 + 0.42 * k2);
-                    base = mix(base, ak, smoothstep(0.34, 0.66, min(kar, 1.0) + (k1 - 0.585) * 0.7 - q.r * 0.42 - q.g * 0.5));
+                    base = mix(base, ak, smoothstep(0.34, 0.66, min(kar, 1.0) + (k1 - 0.585) * 0.8 + (k2 - 0.585) * 1.9 * (1.15 - min(kar, 1.0)) - q.r * 0.42 - q.g * 0.5));
                     // Donmuş göl: koyu mavi buz, beyaz çatlaklar, üstünde savrulmuş kar
                     float bz = smoothstep(0.35, 0.65, kar - 1.0 + (k2 - 0.585) * 1.4);
                     if (bz > 0.0) {
@@ -484,6 +489,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             float ndl = max(dot(n, uSun), 0.0);
             if (leaf > 0.5) ndl = clamp((dot(n, uSun) + 0.6) / 1.6, 0.0, 1.0);
             float sh = ndl > 0.0 ? ((m == 21.0 || m == 19.0 && (vW.z < -10.0 || vW.x < 0.0 || vW.x > uMapS.x)) ? 1.0 : shadow(vW + n * 0.05)) : 0.0;
+            if (uBul.z > 0.0 && sh > 0.0) {
+                vec2 q = vW.xz * 0.0135 + uBul.xy;
+                q += 0.9 * sin(q.yx * 1.3);
+                float bl = sin(q.x) * sin(q.y) + 0.35 * sin(q.x * 2.7 + q.y * 1.9);
+                sh *= 1.0 - uBul.z * smoothstep(0.15, 0.75, bl);
+            }
             vec3 sunL = vec3(1.12, 1.0, 0.83) * ndl * sh;
             vec3 col;
             #ifndef ACIK
@@ -1386,12 +1397,14 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Dev haritada sisin içinde seçilmeyen yapılar çizilmez; havadayken daha uzağı görünür
         val see = if (wideMap) (300f + 5f * max(0f, eye[1] - 6f)).coerceAtMost(470f) else 1e4f
         val see2 = see * see
+        val tall = if (wideMap && eye[1] > 60f) max(0.68f, 1f - (eye[1] - 60f) * 0.0012f) else 1f
         val tree2 = if (wideMap) see2 * 0.62f else 1e9f
         for (c in cityParts) {
             val b = c.box!!
             val dx = max(0f, max(b[0] - eye[0], eye[0] - b[3]))
             val dz = max(0f, max(b[2] - eye[2], eye[2] - b[5]))
-            val dy = max(0f, eye[1] - b[4])
+            // Yükseklik daha az sayılır: uçaktan bakınca altındaki yapılar silinmez
+            val dy = max(0f, eye[1] - b[4]) * tall
             val d2 = dx * dx + dz * dz + dy * dy
             // Uzaktaki cephelerin kabartması yerine tek düz resim çizilir (üçgen sayısı yarıya iner)
             // Eşyalar üç kademe: yakın, orta, uzak. Dürbünle bakınca kademeler uzağa kayar.
@@ -1669,7 +1682,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Kamera: ölünce yere çöker
         var eyeY = p.eyeY
         if (!p.alive) eyeY = p.y + 0.35f + (1f - p.deadT) * (p.height - 0.5f)
-        if (game.phase != Game.MENU && p.alive) eyeY += game.stepLag - game.vaultDip
+        if (game.phase != Game.MENU && p.alive) eyeY += game.stepLag
         if (game.phase != Game.MENU && p.alive && p.onGround) eyeY += sin(game.bob * 2f) * 0.025f * min(1f, p.speedNow / 3f)
         val cp = cos(p.pitch)
         var fx = sin(p.yaw) * cp
@@ -1677,6 +1690,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var fz = -cos(p.yaw) * cp
         var ex = p.x
         var ez = p.z
+        // Pencereden geçerken göz başın gerçek yolunu izler, eller ve bacaklar görünsün diye aşağı bakar
+        if (game.vaultT > 0f && p.alive && game.phase != Game.MENU) {
+            val q = game.vaultQ
+            val k = smooth((q / 0.14f).coerceIn(0f, 1f)) * (1f - smooth(((q - 0.86f) / 0.14f).coerceIn(0f, 1f)))
+            val go = Game.along(Game.VAULT_F, q) * k
+            ex += sin(p.yaw) * go
+            ez -= cos(p.yaw) * go
+            eyeY += (p.y + Game.along(Game.VAULT_H, q) - eyeY) * k
+            val a = p.pitch + (Game.along(Game.VAULT_P, q) - p.pitch) * k
+            fx = sin(p.yaw) * cos(a); fy = sin(a); fz = -cos(p.yaw) * cos(a)
+        }
         // Ölüm kamerası: öldüreni ya da izlenen takım arkadaşını dışarıdan gösterir
         val spec = if (game.phase == Game.MENU) null else game.spec
         if (spec != null) {
@@ -1714,6 +1738,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             if (wd.isle) GLES20.glUniform3f(l[5], 20f + 60f * hy + max(0f, eyeY - 60f), 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 300f, 0.75f)
             GLES20.glUniform3f(l[6], 0.74f, 0.81f, 0.90f)
             if (wd.isle) GLES20.glUniform4f(l[7], game.zone.x, game.zone.z, game.zone.r, 0.55f - 0.30f * hy) else GLES20.glUniform4f(l[7], 0f, 0f, 1e4f, 0f)
+            val bt = System.nanoTime() / 1000000L % 6283185L * 0.00004f
+            GLES20.glUniform3f(l[8], bt, bt * 0.5f, if (wd.id == World.KARAYEL) 0.42f else 0f)
         }
 
         GLES20.glUseProgram(prog)
@@ -1730,7 +1756,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
             Matrix.invertM(camWorld, 0, view, 0)
             if (p.healT > 0f) { game.gunDrawn = false; drawHealView() }
-            else if (game.vaultT > 0f) { game.gunDrawn = false; drawVaultHands() }
+            else if (game.vaultT > 0f) game.gunDrawn = false
             else if (game.nadeOut || game.throwT > 0f) { game.gunDrawn = false; drawNadeView() }
             else if (Durus.gun(p).slot == 2) { game.gunDrawn = false; drawKnifeView() }
             else if (Durus.gun(p).slot == 3) { game.gunDrawn = false; drawFists() }
@@ -1808,7 +1834,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (f.goneT > 22f || game.mode == Game.SURVIVE && f !== p && tooFar(f.x, f.z, 170f)) continue
                 // Kendi bedenin yalnızca dışarıdan bakarken görünür
                 if (f.open > 0f && f.air != Hava.IN_PLANE && inView(f.x, f.y + 3f, f.z, 6f)) drawChute(f)
-                if (f === p && spec == null) continue
+                if (f === p && spec == null && game.vaultT <= 0f) continue
                 if (f === spec && game.specInside) continue
                 if (f.air == Hava.IN_PLANE) continue
                 val b = f.doll
@@ -2141,9 +2167,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val fallen = f.doll
         if (!f.alive) { if (fallen != null) drawFallen(f, fallen); return }
         val using = f.alive && game.bomb.user === f
-        val moving = f.speedNow > 0.4f && !using && f.air == 0 && f.landT <= 0f
-        val aloft = f.alive && (f.air > 0 || f.landT > 0f)
         val over = f === game.player && game.vaultT > 0f
+        val moving = f.speedNow > 0.4f && !using && f.air == 0 && f.landT <= 0f && !over
+        val aloft = f.alive && (f.air > 0 || f.landT > 0f)
         val gun = if (over) Weapons.fist else Durus.gun(f)
         val hold = when (gun.id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; Weapons.fist.id -> if (f.prone > 0.03f) "" else "_b"; else -> "" }
         val way = if (moving) atan2(f.vx * cos(f.yaw) + f.vz * sin(f.yaw), f.vx * sin(f.yaw) - f.vz * cos(f.yaw)) else 0f
@@ -2157,7 +2183,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val sd = SIDE4[f.side4]
         val clipName = when {
             !f.alive -> f.deathClip
-            f.air == Hava.FALLING -> if (f.dive > 0.45f) "dalis" else "fall"
+            over -> "atla"
+            f.air == Hava.FALLING -> if (f.dive > 0.45f || f.glide > 0.5f) "dalis" else "fall"
             f.air == Hava.CHUTE -> if (f.low < 7f) "chute" else "glide"
             f.landT > 0f -> "land"
             f.prone > 0.97f -> (if (moving) "crawl" else "prone") + hold
@@ -2168,7 +2195,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
             else -> "idle$hold"
-        }.let { if ((f.hop || over && game.vaultQ > 0.24f) && f.alive && !aloft) "crouch$hold" else it }.let { if (using) (if (game.bomb.state == Bomb.CARRIED) "use_plant" else "use_defuse") else it }
+        }.let { if (f.hop && !over && f.alive && !aloft) "crouch$hold" else it }.let { if (using) (if (game.bomb.state == Bomb.CARRIED) "use_plant" else "use_defuse") else it }
         if (clipName != f.clip) {
             val gaitOld = GAIT_V[f.clip.substringBefore('_')] != null
             val old = soldier.clips[f.clip]
@@ -2250,9 +2277,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val a = 0.5f * f.limp
             rate *= (1f + a * f.limpSide * sin(f.animT / (soldier.clips[clipName]?.duration ?: 1f) * 6.2832f)) / sqrt(1f - a * a)
         }
-        f.animT = if (using) game.bomb.useT else if (clipName.startsWith("yat")) f.prone else if (f.air == 0 && f.landT > 0f) Hava.LAND_T - f.landT else f.animT + dt * rate
+        f.animT = if (over) game.vaultQ else if (using) game.bomb.useT else if (clipName.startsWith("yat")) f.prone else if (f.air == 0 && f.landT > 0f) Hava.LAND_T - f.landT else f.animT + dt * rate
         val clip = soldier.clips[clipName] ?: return
-        val loop = f.alive
+        val loop = f.alive && !over
         soldier.fadeClip = soldier.clips[f.prevClip]
         soldier.fadeT = f.prevT
         soldier.fadeK = if (f.fadeT > 0f && f.prevClip.isNotEmpty()) smooth(min(1f, f.fadeT / f.fadeLen)) else 0f
@@ -2279,7 +2306,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             for (i in 0 until 16) o[i] = gunMat[i] * soldier.fadeK + o[i] * (1f - soldier.fadeK)
         }
         System.arraycopy(soldier.grip, 0, gunMat, 0, 16)
-        if (busy) {
+        if (busy && !over) {
             // Namlunun bu duruştaki yüksekliği (radyan; aşağı eksi)
             durus.pose(f, dt, if (f === game.player) atan2(-gunMat[9], sqrt(gunMat[8] * gunMat[8] + gunMat[10] * gunMat[10])) else 0f)
         } else if (f.alive && f.air == Hava.CHUTE) durus.hang(f)
@@ -2292,8 +2319,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         System.arraycopy(bones, 0, keep, 0, bones.size)
         f.lastYaw = f.yaw + f.bodyOff
         f.lastAge = 0f
+        // Kendi gözünden bakarken baş çizilmez: bütün köşeleri boynun içinde toplanır
+        if (own && game.spec == null && game.phase != Game.MENU) {
+            val o = 5 * 12
+            for (i in 0..2) { val q = o + i * 4; bones[q + 3] += bones[q + 1] * 1.609f + bones[q + 2] * 0.017f - (if (i == 1) 0.02f else 0f); bones[q] = 0f; bones[q + 1] = 0f; bones[q + 2] = 0f }
+        }
         // Zıplarken bacaklar toplanır: çömelme duruşunda gövde yerinde kalır
-        f.tuck += ((if (f.hop && busy) 1f else if (over && game.vaultQ in 0.24f..0.80f) 0.55f else 0f) - f.tuck) * min(1f, dt * 11f)
+        f.tuck += ((if (f.hop && busy && !over) 1f else 0f) - f.tuck) * min(1f, dt * 11f)
 
         Matrix.setIdentityM(model, 0)
         // Bacağından vurulan biraz çöker
@@ -2301,7 +2333,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val h = if (f.air == Hava.CHUTE) 1.40f else 0.95f
             rig(f, h)
             // Dik dalış: yüzükoyun gövde baş aşağı döner
-            if (f.air == Hava.FALLING) Matrix.rotateM(model, 0, -84f * smooth(f.dive.coerceIn(0f, 1f)), 1f, 0f, 0f)
+            if (f.air == Hava.FALLING) Matrix.rotateM(model, 0, -84f * smooth(f.dive.coerceIn(0f, 1f)) - 9f * f.glide, 1f, 0f, 0f)
             if (f.air == Hava.CHUTE) {
                 Matrix.rotateM(model, 0, -f.tilt, 1f, 0f, 0f)
                 // Bez çekilince gövde aşağıda kalır, ipler gerilince yerine oturur
@@ -2324,8 +2356,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 Matrix.rotateM(model, 0, -Math.toDegrees((f.lieTilt * f.prone).toDouble()).toFloat(), 1f, 0f, 0f)
             } else f.lieTilt = 0f
             if (run > 0.01f) Matrix.rotateM(model, 0, run * 0.8f * sin(st), 0f, 0f, 1f)
-            // Pencereden geçerken gövde ellerin üstünde yana yatar, bacaklar yandan savrulur
-            if (over) { val q = sin(3.1416f * ((game.vaultQ - 0.2f) / 0.68f).coerceIn(0f, 1f)); Matrix.translateM(model, 0, 0f, 0.95f, 0f); Matrix.rotateM(model, 0, -34f * q, 0f, 0f, 1f); Matrix.rotateM(model, 0, -16f * q, 1f, 0f, 0f); Matrix.translateM(model, 0, 0f, -0.95f, 0f) }
         }
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
         drawBody(f, bones)
@@ -3539,27 +3569,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         System.arraycopy(camWorld, 0, armModel, 0, 16)
         Matrix.translateM(armModel, 0, sin(game.bob) * 0.016f * mv, -abs(cos(game.bob)) * 0.016f * mv - dip + 0.003f * sin(System.nanoTime() / 1000000L % 100000L * 0.002f), 0f)
         drawArms(clip, null, if (game.stabT > 0f) Game.PUNCH - game.stabT else 0f)
-    }
-
-    /** Pencereden geçerken iki el pervaza dayanır: gövde ellerin üstünden aşar, eller geride kalır. */
-    private fun drawVaultHands() {
-        arms.fadeK = 0f
-        val clip = arms.clips["fp_fistr"] ?: return
-        lastGun = -1
-        adsK = 0f
-        val s = game.vaultSill
-        ptIn[0] = s[0]; ptIn[1] = s[1]; ptIn[2] = s[2]; ptIn[3] = 1f
-        Matrix.multiplyMV(ptOut, 0, view, 0, ptIn, 0)
-        // Eller önce aşağıdan pervaza uzanır; gövde geçince görüşten çıkar
-        val q = game.vaultQ
-        val up = 1f - smooth((q / 0.20f).coerceIn(0f, 1f))
-        val z = min(-0.30f, ptOut[2])
-        if (ptOut[2] > 0.25f) return
-        val gone = ((ptOut[2] + 0.30f) / 0.5f).coerceIn(0f, 1f)
-        Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
-        System.arraycopy(camWorld, 0, armModel, 0, 16)
-        Matrix.translateM(armModel, 0, ptOut[0].coerceIn(-0.2f, 0.2f), max(-0.75f, ptOut[1]) + 0.131f - 0.25f * up - 0.5f * gone, max(z, -0.72f) + 0.367f)
-        drawArms(clip, null, 0f)
     }
 
     private var cookK = 0f

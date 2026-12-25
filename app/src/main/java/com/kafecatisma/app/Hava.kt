@@ -1,7 +1,7 @@
 package com.kafecatisma.app
 
 /** Uçak: düz bir çizgide uçar. Oyuncuları taşıyan ve sandığı atan aynı sınıftır. */
-class Plane(val y: Float, var speed: Float) {
+class Plane(var y: Float, var speed: Float) {
     @Volatile var on = false
     @Volatile var x = 0f
     @Volatile var z = 0f
@@ -75,7 +75,7 @@ object Hava {
     /** Uçaktan bu yarıçapın içinde atlanır; öbür kenarına gelen atılır. */
     const val JUMP_R = 57f
     const val EJECT_R = 50f
-    const val PLANE_Y = 320f
+    const val PLANE_Y = 400f
     /** Paraşütün kendiliğinden açıldığı yükseklik. */
     const val OPEN_AT = 62f
     /** Serbest düşüşün ve açık paraşütün en yüksek iniş hızı; paraşütün dolma süresi; yere inince toparlanma. */
@@ -83,6 +83,10 @@ object Hava {
     const val SINK_V = 5.4f
     /** Serbest düşüşte tam aşağı bakıp ileri basınca (baş aşağı dalış) eklenen hız. */
     const val DIVE_V = 15f
+    /** Göğe bakıp ileri basınca: düz uzanıp süzülür; yatay hızı ve düşüşünün yavaşlaması. */
+    const val GLIDE_V = 9f
+    const val GLIDE_FAR = 21f
+    const val GLIDE_UP = 7f
     /** Açık paraşütte ileri basmanın ve keskin dönüşün iniş hızına eklediği. */
     const val PUSH_V = 2.2f
     const val TURN_V = 2.0f

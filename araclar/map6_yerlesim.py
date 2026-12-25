@@ -107,9 +107,14 @@ def golu(p, L=GOL, dere=True):
     return m
 def iklim(p):
     """Kar (0..1, buz üstünde 2'ye kadar) ve çöl ağırlığı."""
-    p = f3(p); x, z = p.T; n = 6. * lk(nb_, p); v = lambda q: 20 * np.sin(q / 47 + 1) + 10 * np.sin(q / 19 + 2)
-    kar = sm(-14, 20, np.minimum(592 + v(z) - x, 566 + v(x) - z) + n); col = sm(-16, 24, np.minimum(x - 694 - v(z), z - 722 - v(x)) + n); b = golu(p, BUZ, False)
+    p = f3(p); x, z = p.T; u = x + 46 * dalga_(0, p); w = z + 46 * dalga_(1, p); n = 40 * dalga_(2, p) + 30 * dalga_(3, p); acik = lambda i, s: sm(.55, 1.5, s * dalga_(i, p) + .45 * dalga_(3, p)); b = golu(p, BUZ, False)
+    kar = sm(-105, 85, np.minimum(588 - u, 562 - w) + n) * (1 - .60 * acik(4, 1)); col = sm(-105, 85, np.minimum(u - 700, w - 728) + n) * (1 - .55 * acik(4, -1)); kar = np.maximum(kar, 1 - sm(6, 27, b))
     return np.stack([kar * (1 + (1 - sm(-3., 1.5, b + .8 * lk(ns_, p)))), col], 1)
+def _dal():   # yönü ve boyu rastgele dalgaların toplamı: hiçbir yerde düz çizgi bırakmaz
+    r = np.random.default_rng(66); L = [(150, 420), (150, 420), (60, 170), (24, 58), (70, 190)]; o = []
+    for a, b in L: k = 2 * np.pi / r.uniform(a, b, 9); t = r.uniform(0, 6.283, 9); o.append((k * np.cos(t), k * np.sin(t), r.uniform(0, 6.283, 9)))
+    return o
+DAL = _dal(); dalga_ = lambda i, p: sum(np.sin(p[:, 0] * a + p[:, 1] * b + c) for a, b, c in zip(*DAL[i])) / 2.6
 KY = 620.
 kare = lambda a, r=KY: r / (np.abs(np.cos(a)) ** 5 + np.abs(np.sin(a)) ** 5) ** .2   # köşeleri yuvarlak kare: Game.kt shore ile aynı
 def kiyi(a):
@@ -574,6 +579,9 @@ KC = (1.2, 1.24, 1.3)
 for x, z, R_, n in ((410, 540, 60, 90), (520, 190, 50, 50), (300, 420, 46, 60), (90, 380, 40, 44), (420, 100, 44, 44), (240, 200, 40, 26), (130, 610, 46, 44), (540, 500, 40, 40), (390, 300, 34, 26)): serp(x, z, R_, n, KCAM, .5, 4.2)
 for x, z, R_, n in ((300, 860, 54, 70), (440, 780, 40, 44), (120, 1010, 50, 54), (330, 1090, 50, 40), (560, 1190, 40, 34), (380, 740, 44, 46), (250, 720, 34, 26), (560, 860, 36, 32), (730, 160, 44, 40), (720, 450, 44, 44), (890, 560, 50, 44), (1040, 500, 36, 30), (1180, 500, 24, 14), (470, 1010, 30, 18)): serp(x, z, R_, n, CAM, .5, 4.2)
 bolgede(230, KCAM, .6, 13., karda); bolgede(330, AGC, .6, 12., yesilde); bolgede(70, CAM, .6, 16., yesilde); bolgede(70, AGC, .6, 9., orta_, 60.)
+gec_k = lambda k, p: (k[:, 0] > .12) & (k[:, 0] <= .62) & ~sehirde(p); gec_c = lambda k, p: (k[:, 1] > .12) & (k[:, 1] <= .76)
+bolgede(70, lambda x, z: (KCAM if r5.random() < .12 + .9 * iklim(f3([(x, z)]))[0, 0] else CAM)(x, z), .6, 11., gec_k); bolgede(26, AGC, .6, 13., lambda k, p: gec_k(k, p) & (k[:, 0] < .4)); bolgede(22, KAY, 1.6, 15., gec_k); bolgede(12, yigin6, 1.8, 18., lambda k, p: gec_k(k, p) & (k[:, 0] > .35))
+bolgede(24, AGC, .6, 16., lambda k, p: gec_c(k, p) & (k[:, 1] < .45)); bolgede(130, kuru, .5, 6., gec_c); bolgede(26, KAY, 1.6, 14., gec_c); bolgede(60, lambda x, z: cali(x, z, Y5(.35, .6)), .5, 5., gec_c)
 bolgede(90, kaktus, .5, 13., colde); bolgede(280, kuru, .5, 7., colde); bolgede(19, tepe, 6.5, 60., colde, 60.); bolgede(80, KAY, 1.6, 15., colde); bolgede(26, buzul, 5., 40., karda, 50.); bolgede(60, KAY, 1.6, 15., karda); bolgede(34, yigin6, 1.8, 20., karda); bolgede(100, KAY, 1.6, 15., yesilde)
 bolgede(520, lambda x, z: cali(x, z, Y5(.4, .7)), .5, 4., yesilde)
 for i in range(150):   # kumsaldaki kayalar
@@ -629,7 +637,7 @@ def otlar(x, z, h, k, sari, orx=0., orz=0.):
         P = np.stack([p - e, p + e, p + e + up, p - e + up], 1); u0, v0, u1, v1 = uv.T; u0, u1 = (u1, u0) if i else (u0, u1); U = np.stack([np.stack(q, 1) for q in ((u0, v1), (u1, v1), (u1, v0), (u0, v0))], 1); C = np.stack([g * .62, g * .62, g, g], 1)[..., None] * np.ones(3); V.append(np.concatenate([P, np.broadcast_to(f3((0, 1, 0)), P.shape), U, C], 2))
     V = np.stack(V, 1).reshape(-1, 11); return V, (np.arange(len(V) // 4)[:, None] * 4 + [0, 1, 2, 0, 2, 3]).ravel()
 def ot_sec(X_, hep=False):
-    G_ = agirlik(X_); y = lk(ns_, X_); b = lk(nb_, X_); m = y >= .05
+    G_ = agirlik(X_); y = lk(ns_, X_); b = lk(nb_, X_); m = y >= .20
     if not hep: m &= (G_[:, 0] <= .42) & (G_[:, 1] <= .3)
     ik = iklim(X_); m &= r6.random(len(X_)) >= np.clip(ik[:, 0] * 1.6, 0, 1); m &= r6.random(len(X_)) >= np.clip(ik[:, 1] * 1.3, 0, .955); m &= golu(X_) > .3; X, y, b = X_[m], y[m], b[m] + 3 * ik[m, 1]; return X, r6.uniform(.13, .29, len(X)) * np.where(y > .9, 1.15, 1), r6.uniform(.85, 1.1, len(X)), np.clip(b * .5, 0, 1)
 # 16 m'lik kareler: içi bomboş olanlar sekiz hazır kareden birini kullanır, ötekiler kendi otunu taşır
@@ -641,7 +649,7 @@ for i in range(80):
         gx, gz = np.meshgrid(np.arange(i * 16, i * 16 + 17, 2.), np.arange(j * 16, j * 16 + 17, 2.)); p = np.stack([gx.ravel(), gz.ravel()], 1); G_ = agirlik(p)
         ik = iklim(p)
         if ik[:, 0].min() > .7: continue
-        if ik.max() < .04 and golu(p).min() > 1. and G_[:, 0].max() < .6 and G_[:, 1].max() < .3 and IZ[j * 32:j * 32 + 32, i * 32:i * 32 + 32].sum() <= 14: KOPYA.append((('ot', int(r6.integers(OTK))), i * 16. + 8, j * 16. + 8)); kopya_ot += 1; continue
+        if ik.max() < .16 and golu(p).min() > 1. and G_[:, 0].max() < .6 and G_[:, 1].max() < .3 and IZ[j * 32:j * 32 + 32, i * 32:i * 32 + 32].sum() <= 14: KOPYA.append((('ot', int(r6.integers(OTK))), i * 16. + 8, j * 16. + 8)); kopya_ot += 1; continue
         if G_[:, 1].min() > .5: continue
         ayri.append(r6.uniform(0, 16, (int(YOG * 200), 2)) + (i * 16, j * 16))
 X_ = np.vstack(ayri); X_ = X_[~IZ[(X_[:, 1] * 2).astype(int), (X_[:, 0] * 2).astype(int)]]; X_ = X_[np.hypot(*(X_ - CX).T) < kiyi(aci(X_)) - 3]; G_ = agirlik(X_); X, h, k, sr = ot_sec(X_); V, I = otlar(X[:, 0], X[:, 1], h, k, sr); V = V.reshape(-1, 8, 11)
@@ -661,7 +669,7 @@ TEX[:] = [t for t in TEX if t[0] not in ('kar', 'karyol')]
 # ---------------- üstten harita resmi (assets/harita/karayel_ust.jpg): sol üst haritada ve büyük haritada ----------------
 from PIL import ImageFilter
 n_ = 2048; s_ = n_ / W; g_ = (np.arange(n_) + .5) / s_; X_, Z_ = np.meshgrid(g_, g_); p = np.stack([X_.ravel(), Z_.ravel()], 1); w = agirlik(p); ik_ = iklim(p); go_ = golu(p); R_ = (np.hypot(p[:, 0] - CX, p[:, 1] - CZ) - kiyi(aci(p))); f_ = gurultu(n_, 3, 40, 9).ravel()[:, None]
-c = f3((.375, .42, .235)) * (w[:, 2:] + .05 * f_); c = c * (1 - w[:, :1]) + f3((.56, .49, .37)) * (1 + .04 * f_) * w[:, :1]; k = np.minimum(ik_[:, :1], 1) * (1 - .55 * w[:, :1]); c = c * (1 - k) + f3((.86, .89, .93)) * (1 + .03 * f_) * k; k = np.clip(ik_[:, :1] - 1, 0, 1); c = c * (1 - k) + f3((.60, .77, .86)) * (1 + .05 * f_) * k; k = ik_[:, 1:2] * (1 - .45 * w[:, :1]); c = c * (1 - k) + f3((.83, .69, .45)) * (1 + .045 * f_) * k; c = c * (1 - w[:, 1:2]) + f3((.80, .73, .56)) * w[:, 1:2]; k = (1 - sm(-.8, .4, go_))[:, None]; c = c * (1 - k) + f3((.25, .52, .58)) * k; d_ = np.clip(R_ / 26, 0, 1)[:, None]; su = f3((.33, .60, .62)) * (1 - d_) + f3((.10, .29, .40)) * d_; k = sm(1.2, 2.6, R_)[:, None]; c = c * (1 - k) + su * k; k = (np.abs(R_ - 2.6) < .5)[:, None] * .5; c = c * (1 - k) + k * .95
+c = f3((.375, .42, .235)) * (w[:, 2:] + .05 * f_); c = c * (1 - w[:, :1]) + f3((.56, .49, .37)) * (1 + .04 * f_) * w[:, :1]; k = sm(.30, .70, np.minimum(ik_[:, :1], 1) + .22 * f_) * (1 - .55 * w[:, :1]); c = c * (1 - .30 * sm(.03, .5, ik_[:, :1])) + f3((.62, .63, .58)) * .30 * sm(.03, .5, ik_[:, :1]); c = c * (1 - k) + f3((.86, .89, .93)) * (1 + .03 * f_) * k; k = np.clip(ik_[:, :1] - 1, 0, 1); c = c * (1 - k) + f3((.60, .77, .86)) * (1 + .05 * f_) * k; k = .6 * sm(.03, .5, ik_[:, 1:2]); c = c * (1 - k) + f3((.56, .52, .30)) * (1 + .05 * f_) * k; k = sm(.32, .68, ik_[:, 1:2] + .22 * f_) * (1 - .45 * w[:, :1]); c = c * (1 - k) + f3((.83, .69, .45)) * (1 + .045 * f_) * k; c = c * (1 - w[:, 1:2]) + f3((.80, .73, .56)) * w[:, 1:2]; k = (1 - sm(-.8, .4, go_))[:, None]; c = c * (1 - k) + f3((.25, .52, .58)) * k; d_ = np.clip(R_ / 26, 0, 1)[:, None]; su = f3((.33, .60, .62)) * (1 - d_) + f3((.10, .29, .40)) * d_; k = sm(1.2, 2.6, R_)[:, None]; c = c * (1 - k) + su * k; k = (np.abs(R_ - 2.6) < .5)[:, None] * .5; c = c * (1 - k) + k * .95
 a_ = asf(p)[:, None]; k = 1 - sm(-.25, .1, a_); c = c * (1 - k) + f3((.36, .36, .37)) * k; k = ((a_ > -.35) & (a_ < -.05)) * .35; c = c * (1 - k) + k * .9
 im = Image.fromarray((np.clip(c, 0, 1).reshape(n_, n_, 3) * 255).astype('u1')); gol = Image.new('L', im.size); gd = ImageDraw.Draw(gol); ds = ImageDraw.Draw(im); q_ = lambda *b: tuple(v * s_ for v in b)
 AGC_ = [((b[0] + b[3]) / 2, (b[2] + b[5]) / 2, b[4]) for b in SOL if .335 < b[3] - b[0] < .345 and b[1] == 0 and 3.2 < b[4] < 7]; CTR = [(min(a, c_), min(b, d), max(a, c_), max(b, d)) for a, b, c_, d in [((q[0], q[1], q[2], q[3]) if not q[6] else (q[1], q[0], q[3], q[2])) for q in CATI]]
@@ -680,3 +688,8 @@ for q, o in zip(CTR, CATI):
 for q in DUZW: k = Y6(.9, 1.08); c1 = tuple(int(v * k) for v in ((196, 170, 130) if iklim(f3([(q[0], q[1])]))[0, 1] > .5 else (168, 166, 162))); ds.rectangle(q_(*q), fill=c1, outline=tuple(int(v * .72) for v in c1), width=2)
 for x, z, h in AGC_: r = 1.9 if h < 4.6 else 1.6; k = Y6(.8, 1.15); ds.ellipse(q_(x - r, z - r, x + r, z + r), fill=(int(52 * k), int(78 * k), int(40 * k))); kr_ = iklim(f3([(x, z)]))[0, 0] > .5; ds.ellipse(q_(x - r * .4, z - r * .7, x + r * .7, z + r * .3), fill=(200, 210, 222) if kr_ else (int(72 * k), int(100 * k), int(52 * k)))
 im.filter(ImageFilter.GaussianBlur(.6)).save(A + '/harita/karayel_ust.jpg', quality=88)
+
+# ---------------- ayağın altındaki yer (5 m kareler): '.' sert, k kar, c kum, o çimen ve toprak ----------------
+g_ = (np.arange(256) + .5) * 5.; X_, Z_ = np.meshgrid(g_, g_); p = np.stack([X_.ravel(), Z_.ravel()], 1); q_k = iklim(p); q_a = agirlik(p); t_ = np.where(q_k[:, 0] > 1.5, '.', np.where((q_k[:, 0] > .5) & (q_a[:, 1] < .5), 'k', np.where((q_k[:, 1] > .5) | (q_a[:, 1] > .5), 'c', 'o'))); t_[asf(p) < .3] = '.'
+for a, b, c, d in ODA: t_[(p[:, 0] > a) & (p[:, 0] < c) & (p[:, 1] > b) & (p[:, 1] < d)] = '.'
+YERTUR = [''.join(t_[i * 256:i * 256 + 256]) for i in range(256)]; print('yer', {k: int((t_ == k).sum()) for k in '.kco'})

@@ -202,6 +202,9 @@ class Fighter {
     var hop = false
     var fullRun = false
     var tuck = 0f
+    /** Havada düz uzanıp ileri süzülme 0..1. */
+    var glide = 0f
+    var vaporT = 0f
     /** Ağrı kesicinin henüz vermediği can. */
     var regen = 0f
     var gasT = 0f
@@ -576,7 +579,15 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val TAKE_R = 1.9f
         /** Kendiliğinden toplama uzaklığı, pencereden geçme ve kapıyı açıp binme süresi. */
         const val AUTO_R = 1.45f
-        const val VAULT = 0.86f
+        const val VAULT = 1.10f
+        // Pencereden geçişin yolu (araclar/tirmanma.py): ayakların pervaza uzaklığı; başın ayaklardan yüksekliği ve önde oluşu; bakış
+        val VAULT_Z = floatArrayOf(0.528f, 0.506f, 0.463f, 0.433f, 0.402f, 0.355f, 0.296f, 0.218f, 0.124f, 0.030f, -0.069f, -0.174f, -0.282f, -0.393f, -0.496f, -0.579f, -0.642f, -0.695f, -0.720f)
+        val VAULT_H = floatArrayOf(1.630f, 1.595f, 1.520f, 1.454f, 1.403f, 1.470f, 1.585f, 1.644f, 1.681f, 1.700f, 1.711f, 1.718f, 1.713f, 1.638f, 1.496f, 1.313f, 1.224f, 1.269f, 1.300f)
+        val VAULT_F = floatArrayOf(0.139f, 0.192f, 0.292f, 0.375f, 0.440f, 0.461f, 0.466f, 0.479f, 0.486f, 0.498f, 0.515f, 0.510f, 0.478f, 0.448f, 0.420f, 0.405f, 0.380f, 0.288f, 0.219f)
+        val VAULT_P = floatArrayOf(0f, -0.35f, -0.75f, -0.98f, -1.05f, -1.05f, -1.04f, -1.02f, -0.99f, -0.95f, -0.90f, -0.84f, -0.76f, -0.66f, -0.52f, -0.36f, -0.20f, -0.07f, 0f)
+        /** Pervazın kliple aynı olan yüksekliği. */
+        const val VAULT_S = 0.883f
+        fun along(a: FloatArray, t: Float): Float { val q = t.coerceIn(0f, 1f) * (a.size - 1); val i = min(a.size - 2, q.toInt()); return a[i] + (a[i + 1] - a[i]) * (q - i) }
         const val ROUNDS = 10
         const val HALF = 5
         const val BOMB_ROUND = 120f
@@ -1210,6 +1221,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.tilt = 0f
         f.tiltV = 0f
         f.dive = 0f
+        f.glide = 0f
         f.yawV = 0f
         f.steer = 0f
         f.brake = 0f
@@ -1402,6 +1414,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         for (t in tracers) t.life -= dt
         tracers.removeAll { it.life <= 0f }
         for (i in impacts) i.life -= dt
+        // Karlı bölgede nefes buharı: koşunca sıklaşır
+        if (world.id == World.KARAYEL && phase != MENU) for (f in fighters) {
+            if (!f.alive || f.air > 0 || f.car != null) continue
+            f.vaporT -= dt * (if (f.speedNow > 3.4f) 2f else 1f)
+            if (f.vaporT > 0f) continue
+            f.vaporT = 2.6f + Random.nextFloat() * 0.8f
+            if (earDist(f.x, f.z) < 14f && world.under(f.x, f.z, f.y) == 1) { val s = sin(f.yaw); val c = cos(f.yaw); fx.vapor(f.x + s * 0.32f, f.eyeY - 0.10f, f.z - c * 0.32f, s, -c) }
+        }
         impacts.removeAll { it.life <= 0f }
 
         when (phase) {
@@ -2473,7 +2493,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val fast = p.speedNow > 2.4f
             if (p.stepDist > (if (p.speedNow > 3.4f) 1.38f else if (fast) 1.06f else 0.9f)) {
                 p.stepDist = 0f
-                sounds.step(if (fast) 0.32f else 0.13f)
+                val on = world.under(p.x, p.z, p.y)
+                sounds.step((if (fast) 0.32f else 0.13f) * (if (on == 0) 1f else 1.15f), on)
+                if (fast) fx.kick(p.x, p.y, p.z, sin(p.yaw), -cos(p.yaw), on)
             }
         }
         crawlSound(p, dt)
@@ -2694,7 +2716,6 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Basamakta gözün sıçramaması için: ayak bir anda yükselince göz arkadan yetişir. */
     var stepLag = 0f
     /** Pencerede eller dayanırken gözün hafifçe alçalması. */
-    var vaultDip = 0f
 
     private fun moveBody(f: Fighter, dt: Float) {
         if (f === player) stepLag *= exp(-dt * 11f)
@@ -3928,6 +3949,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     private fun startDrop() {
         lift.speed = world.planeV
+        lift.y = world.planeY
         lift.launch(world.cx, world.cz, Random.nextFloat() * 6.2832f, world.edge + 8f, world.edge + 160f)
         val taken = ArrayList<FloatArray>()
         for (f in fighters) {
@@ -4015,7 +4037,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.vy = 0f
             f.airYaw = lift.yaw
             f.leanVF = 160f
-            if (f === player) { canopySound = 0f; sounds.wind(0.8f); windSound = 0.7f; showMsg("Yönünü yürüme düğmesiyle ver") }
+            if (f === player) { canopySound = 0f; sounds.wind(0.8f); windSound = 0.7f; showMsg("İleri it: göğe bak uzağa süzül, yere bak dik dal") }
         } else if (f.air == Hava.FALLING) openChute(f)
     }
 
@@ -4033,7 +4055,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     /** Havadaki hareket: (wx, wz) istenen yön, boyu en çok 1. dive: düşüşte baş aşağı dik dalış, paraşütte ileri yüklenme (0..1), brake: frenleme. */
-    private fun airMove(f: Fighter, wx: Float, wz: Float, dt: Float, dive: Float = 0f, brake: Float = 0f) {
+    private fun airMove(f: Fighter, wx: Float, wz: Float, dt: Float, dive: Float = 0f, brake: Float = 0f, glide: Float = 0f) {
         if (f.air == Hava.IN_PLANE) {
             f.x = lift.x
             f.z = lift.z
@@ -4045,7 +4067,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             return
         }
         val chute = f.air == Hava.CHUTE
-        val top = if (chute) 9.5f else 15f
+        f.glide += ((if (chute) 0f else glide) - f.glide) * min(1f, 2.6f * dt)
+        // Göğe bakıp ileri yüklenen düz uzanır: yavaş düşer, çok uzağa gider (büyük haritada daha da hızlı)
+        val top = if (chute) 9.5f else 15f + (if (mode == SURVIVE) Hava.GLIDE_FAR else Hava.GLIDE_V) * f.glide
         val k = min(1f, (if (chute) 1.7f else 1.5f + 1.5f * dive) * dt)
         f.vx += (wx * top - f.vx) * k
         f.vz += (wz * top - f.vz) * k
@@ -4060,7 +4084,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         } else {
             // Baş aşağı dalışta hava direnci azalır; doğrulunca yeniden yavaşlar
             f.dive += (dive - f.dive) * min(1f, 3.2f * dt)
-            val end = Hava.FALL_V + Hava.DIVE_V * f.dive
+            val end = Hava.FALL_V + Hava.DIVE_V * f.dive - Hava.GLIDE_UP * f.glide
             f.vy = if (f.vy < -end) f.vy + (-end - f.vy) * min(1f, 1.6f * dt) else max(-end, f.vy - 9.8f * dt)
         }
         lean(f, chute, top, dt)
@@ -4093,7 +4117,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         val fw = (f.vx * sin(f.airYaw) - f.vz * cos(f.airYaw)) / top
         val rt = (f.vx * cos(f.airYaw) + f.vz * sin(f.airYaw)) / top
-        val tf = if (chute) fw * 5f + f.dive * 9f - f.brake * 12f else (if (fw > 0f) fw * 30f else fw * 26f) * (1f - f.dive)
+        val tf = if (chute) fw * 5f + f.dive * 9f - f.brake * 12f else (if (fw > 0f) fw * (30f - 16f * f.glide) else fw * 26f) * (1f - f.dive)
         val tr = if (chute) rt * 6f + rate * 23f + f.steer * 9f else (rt * 34f + rate * 10f) * (1f - 0.7f * f.dive)
         val w = if (chute) 2.6f else 4.5f
         val z = if (chute) 0.45f else 0.7f
@@ -4216,7 +4240,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             // Tam aşağı bakıp ileri basınca baş aşağı, dimdik dalar: yana gitmez, çok daha hızlı düşer
             val dive = (-my).coerceIn(0f, 1f) * ((-p.pitch - 0.85f) / 0.35f).coerceIn(0f, 1f)
             val go = 1f - dive
-            airMove(p, (cos(p.yaw) * mx - fx0 * my) * go, (sin(p.yaw) * mx - fz0 * my) * go, dt, dive)
+            // Bakış ufka ve göğe kalktıkça gövde düzleşir, var gücüyle ileri gider
+            val glide = (-my).coerceIn(0f, 1f) * ((p.pitch + 0.40f) / 0.45f).coerceIn(0f, 1f)
+            airMove(p, (cos(p.yaw) * mx - fx0 * my) * go, (sin(p.yaw) * mx - fz0 * my) * go, dt, dive, 0f, glide)
         }
         input.fire = false
         input.aim = false
@@ -4230,7 +4256,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         windSound -= dt
         if (p.air != Hava.IN_PLANE && p.air != Hava.GROUND && windSound <= 0f) {
             windSound = 0.75f
-            sounds.wind(if (p.air == Hava.FALLING) 0.35f + min(0.65f, -p.vy / 38f) else 0.2f + 0.35f * max(1f - p.open, max(p.dive * 0.5f, min(1f, abs(p.yawV)) * 0.6f)))
+            sounds.wind(if (p.air == Hava.FALLING) 0.35f + min(0.65f, sqrt(p.vy * p.vy + p.vx * p.vx + p.vz * p.vz) / 40f) else 0.2f + 0.35f * max(1f - p.open, max(p.dive * 0.5f, min(1f, abs(p.yawV)) * 0.6f)))
         }
     }
 
@@ -5085,24 +5111,28 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val was = vaultQ
         vaultT = max(0f, vaultT - dt)
         val t = vaultQ
-        // Önce eller pervaza uzanır ve gövde çöker; sonra kollar iter, gövde üstünden aşar
-        val m = ((t - 0.22f) / 0.66f).coerceIn(0f, 1f)
-        val k = m * m * (3f - 2f * m)
-        val x = va[0] + (vb[0] - va[0]) * k
-        val z = va[2] + (vb[2] - va[2]) * k
+        fun ease(a: Float, b: Float): Float { val u = ((t - a) / (b - a)).coerceIn(0f, 1f); return u * u * (3f - 2f * u) }
+        // Eller pervaza uzanır, sağ ayak pervaza basar, gövde eğilip aşar, sol bacak içeri çekilir (klip: "atla")
+        val alongX = abs(sin(vaultYaw)) > 0.5f
+        val from = if (alongX) abs(vaultSill[0] - va[0]) else abs(vaultSill[2] - va[2])
+        val to = if (alongX) abs(vb[0] - vaultSill[0]) else abs(vb[2] - vaultSill[2])
+        val s = along(VAULT_Z, t) + (from - VAULT_Z[0]) * (1f - ease(0f, 0.20f)) - (to + VAULT_Z[VAULT_Z.size - 1]) * ease(0.68f, 1f)
+        val k = ease(0f, 0.22f)
+        val x = if (alongX) vaultSill[0] - sin(vaultYaw) * s else va[0] + (vaultSill[0] - va[0]) * k
+        val z = if (alongX) va[2] + (vaultSill[2] - va[2]) * k else vaultSill[2] + cos(vaultYaw) * s
         p.vx = (x - p.x) / max(dt, 0.004f)
         p.vz = (z - p.z) / max(dt, 0.004f)
         p.x = x
         p.z = z
-        if (t < 0.5f) p.yaw += angDiff(vaultYaw, p.yaw) * min(1f, dt * 7f)
-        val up = ((t - 0.20f) / 0.32f).coerceIn(0f, 1f)
-        val down = ((t - 0.68f) / 0.32f).coerceIn(0f, 1f)
-        p.y = if (t < 0.68f) va[1] + (vaultTop - va[1]) * up * (2f - up) else vaultTop + (vb[1] - vaultTop) * down * down
-        // Kendini içeri atarken bakış biraz yana yatar ve öne eğilir
-        val lean = sin(PI.toFloat() * ((t - 0.18f) / 0.7f).coerceIn(0f, 1f))
-        viewRoll = -0.13f * lean
-        vaultDip = 0.10f * (sin(PI.toFloat() * (t / 0.3f).coerceIn(0f, 1f)))
-        if (was < 0.20f && t >= 0.20f) { sounds.thud(0.35f); buzz(18, 80) }
+        if (t < 0.7f) p.yaw += angDiff(vaultYaw, p.yaw) * min(1f, dt * 11f)
+        // Klip pervazı hep aynı yükseklikte sayar; alçak ya da yüksek pervazda beden o kadar kayar
+        val mid = vaultSill[1] - 0.03f - VAULT_S
+        p.y = va[1] + (mid - va[1]) * ease(0.10f, 0.34f) + (vb[1] - mid) * ease(0.64f, 0.92f)
+        // Ağırlık önce bir kola, sonra öbürüne biner
+        viewRoll = 0.09f * sin(PI.toFloat() * ((t - 0.16f) / 0.40f).coerceIn(0f, 1f)) - 0.07f * sin(PI.toFloat() * ((t - 0.56f) / 0.34f).coerceIn(0f, 1f))
+        if (was < 0.14f && t >= 0.14f) { sounds.thud(0.35f); buzz(18, 80) }
+        if (was < 0.44f && t >= 0.44f) sounds.step(0.28f)
+        if (was < 0.86f && t >= 0.86f) { sounds.step(0.4f); sounds.thud(0.3f); buzz(22, 90) }
         p.vy = 0f
         p.onGround = false
         p.crouch += (1f - p.crouch) * min(1f, dt * 16f)
@@ -5111,12 +5141,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         tpSwitch()
         tpSight()
         if (vaultT > 0f) return
-        vaultDip = 0f
         // Sırttaki silahını yeniden eline alır
         if (!p.melee) { p.held = Weapons.fist; tickDraw(p, 0f) }
         p.vx = p.vx.coerceIn(-2f, 2f)
         p.vz = p.vz.coerceIn(-2f, 2f)
-        sounds.step(0.4f)
     }
 
     private fun lookAround() {
@@ -5966,7 +5994,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (b.stepDist > 1.38f) {
                 b.stepDist = 0f
                 val dToP = earDist(b.x, b.z)
-                if (dToP < 20f) sounds.step((1f - dToP / 20f) * 0.9f)
+                if (dToP < 45f) {
+                    val on = world.under(b.x, b.z, b.y)
+                    if (dToP < 20f) sounds.step((1f - dToP / 20f) * 0.9f, on)
+                    fx.kick(b.x, b.y, b.z, b.vx * 0.2f, b.vz * 0.2f, on)
+                }
             }
         }
     }
@@ -6464,7 +6496,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         crawlSound(f, dt)
         if (f.speedNow > 2.2f && f.crouch < 0.5f && f.onGround) {
             f.stepDist += dist(f.x, f.z, x0, z0)
-            if (f.stepDist > 1.5f) { f.stepDist = 0f; val q = earDist(f.x, f.z); if (q < 20f) sounds.step((1f - q / 20f) * 0.9f) }
+            if (f.stepDist > 1.5f) { f.stepDist = 0f; val q = earDist(f.x, f.z); if (q < 20f) sounds.step((1f - q / 20f) * 0.9f, world.under(f.x, f.z, f.y)) }
         }
     }
 

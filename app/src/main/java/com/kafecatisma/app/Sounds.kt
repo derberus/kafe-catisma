@@ -188,6 +188,11 @@ class Sounds(context: Context) {
     /** Uçak ve rüzgâr kısa parçalar hâlinde art arda çalınır; uçları yumuşaktır, birbirine karışır. */
     fun plane(volume: Float) { pool.play(planeId, volume, volume, 1, 0, 1f) }
     fun wind(volume: Float) { pool.play(windId, volume, volume, 1, 0, 0.92f + Random.nextFloat() * 0.16f) }
+    // Karda, kumda ve otta adım (araclar/build_zemin_ses.py)
+    private val softIds = intArrayOf(
+        pool.load(context, R.raw.s_kar_1, 1), pool.load(context, R.raw.s_kar_2, 1), pool.load(context, R.raw.s_kar_3, 1),
+        pool.load(context, R.raw.s_kum_1, 1), pool.load(context, R.raw.s_kum_2, 1), pool.load(context, R.raw.s_kum_3, 1),
+        pool.load(context, R.raw.s_cim_1, 1), pool.load(context, R.raw.s_cim_2, 1), pool.load(context, R.raw.s_cim_3, 1))
     // Gerçek branda kaydından (araclar/build_gercek.py; Huggy13ear, CC BY 4.0): gergin paraşüt bezi ve yere sürtünen üniforma
     private val canopyIds = intArrayOf(pool.load(context, R.raw.s_branda_1, 1), pool.load(context, R.raw.s_branda_2, 1), pool.load(context, R.raw.s_branda_3, 1))
     private val crawlIds = intArrayOf(pool.load(context, R.raw.s_surun_1, 1), pool.load(context, R.raw.s_surun_2, 1), pool.load(context, R.raw.s_surun_3, 1))
@@ -377,9 +382,11 @@ class Sounds(context: Context) {
     /** Kafadan ve üst üste öldürme (1..3). */
     fun medal(level: Int) { pool.play(medalIds[(level - 1).coerceIn(0, 2)], 0.85f, 0.85f, 4, 0, 1f) }
 
-    fun step(volume: Float) {
+    /** Adım; ground: World.under (0 sert, 1 kar, 2 kum, 3 çimen). */
+    fun step(volume: Float, ground: Int = 0) {
         val v = volume.coerceIn(0f, 1f)
         if (v < 0.02f) return
+        if (ground in 1..3) { pool.play(softIds[(ground - 1) * 3 + Random.nextInt(3)], v, v, 0, 0, 0.92f + Random.nextFloat() * 0.16f); return }
         pool.play(stepIds[Random.nextInt(stepIds.size)], v, v, 0, 0, 0.9f + Random.nextFloat() * 0.2f)
     }
     fun hitTick() { pool.play(tickId, 0.8f, 0.8f, 2, 0, 1f) }

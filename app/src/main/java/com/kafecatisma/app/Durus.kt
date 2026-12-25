@@ -86,19 +86,7 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         }
         l[0] = lx; l[1] = ly; l[2] = lz
         var fast = 15f
-        if (own && game.vaultT > 0f) {
-            // Pencere: eller pervaza dayanır, gövde öne eğilip üstünden aşar
-            val s = game.vaultSill
-            val dx = s[0] - f.x; val dz = s[2] - f.z
-            val go = dx * sin(f.yaw) - dz * cos(f.yaw)
-            val y = s[1] - f.y - 1.28f + 0.30f * smooth(((game.vaultQ - 0.24f) / 0.3f).coerceIn(0f, 1f))
-            val k = smooth((game.vaultQ / 0.18f).coerceIn(0f, 1f)) * (1f - smooth(((game.vaultQ - 0.60f) / 0.22f).coerceIn(0f, 1f)))
-            soldier.aimA = 0f
-            soldier.bendE += 0.45f * k
-            aimAt(l, -0.17f, y, -go.coerceIn(-0.1f, 0.55f), k)
-            aimAt(r, 0.17f, y, -go.coerceIn(-0.1f, 0.55f), k)
-            fast = 30f
-        } else if (sw) { who = f; soldier.act = swapAct }
+        if (sw) { who = f; soldier.act = swapAct }
         else if (f.drawT > f.inT && f.rack) {
             // Kurma kolu: el uzanır, çeker, bırakır
             val w = f.weapon
