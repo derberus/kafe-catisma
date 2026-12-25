@@ -2476,7 +2476,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun drawMiniMap(c: Canvas) {
-        if (survive) { sv.drawMini(c); miniArea.set(sv.mini); return }
+        if (survive) { sv.drawMini(c); miniArea.set(sv.mini.left, sv.mini.top, sv.mini.right, sv.mini.bottom); return }
         val k = min(10f, 290f / game.world.W)
         val ox = 20f
         val oy = 95f

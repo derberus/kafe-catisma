@@ -163,7 +163,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         c.drawCircle(x, y, r + 2.5f, fill)
         fill.color = Color.rgb(240, 130, 20)
         c.drawCircle(x, y, r, fill)
-        font.clearShadowLayer()
+        font.setShadowLayer(0f, 0f, 0f, 0)
         say(c, "1", x, y + r * 0.52f, r * 1.5f, Color.WHITE, Paint.Align.CENTER)
         font.setShadowLayer(3f, 0f, 1f, Color.BLACK)
     }

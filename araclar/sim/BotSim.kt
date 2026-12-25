@@ -1034,7 +1034,7 @@ private fun hayatKurallari() {
     ok(w.id == World.KARAYEL && g.fighters.size == 50 && g.phase == Game.LIVE && p.air == Hava.IN_PLANE, "50 kisi ucakta")
     ok(g.fighters.all { it.primary == null && it.side === Weapons.fist && it.ammo.sum() == 0 && it.meds.sum() == 0 && it.helmet == 0 && it.vest == 0 && it.bag == 0 && it.nades.sum() == 0 }, "herkes yalniz kiyafetli")
     println("DBG hayat yerde silah=${g.drops.size} malzeme=${g.meds.size} " + (0 until Hayatta.KINDS).joinToString(" ") { k -> "$k:${g.meds.count { it.kind == k }}" } + " | " + g.drops.groupingBy { it.w.name }.eachCount())
-    fun hold(n: Int, each: () -> Unit = {}) = repeat(n) { for (f in g.fighters) if (f !== p) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.hp = 100f; f.vy = 0f }; p.hp = 100f; p.air = 0; g.update(dt); each() }
+    fun hold(n: Int, each: () -> Unit = {}) = repeat(n) { for (f in g.fighters) if (f !== p) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.hp = 100f; f.vy = 0f }; p.hp = 100f; p.air = 0; g.phaseT = 600f; g.update(dt); each() }
     p.air = 0; p.landT = 0f; g.input.moveY = 0f
     // Her kapidan iki yone gecilir
     var gecti = 0; val kaldi = ArrayList<String>(); var acan = 0
@@ -1069,6 +1069,7 @@ private fun hayatKurallari() {
         val o = say(); yanina(q.x, q.y, q.z); al(q); ok(say() > o, "alindi: ${Hayatta.label(k, 1)} ($o -> ${say()})")
     }
     // Araclar
+    g.zone.fixed(w.cx, w.cz, 400f)
     for (a in g.cars) {
         val kind = Arac.NAMES[a.kind]
         p.x = a.x + kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z + kotlin.math.sin(a.yaw) * (a.half + 0.75f); p.y = w.groundAt(p.x, p.z, 0.3f, a.y + 0.5f); hold(4)
@@ -1096,7 +1097,7 @@ private fun hayatMaclari() {
         val p = g.player; var t = 0f; var next = 60f; val egri = ArrayList<String>(); var guard = 0; val dead = HashSet<Fighter>(); var gaz = 0; var araba = 0; var stuck = 0; var samples = 0; val pos = HashMap<Fighter, FloatArray>(); val still = HashMap<String, Int>(); var ns = 0L; var ilk = -1f; var enUzun = 0L; var dis = 0f; var top = 0f
         while (g.phase == Game.LIVE && guard++ < 40000) {
             // Oyuncu olmesin: alanin ortasinda, havada asili durur
-            p.hp = 100f; p.air = 0; p.x = g.zone.x; p.z = g.zone.z; p.y = 60f; p.vy = 0f; p.vx = 0f; p.vz = 0f; p.landT = 0f
+            p.hp = 100f; p.protT = 5f; p.air = 0; p.x = g.zone.x; p.z = g.zone.z; p.y = 60f; p.vy = 0f; p.vx = 0f; p.vz = 0f; p.landT = 0f
             val s0 = System.nanoTime(); g.update(dt); val s1 = System.nanoTime() - s0; ns += s1; enUzun = maxOf(enUzun, s1); t += dt
             for (f in g.fighters) { if (f.ai == null) continue; if (!f.alive) { if (dead.add(f)) { if (ilk < 0f) ilk = t; if (f.gasT > 0f) gaz++ }; continue }; if (f.air == 0) { top += dt; if (f.gasT > 0f) dis += dt } }
             if (guard % 150 == 0) for (f in g.fighters) { val s = f.ai ?: continue; if (!f.alive || f.air > 0) { pos.remove(f); continue }; val o = pos[f]; if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f && f.healT <= 0f && f.takeT <= 0f) { stuck++; still.merge("${(f.x / 4).toInt() * 4},${(f.z / 4).toInt() * 4}", 1, Int::plus) } }; pos[f] = floatArrayOf(f.x, f.z) }
