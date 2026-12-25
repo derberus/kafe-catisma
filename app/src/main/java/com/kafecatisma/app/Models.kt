@@ -25,7 +25,7 @@ class TexModel(val parts: List<Part>, val bitmap: Bitmap) {
 }
 
 /** Sokak parçası. flag: 0 düz, 1 yaprak (delikli), 2 ışıklı. */
-class CityPart(val tex: String, val flag: Int, var data: java.nio.Buffer?, val count: Int, var index: java.nio.Buffer? = null, val box: FloatArray? = null) {
+class CityPart(val tex: String, val flag: Int, var data: java.nio.Buffer?, val count: Int, var index: java.nio.Buffer? = null, val box: FloatArray? = null, val org: Float = 0f) {
     var vbo = 0
     /** Sıralı üçgen listesi (büyük harita); yoksa 0. */
     var ibo = 0
@@ -544,7 +544,8 @@ object ModelLoader {
                 b.position(0)
                 return b
             }
-            i32()
+            // CTY3: konumlar haritanın ortasına göre saklanır
+            val org = if (i32() == 0x33595443) f32() else 0f
             return List(i32()) {
                 val name = ByteArray(i32())
                 s.readFully(name)
@@ -554,7 +555,7 @@ object ModelLoader {
                 val ni = i32()
                 val v = direct(nv * 24)
                 val x = direct((ni + ni % 2) * 2)
-                CityPart(String(name), flag, v, ni, x, bounds).also { up(it); it.data = null; it.index = null }
+                CityPart(String(name), flag, v, ni, x, bounds, if (flag in 5..7) 0f else org).also { up(it); it.data = null; it.index = null }
             }
         }
     }

@@ -844,10 +844,16 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
         skyTex = load("sky", "sky2.jpg", false)
         // Zehirli Ada fotoğraf gibi ışıklanır: toprak ve kum dokuları 3. ve 4. birimde durur
-        val real = world.id == World.ADA
+        val real = world.isle
         val topTex = load("toprak5", "toprak5.jpg")
         val kumTex = load("kum5", "kum5.jpg")
         cityParts = ModelLoader.loadCity(app, CITY[world.id]) { give(it) }.toTypedArray()
+        cityOrder = arrayOfNulls(cityParts.size)
+        cityN = 0
+        val og = cityParts.firstOrNull { it.org != 0f }?.org ?: 0f
+        Matrix.setIdentityM(small200, 0)
+        Matrix.translateM(small200, 0, og, 0f, og)
+        Matrix.scaleM(small200, 0, 0.005f, 0.005f, 0.005f)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         aoTex = makeAo(world)
         mapTex.add(aoTex)
@@ -1021,31 +1027,40 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     /** Kuş bakışı köşe karartması: her noktadan çevredeki duvarların göğü ne kadar kapattığı (25 cm aralık). */
     private fun makeAo(world: World): Int {
-        val w = (world.W * 4f).toInt()
-        val h = (world.D * 4f).toInt()
+        // Dev haritada yarım metre aralık
+        val s = if (world.W > 200f) 2f else 4f
+        val w = (world.W * s).toInt()
+        val h = (world.D * s).toInt()
         val hg = FloatArray(w * h)
         for (b in world.solids) {
             if (b.y0 > 1.5f || b.y1 < 0.3f) continue
-            val i0 = (b.x0 * 4f).toInt().coerceIn(0, w - 1)
-            val i1 = (b.x1 * 4f - 0.01f).toInt().coerceIn(0, w - 1)
-            val j0 = (b.z0 * 4f).toInt().coerceIn(0, h - 1)
-            val j1 = (b.z1 * 4f - 0.01f).toInt().coerceIn(0, h - 1)
+            val i0 = (b.x0 * s).toInt().coerceIn(0, w - 1)
+            val i1 = (b.x1 * s - 0.01f).toInt().coerceIn(0, w - 1)
+            val j0 = (b.z0 * s).toInt().coerceIn(0, h - 1)
+            val j1 = (b.z1 * s - 0.01f).toInt().coerceIn(0, h - 1)
             for (j in j0..j1) for (i in i0..i1) hg[j * w + i] = max(hg[j * w + i], b.y1)
         }
         val dist = floatArrayOf(0.3f, 0.7f, 1.4f, 2.8f, 5.5f)
         val px = ByteBuffer.allocateDirect(w * h).order(ByteOrder.nativeOrder())
+        // Bakılan yerler baştan hesaplanır; çevresi boş nokta hemen geçilir
+        val ox = IntArray(60)
+        val oz = IntArray(60)
+        for (k in 0 until 60) {
+            val a = k / 5 * 0.5236f + 0.2f
+            ox[k] = kotlin.math.floor(cos(a) * dist[k % 5] * s + 0.5f).toInt()
+            oz[k] = kotlin.math.floor(sin(a) * dist[k % 5] * s + 0.5f).toInt()
+        }
         for (j in 0 until h) for (i in 0 until w) {
             var open = 0f
             for (k in 0 until 12) {
-                val a = k * 0.5236f + 0.2f
-                val ca = cos(a)
-                val sa = sin(a)
                 var hor = 0f
-                for (r in dist) {
-                    val x = (i + ca * r * 4f + 0.5f).toInt()
-                    val z = (j + sa * r * 4f + 0.5f).toInt()
+                for (d in 0 until 5) {
+                    val x = i + ox[k * 5 + d]
+                    val z = j + oz[k * 5 + d]
                     if (x < 0 || z < 0 || x >= w || z >= h) continue
                     val y = hg[z * w + x]
+                    if (y <= 0f) continue
+                    val r = dist[d]
                     hor = max(hor, y / sqrt(y * y + r * r))
                 }
                 open += 1f - hor * 0.92f
@@ -1076,10 +1091,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, lim, 0)
         val texLim = lim[0]
         GLES20.glGetIntegerv(GLES20.GL_MAX_RENDERBUFFER_SIZE, lim, 0)
-        val n = if (world.big && min(texLim, lim[0]) >= 3072) 3072 else 2048
+        val n = if (world.W > 200f && min(texLim, lim[0]) >= 4096) 4096 else if (world.big && min(texLim, lim[0]) >= 3072) 3072 else 2048
         val mx = world.W / 2f
         val mz = world.D / 2f
-        val far = if (world.big) 110f else 60f
+        val far = if (world.W > 200f) 220f else if (world.big) 110f else 60f
         val top = if (world.big) 13f else 14.5f
         val lv = FloatArray(16)
         val lp = FloatArray(16)
@@ -1137,17 +1152,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.multiplyMM(mvp, 0, shMat, 0, small200, 0)
             GLES20.glUniformMatrix4fv(um, 1, false, mvp, 0)
             for (c in cityParts) {
-                if (c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22 || c.flag in 5..8) continue // ince teller ve uzak cepheler
+                if (c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22 || c.flag == 12 || c.flag in 5..8) continue // ince teller ve uzak cepheler
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, c.vbo)
                 GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_SHORT, false, 24, 0)
-                if (c.flag == 1) {
+                if (c.flag == 1 || c.flag == 13) {
                     GLES20.glEnableVertexAttribArray(au)
                     GLES20.glVertexAttribPointer(au, 2, GLES20.GL_FLOAT, false, 24, 12)
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, c.texId)
                     GLES20.glUniform1f(ul, 1f)
                 }
                 drawPart(c)
-                if (c.flag == 1) {
+                if (c.flag == 1 || c.flag == 13) {
                     GLES20.glDisableVertexAttribArray(au)
                     GLES20.glUniform1f(ul, 0f)
                 }
@@ -1203,12 +1218,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var shadeList: Array<Shade> = emptyArray()
 
     /** Parça bayrağının yüzey türü. */
-    private fun kindOf(flag: Int) = when (flag) { 1, 8 -> 15; 2 -> 16; 4 -> 19; 6 -> 21; 7 -> 20; else -> 22 }
+    private fun kindOf(flag: Int) = when (flag) { 1, 8, 12, 13 -> 15; 2 -> 16; 4 -> 19; 6 -> 21; 7 -> 20; else -> 22 }
 
     private fun makeShades(world: World) {
         for (s in shades.values) GLES20.glDeleteProgram(s.prog)
         shades.clear()
-        var head = if (world.id == World.ADA) "#define uGer 1.0\n#define GER\n" else "#define uGer 2.0\n#define GER\n"
+        var head = if (world.isle) "#define uGer 1.0\n#define GER\n" else "#define uGer 2.0\n#define GER\n"
         if (world.indoor[2] <= 0f) head += "#define ACIK\n"
         val kinds = java.util.TreeSet<Int>()
         kinds.add(13)
@@ -1221,8 +1236,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun sortCity() {
         // Deniz dokusunun kayması (bayrak 4)
         seaT = (seaT + lastDt * 0.02f) % 10f
-        val a = cityParts
-        for (c in a) {
+        val a = cityOrder
+        var n = 0
+        val far22 = if (game.world.W > 200f) 130f * 130f else 1e9f
+        for (c in cityParts) {
             val b = c.box!!
             val dx = max(0f, max(b[0] - eye[0], eye[0] - b[3]))
             val dz = max(0f, max(b[2] - eye[2], eye[2] - b[5]))
@@ -1235,20 +1252,22 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 11 -> d2 < NEAR2
                 20 -> d2 * lodK >= ITEM_NEAR2
                 21 -> d2 * lodK < ITEM_NEAR2 || d2 * lodK >= ITEM_FAR2
-                22 -> d2 * lodK < ITEM_FAR2
+                22 -> d2 * lodK < ITEM_FAR2 || d2 * lodK > far22
+                3 -> d2 * lodK > far22
+                // Ağaçlar: yakında tam, uzakta iki yüzlü hâli
+                12 -> d2 * lodK < TREE2
+                13 -> d2 * lodK >= TREE2
                 else -> false
             }
             // Önce duvar ve eşya, sonra yer, deniz ve dağlar, en son yapraklar
-            val late = when (c.flag) { 1, 8 -> LEAVES; 4, 5, 6, 7 -> GROUND; else -> 0f }
-            c.key = if (skip || !boxInView(b)) 1e9f else d2 + late
+            val late = when (c.flag) { 1, 8, 12, 13 -> LEAVES; 4, 5, 6, 7 -> GROUND; else -> 0f }
+            if (skip || !boxInView(b)) continue
+            c.key = d2 + late
+            a[n++] = c
         }
-        // Sıra kareden kareye az değiştiği için araya sokmalı sıralama yeter
-        for (i in 1 until a.size) {
-            val c = a[i]
-            var j = i - 1
-            while (j >= 0 && a[j].key > c.key) { a[j + 1] = a[j]; j-- }
-            a[j + 1] = c
-        }
+        for (i in n until cityN) a[i] = null
+        cityN = n
+        java.util.Arrays.sort(a, 0, n, NEARER)
     }
 
     private fun drawCity(from: Float, to: Float) {
@@ -1259,7 +1278,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var wide = false
         var cur: Shade? = null
         var tex = -1
-        for (c in cityParts) {
+        for (i in 0 until cityN) {
+            val c = cityOrder[i]!!
             if (c.key < from) continue
             if (c.key >= to) break
             // Uzak dağlar ve açık deniz 1/20 m ölçüsünde saklanır
@@ -1293,8 +1313,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     private val GROUND = 1e7f
+    /** Bu karede görünen parçalar, yakından uzağa. */
+    private var cityOrder: Array<CityPart?> = emptyArray()
+    private var cityN = 0
+    private val NEARER = java.util.Comparator<CityPart?> { x, y -> x!!.key.compareTo(y!!.key) }
+    private val TREE2 = 55f * 55f
     private val LEAVES = 2e7f
-    private val CITY = arrayOf("city", "city2", "city3", "city4", "city5")
+    private val CITY = arrayOf("city", "city2", "city3", "city4", "city5", "city6")
     private var seaT = 0f
     private val NEAR2 = 24f * 24f
     private val ITEM_NEAR2 = 7f * 7f
@@ -1460,7 +1485,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val want = if (scope) game.aimFov() else if (game.aiming) (if (game.optic(p) >= 1) 60f else game.aimFov()) * (1f - tk) + 82f * tk else 72f + 10f * tk + (if (game.running) ((p.speedNow - 4.4f) * 4f).coerceIn(0f, 5f) else 0f) // tam koşuda görüş hafifçe açılır
         fovNow = if (game.phase == Game.MENU) want else fovNow + (want - fovNow) * min(1f, dt * 20f)
         val fov = fovNow
-        val farZ = if (wd.id == World.ADA) 1400f else if (wd.id >= World.LIMAN) 320f else 150f
+        val farZ = if (wd.isle) 1400f else if (wd.id >= World.LIMAN) 320f else 150f
         // Dürbünde bütün görüntü birlikte yakınlaşır: camın içi ile çevresi kesintisiz sürer, büyüteç gibi durmaz
         Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, if (p.air > 0) 0.3f else 0.08f, farZ)
         // 1x takılıyken göz cama yaklaşır
@@ -1510,10 +1535,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform4f(l[3], fl[0], fl[1], fl[2], fl[3])
             GLES20.glUniform3f(l[4], fl[4], fl[4] * 0.68f, fl[4] * 0.36f)
             // Yükseldikçe sis seyrelir: uçaktan adanın tamamı görünür
-            val hy = if (wd.id == World.ADA) ((eyeY - 8f) / 40f).coerceIn(0f, 1f) else 0f
-            if (wd.id == World.ADA) GLES20.glUniform3f(l[5], 20f + 60f * hy + max(0f, eyeY - 60f), 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 300f, 0.75f)
+            val hy = if (wd.isle) ((eyeY - 8f) / 40f).coerceIn(0f, 1f) else 0f
+            if (wd.isle) GLES20.glUniform3f(l[5], 20f + 60f * hy + max(0f, eyeY - 60f), 150f + 650f * hy, 0.75f) else GLES20.glUniform3f(l[5], 20f, 300f, 0.75f)
             GLES20.glUniform3f(l[6], 0.74f, 0.81f, 0.90f)
-            if (wd.id == World.ADA) GLES20.glUniform4f(l[7], Hava.CX, Hava.CZ, Hava.GAS_R, 0.55f - 0.30f * hy) else GLES20.glUniform4f(l[7], 0f, 0f, 1e4f, 0f)
+            if (wd.isle) GLES20.glUniform4f(l[7], game.zone.x, game.zone.z, game.zone.r, 0.55f - 0.30f * hy) else GLES20.glUniform4f(l[7], 0f, 0f, 1e4f, 0f)
         }
 
         GLES20.glUseProgram(prog)
@@ -1614,10 +1639,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             drawTracers()
             drawCasings()
             drawGrenades()
-            if (game.mode == Game.DROP) drawHava()
+            if (game.hava) drawHava()
             drawBomb()
             fxBegin(ex, eyeY, ez)
-            if (game.world.id == World.ADA && eyeY < 30f) gasPuffs(ex, ez)
+            if (game.world.isle && eyeY < 30f) gasPuffs(ex, ez)
             drawBlood()
             game.fx.writeParts()
             if (game.world.id == World.KARLI) snow(ex, eyeY, ez)
@@ -2016,7 +2041,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (f.carry < 0.004f) f.carry = 0f
         if (!f.alive || f.air > 0) { f.bodyOff = 0f; f.carry = 0f; f.bendE = 0f; f.bendD = 0f; f.bank = 0f }
         // Takım kıyafetinde çanta yoksa silahlar sırta yakın durur
-        f.bagSeen = if (game.mode == Game.DROP && !menu) f.bag else if (min(f.team, 1) == 0) 2 else 0
+        f.bagSeen = if (game.hava && !menu) f.bag else if (min(f.team, 1) == 0) 2 else 0
         if (moving && f.alive) {
             var a = way - f.bodyOff
             val pi = Math.PI.toFloat()
@@ -2734,18 +2759,24 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     /** Adanın çevresinde yerde sürünen zehirli gaz: yalnız yakındaki kümeler çizilir. */
     private fun gasPuffs(ex: Float, ez: Float) {
-        val rx = ex - Hava.CX
-        val rz = ez - Hava.CZ
-        if (sqrt(rx * rx + rz * rz) < Hava.GAS_R - 42f) return
+        val q = game.zone
+        if (q.r < 1f) return
+        val rx = ex - q.x
+        val rz = ez - q.z
+        val rd = sqrt(rx * rx + rz * rz)
+        if (rd < q.r - 42f || rd > q.r + 54f) return
         val t = System.nanoTime() / 1000000 % 1000000 / 1000f
-        for (i in 0 until 240) {
-            // Üç sıra küme çemberin çevresinde yavaşça kayar
-            val row = i % 3
+        // Kümeler çemberin çevresinde sabit aralıkla dizilir; yalnız oyuncuya yakın yaydakiler
+        val step = 4.87f / q.r
+        val count = min((6.2832f / step).toInt(), 24)
+        val mid = (atan2(rz, rx) / step).toInt()
+        for (j in mid - count / 2..mid + count / 2) for (row in 0..2) {
+            val i = (j + 4000) * 3 + row
             val h = (i * 7919 % 100) / 100f
-            val a = (i / 3 + h * 0.8f) * 0.07854f + t * (if (row == 1) -0.004f else 0.005f)
-            val r = Hava.GAS_R + 2.2f + row * 3.6f + 0.9f * sin(t * 0.35f + i)
-            val x = Hava.CX + cos(a) * r
-            val z = Hava.CZ + sin(a) * r
+            val a = (j + h * 0.8f) * step + 1.6f / q.r * sin(t * 0.17f + i)
+            val r = q.r + 2.2f + row * 3.6f + 0.9f * sin(t * 0.35f + i)
+            val x = q.x + cos(a) * r
+            val z = q.z + sin(a) * r
             val dx = x - ex
             val dz = z - ez
             val d = sqrt(dx * dx + dz * dz)

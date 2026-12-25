@@ -1,12 +1,12 @@
 # Büyük harita ("Meydan", 128 x 96 m): görüntü, çarpışma, doğuş ve bomba noktaları tek yerden üretilir. Kendi tasarımımız.
 # Girdi: m2_bake.py, m2_shops.py, m2_props.py çıktıları ve Poly Haven (CC0) dokuları.
-# Kullanım: python -P build_map2.py <ara klasör> <ph2> <assets> <Map2.kt> [ilk | liman | karli | ada]   (ilk: 64 x 48 m'lik ilk harita, city.bin; liman: Demir Liman, city3.bin ve Map3.kt; karli: Karlı Üs, city4.bin ve Map4.kt; ada: Zehirli Ada, city5.bin ve Map5.kt)
+# Kullanım: python -P build_map2.py <ara klasör> <ph2> <assets> <Map2.kt> [ilk | liman | karli | ada | buyuk]   (ilk: 64 x 48 m'lik ilk harita, city.bin; liman: Demir Liman, city3.bin ve Map3.kt; karli: Karlı Üs, city4.bin ve Map4.kt; ada: Zehirli Ada, city5.bin ve Map5.kt)
 # city2.bin: "CTY2", parça sayısı; parça: isim, bayrak, 6 float sınır, köşe sayısı, sıra sayısı,
 #   bayrak: 0 düz, 1 delikli, 3 ince tel, 10 cephe kabartması (yakın), 11 aynı cephenin düz hâli (uzak), 20/21/22 eşyaların yakın/orta/uzak hâli, 5 uzak arazi ve 6 uzak deniz (konum x20), 7 ada zemini (köşe rengi = toprak, kum, parlaklık);
 #   köşe 24 bayt (konum 3 short x200 + boş, normal 3 bayt + boş, uv 2 float, renk 3 bayt + boş), sıra (ushort, çift sayıya tamamlanır)
 import sys, math, struct, os, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-IN, PH, A, KT = sys.argv[1:5]; ILK = 'ilk' in sys.argv[5:]; LIM = 'liman' in sys.argv[5:]; KAR = 'karli' in sys.argv[5:]; ADA = 'ada' in sys.argv[5:]; CELL, NX, NZ = (16, 4, 3) if ILK else (32, 5, 5) if ADA else (32, 4, 3); NODES = []; rng = np.random.default_rng(12); W, D = 128, 96
+IN, PH, A, KT = sys.argv[1:5]; ILK = 'ilk' in sys.argv[5:]; LIM = 'liman' in sys.argv[5:]; KAR = 'karli' in sys.argv[5:]; ADA = 'ada' in sys.argv[5:]; BUY = 'buyuk' in sys.argv[5:]; ORG = 0.; CELL, NX, NZ = (16, 4, 3) if ILK else (32, 10, 10) if BUY else (32, 5, 5) if ADA else (32, 4, 3); NODES = []; rng = np.random.default_rng(12); W, D = 128, 96
 TEX = [('asphalt_02', 5.), ('concrete_pavers_02', 2.4), ('cobblestone_square', 2.6), ('pavement_02', 3.2), ('hangar_concrete_floor', 5.), ('factory_wall', 2.6), ('box_profile_metal_sheet', 2.6), ('container_side', 2.5),
        ('grey_plaster_03', 3.), ('worn_plaster_wall', 3.), ('brick_wall_09', 2.2), ('leafy_grass', 3.), ('painted_concrete_02', 3.), ('worn_planks', 2.), ('rusty_metal_02', 2.)]
 T = {n: i for i, (n, _) in enumerate(TEX)}; TS = dict(TEX)
@@ -17,7 +17,7 @@ f3 = lambda v: np.asarray(v, float)
 # ---------------- Geometri ----------------
 def add(tex, flag, P, N, U, C, I):
     """Köşeler ve sıra; merkezine göre 32 m'lik kareye yazılır."""
-    P = f3(P).reshape(-1, 3); n = len(P); c = P.mean(0); K_ = CELL // 2 if tex in ('esya', 'esya2') and flag == 0 or flag in (8, 20, 21, 22) else CELL; q_ = CELL // K_; k = (tex, flag, int(np.clip(c[0] // K_, 0, NX * q_ - 1)), int(np.clip(c[2] // K_, 0, NZ * q_ - 1)))   # eşyalar daha küçük bölgelere ayrılır
+    P = f3(P).reshape(-1, 3); n = len(P); c = P.mean(0); K_ = CELL // 2 if tex in ('esya', 'esya2', 'esya3') and flag == 0 or flag in (8, 20, 21, 22) else CELL; q_ = CELL // K_; k = (tex, flag, int(np.clip(c[0] // K_, 0, NX * q_ - 1)), int(np.clip(c[2] // K_, 0, NZ * q_ - 1)))   # eşyalar daha küçük bölgelere ayrılır
     N = np.broadcast_to(f3(N), (n, 3)); C = np.broadcast_to(f3(C), (n, 3)); Q.setdefault(k, []).append((np.hstack([P, N, f3(U).reshape(-1, 2), C]), np.asarray(I, int).ravel()))
 def quad(tex, a, b, c, d, uv=None, col=(1, 1, 1), flag=0, n=None):
     a, b, c, d = map(f3, (a, b, c, d))
@@ -321,7 +321,7 @@ def bench(x, z, alongZ=False, y=.03):
     for i in range(4): t = -.2 + i * .13; (vbox(TH, x - a, y + .42, z + t - .05, x + a, y + .46, z + t + .05) if not alongZ else vbox(TH, x + t - .05, y + .42, z - b, x + t + .05, y + .46, z + b))
     for s in (-.7, .7): (cbox('koyu', x + s - .04, y, z - .22, x + s + .04, y + .42, z + .22) if not alongZ else cbox('koyu', x - .22, y, z + s - .04, x + .22, y + .42, z + s + .04))
     solid(x - a, 0, z - b, x + a, y + .46, z + b)
-for f_ in ('esya2.py', 'map1_yerlesim.py' if ILK else 'map3_yerlesim.py' if LIM else 'map5_yerlesim.py' if ADA else 'map4_yerlesim.py' if KAR else 'map2_yerlesim.py'): exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f_), encoding='utf8').read())
+for f_ in ('esya2.py', 'map1_yerlesim.py' if ILK else 'map3_yerlesim.py' if LIM else 'map5_yerlesim.py' if ADA else 'map6_yerlesim.py' if BUY else 'map4_yerlesim.py' if KAR else 'map2_yerlesim.py'): exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f_), encoding='utf8').read())
 
 # Eşyaların orta ve uzak hâli: kenar çökertme (hafiflet.py). Aynı biçimli parçalar bir kez hesaplanır; uzakta 11 cm'den küçükler çizilmez.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from hafiflet import sade
@@ -335,8 +335,9 @@ def hafif(v, ix):
 for k in [k for k in Q if k[0] in ('esya', 'esya2') and k[1] == 0]:
     L = Q.pop(k); H = [hafif(v, ix) for v, ix in L]; Q[(k[0], 20) + k[2:]] = L; Q[(k[0], 21) + k[2:]] = [h[0] for h in H]; Q[(k[0], 22) + k[2:]] = [h[1] for h in H]
 
+for k in [k for k in Q if k[0] == 'esya3' and k[1] == 0]: L = Q.pop(k); Q[(k[0], 20) + k[2:]] = L; Q[(k[0], 21) + k[2:]] = [hafif(v, ix)[0] for v, ix in L]   # mobilya: 20 m'den ötede çizilmez
 # ---------------- Yazım ----------------
-buf = [b'CTY2', b'']; np_ = 0; tri = 0; tot = {}
+buf = [b'CTY3' + struct.pack('<f', ORG) if ORG else b'CTY2', b'']; np_ = 0; tri = 0; tot = {}
 for (tex, flag, i, j), L in sorted(Q.items(), key=lambda k: (k[0][1], k[0][0], k[0][2:])):
     V, I, n = [], [], 0; parts = []
     for v, ix in L:
@@ -348,12 +349,14 @@ for (tex, flag, i, j), L in sorted(Q.items(), key=lambda k: (k[0][1], k[0][0], k
     for V, I in parts:
         V = np.vstack(V); I = np.concatenate(I)
         if not len(I): continue
-        kul, I = np.unique(I, return_inverse=True); V = V[kul]; I = I.ravel(); r = np.zeros(len(V), dtype=[('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)]); q_ = np.round(V[:, :3] * (20 if flag in (5, 6, 7) else 200)); assert np.abs(q_).max() < 32767, (tex, flag, np.abs(V[:, :3]).max()); r['p'][:, :3] = q_; r['n'][:, :3] = np.round(V[:, 3:6] * 127); r['u'] = V[:, 6:8]; r['c'][:, :3] = np.clip(V[:, 8:11] / 1.3 * 255, 0, 255); u, inv = np.unique(r, return_inverse=True); I = inv.ravel()[I].astype('<u2'); tri += len(I) // 3; tot[tex] = tot.get(tex, 0) + len(I) // 3
+        kul, I = np.unique(I, return_inverse=True); V = V[kul]; I = I.ravel(); r = np.zeros(len(V), dtype=[('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)]); q_ = np.round(V[:, :3] * 20 if flag in (5, 6, 7) else (V[:, :3] - (ORG, 0, ORG)) * 200); assert np.abs(q_).max() < 32767, (tex, flag, np.abs(V[:, :3]).max()); r['p'][:, :3] = q_; r['n'][:, :3] = np.round(V[:, 3:6] * 127); r['u'] = V[:, 6:8]; r['c'][:, :3] = np.clip(V[:, 8:11] / 1.3 * 255, 0, 255); u, inv = np.unique(r, return_inverse=True); I = inv.ravel()[I].astype('<u2'); tri += len(I) // 3; tot[tex] = tot.get(tex, 0) + len(I) // 3
         b = tex.encode(); buf.append(struct.pack('<i', len(b)) + b + struct.pack('<i6fii', flag, *V[:, :3].min(0), *V[:, :3].max(0), len(u), len(I)) + u.tobytes() + I.tobytes() + (b'\0\0' if len(I) % 2 else b'')); np_ += 1
-buf[1] = struct.pack('<i', np_); open(A + ('/models/city.bin' if ILK else '/models/city3.bin' if LIM else '/models/city5.bin' if ADA else '/models/city4.bin' if KAR else '/models/city2.bin'), 'wb').write(b''.join(buf)); print('parca', np_, 'ucgen', tri, tot, 'MB', sum(map(len, buf)) / 1e6)
+buf[1] = struct.pack('<i', np_); open(A + ('/models/city.bin' if ILK else '/models/city3.bin' if LIM else '/models/city5.bin' if ADA else '/models/city6.bin' if BUY else '/models/city4.bin' if KAR else '/models/city2.bin'), 'wb').write(b''.join(buf)); print('parca', np_, 'ucgen', tri, tot, 'MB', sum(map(len, buf)) / 1e6)
 if ILK: sys.exit()   # ilk haritanın çarpışması World.kt içinde
 fm = lambda v: ('%.2f' % v).rstrip('0').rstrip('.') if isinstance(v, float) else str(v)
 def kstr(name, rows):
-    s = ';'.join(' '.join(fm(float(v)) if not isinstance(v, (int, np.integer)) else str(v) for v in r) for r in rows); L = [s[i:i + 110] for i in range(0, len(s), 110)]; assert len(s) < 60000, name; return f'    override val {name} =\n        ' + ' +\n        '.join(f'"{l}"' for l in L) + '\n'
-open(KT, 'w', encoding='utf8', newline='\r\n').write('package com.kafecatisma.app\n\n/** %s haritasının verisi: araclar/build_map2.py üretir, elle değiştirmeyin. Kutular x0 y0 z0 x1 y1 z1 [renk malzeme katı]. */\nobject %s : MapData {\n    override val W = %df\n    override val D = %df\n' % ('Demir Liman' if LIM else 'Zehirli Ada' if ADA else 'Karlı Üs' if KAR else 'Taş Meydan', 'Map3' if LIM else 'Map5' if ADA else 'Map4' if KAR else 'Map2', W, D) + '    override val TEX = arrayOf(' + ', '.join(f'"{n}"' for n, _ in TEX) + ')\n    override val TEX_SCALE = floatArrayOf(' + ', '.join(f'{s}f' for _, s in TEX) + ')\n' + kstr('BOXES', BOX) + kstr('SOLIDS', SOL) + (kstr('ROOFS', CATI) if ADA else '') + kstr('PROPS', PROPS) + kstr('ATTACK', ATT) + kstr('DEFEND', DEF) + kstr('SITES', SITES) + kstr('LIGHTS', LIGHTS) + (kstr('NODES', NODES) if NODES else '') + '    /** İçi lambalı kapalı alan: x0 z0 x1 z1 yükseklik */\n    override val INDOOR = floatArrayOf(' + ', '.join(f'{v}f' for v in INDOOR) + ')\n}\n'); print('kutu', len(BOX), 'carpisma', len(SOL))
-import json; json.dump(dict(boxes=BOX, solids=SOL, props=PROPS, lights=LIGHTS, indoor=INDOOR, att=ATT, dfn=DEF, sites=SITES, tex=TEX, nodes=NODES), open(IN + ('/map3.json' if LIM else '/map5.json' if ADA else '/map4.json' if KAR else '/map2.json'), 'w'), default=float)
+    s = ';'.join(' '.join(fm(float(v)) if not isinstance(v, (int, np.integer)) else str(v) for v in r) for r in rows); L = [s[i:i + 110] for i in range(0, len(s), 110)]
+    if len(s) >= 60000: return f'    override val {name} = listOf(\n        ' + ',\n        '.join(' +\n            '.join(f'"{l}"' for l in L[i:i + 480]) for i in range(0, len(L), 480)) + '\n    ).joinToString("")\n'
+    return f'    override val {name} =\n        ' + ' +\n        '.join(f'"{l}"' for l in L) + '\n'
+open(KT, 'w', encoding='utf8', newline='\r\n').write('package com.kafecatisma.app\n\n/** %s haritasının verisi: araclar/build_map2.py üretir, elle değiştirmeyin. Kutular x0 y0 z0 x1 y1 z1 [renk malzeme katı]. */\nobject %s : MapData {\n    override val W = %df\n    override val D = %df\n' % ('Demir Liman' if LIM else 'Zehirli Ada' if ADA else 'Karayel Adası' if BUY else 'Karlı Üs' if KAR else 'Taş Meydan', 'Map3' if LIM else 'Map5' if ADA else 'Map6' if BUY else 'Map4' if KAR else 'Map2', W, D) + '    override val TEX = arrayOf(' + ', '.join(f'"{n}"' for n, _ in TEX) + ')\n    override val TEX_SCALE = floatArrayOf(' + ', '.join(f'{s}f' for _, s in TEX) + ')\n' + kstr('BOXES', BOX) + kstr('SOLIDS', SOL) + (kstr('ROOFS', CATI) if ADA or BUY else '') + (kstr('DOORS', DOOR) + kstr('LOOT', LOOT) + kstr('CARS', ARAC) if BUY else '') + kstr('PROPS', PROPS) + kstr('ATTACK', ATT) + kstr('DEFEND', DEF) + kstr('SITES', SITES) + kstr('LIGHTS', LIGHTS) + (kstr('NODES', NODES) if NODES else '') + '    /** İçi lambalı kapalı alan: x0 z0 x1 z1 yükseklik */\n    override val INDOOR = floatArrayOf(' + ', '.join(f'{v}f' for v in INDOOR) + ')\n}\n'); print('kutu', len(BOX), 'carpisma', len(SOL))
+import json; json.dump(dict(boxes=BOX, solids=SOL, props=PROPS, lights=LIGHTS, indoor=INDOOR, att=ATT, dfn=DEF, sites=SITES, tex=TEX, nodes=NODES, doors=globals().get('DOOR', []), loot=globals().get('LOOT', []), cars=globals().get('ARAC', []), roofs=globals().get('CATI', [])), open(IN + ('/map3.json' if LIM else '/map5.json' if ADA else '/map6.json' if BUY else '/map4.json' if KAR else '/map2.json'), 'w'), default=float)

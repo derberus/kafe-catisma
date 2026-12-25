@@ -13,7 +13,7 @@ import kotlin.math.sqrt
  * Merminin değdiği gerçek yüzey. Oyunun çarpışması kaba kutularla yapılır; mermi izi ise çizilen modelin üstüne
  * oturmalıdır (arabanın camı, varilin yuvarlağı). Bunun için çizilen üçgenlerin bir kopyası tutulur.
  */
-class HitMesh(private val pos: ShortArray, private val scale: Float, private val idx: ShortArray, val tex: String, val flag: Int) {
+class HitMesh(private val pos: ShortArray, private val scale: Float, private val idx: ShortArray, val tex: String, val flag: Int, private val org: Float = 0f) {
     /** 32'şer üçgenlik öbeklerin kutuları: ışın önce bunlara denenir. */
     private val n = (idx.size / 3 + G - 1) / G
     private val bb = FloatArray(n * 6)
@@ -31,7 +31,7 @@ class HitMesh(private val pos: ShortArray, private val scale: Float, private val
             var lo = 1e9f
             var hi = -1e9f
             for (i in g * G * 3 until min(idx.size, (g + 1) * G * 3)) {
-                val v = pos[(idx[i].toInt() and 0xFFFF) * 3 + a] * scale
+                val v = pos[(idx[i].toInt() and 0xFFFF) * 3 + a] * scale + (if (a == 1) 0f else org)
                 lo = min(lo, v)
                 hi = max(hi, v)
             }
@@ -42,7 +42,7 @@ class HitMesh(private val pos: ShortArray, private val scale: Float, private val
         }
     }
 
-    private fun p(i: Int, a: Int) = pos[(idx[i].toInt() and 0xFFFF) * 3 + a] * scale
+    private fun p(i: Int, a: Int) = pos[(idx[i].toInt() and 0xFFFF) * 3 + a] * scale + (if (a == 1) 0f else org)
 
     /** t0..t1 arasında değdiği en yakın üçgenin uzaklığı; yoksa -1. */
     fun ray(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, t0: Float, t1: Float): Float {
@@ -119,7 +119,7 @@ class HitMesh(private val pos: ShortArray, private val scale: Float, private val
             val x = (c.index as ByteBuffer).duplicate().order(ByteOrder.nativeOrder())
             val nv = d.capacity() / 24
             val pos = ShortArray(nv * 3) { d.getShort(it / 3 * 24 + it % 3 * 2) }
-            return HitMesh(pos, 0.005f, ShortArray(c.count) { x.getShort(it * 2) }, c.tex, c.flag)
+            return HitMesh(pos, 0.005f, ShortArray(c.count) { x.getShort(it * 2) }, c.tex, c.flag, c.org)
         }
 
         /** Araç modelinin yakın hâli; köşe başına 8 sayı. */

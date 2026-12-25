@@ -41,6 +41,13 @@ class Sounds {
     fun punch(hit: Boolean, volume: Float = 1f) { said.merge(if (hit) 78 else 77, 1, Int::plus) }
     fun kill() { said.merge(79, 1, Int::plus) }
     fun thud(volume: Float) { said.merge(80, 1, Int::plus) }
+    var motor = 0f
+    fun door(open: Boolean, volume: Float) { said.merge(if (open) 90 else 91, 1, Int::plus) }
+    fun pickup(kind: Int, volume: Float) { said.merge(92 + kind, 1, Int::plus) }
+    fun carDoor(volume: Float) { said.merge(97, 1, Int::plus) }
+    fun starter(moto: Boolean) { said.merge(98, 1, Int::plus) }
+    fun crash(volume: Float, hard: Boolean) { said.merge(99, 1, Int::plus) }
+    fun engine(on: Boolean, moto: Boolean, rpm: Float, gas: Float, speed: Float, skid: Float) { motor = if (on) rpm else -1f }
     fun bulletPass(volume: Float) { said.merge(81, 1, Int::plus) }
     fun bulletHit(volume: Float) { said.merge(82, 1, Int::plus) }
     fun crate(volume: Float) { said.merge(73, 1, Int::plus) }

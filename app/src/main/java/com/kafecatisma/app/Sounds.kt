@@ -219,6 +219,57 @@ class Sounds(context: Context) {
     }
     fun heal(kind: Int, step: Int, volume: Float) { pool.play(healIds[kind][step], volume, volume, 3, 0, 0.97f + Random.nextFloat() * 0.06f) }
 
+    // ---- Hayatta kalma: kapı, eşya alma, araç (araclar/build_motorses.py; CC0 kayıtlardan) ----
+    private val doorIds = intArrayOf(pool.load(context, R.raw.s_kapi_ac_1, 1), pool.load(context, R.raw.s_kapi_ac_2, 1), pool.load(context, R.raw.s_kapi_kapa, 1))
+    private val takeIds = intArrayOf(pool.load(context, R.raw.s_al_mermi, 1), pool.load(context, R.raw.s_al_kumas, 1), pool.load(context, R.raw.s_al_kask, 1), pool.load(context, R.raw.s_al_durbun, 1), pool.load(context, R.raw.s_al_silah, 1))
+    private val carDoorId = pool.load(context, R.raw.s_arac_kapi, 1)
+    private val starterId = pool.load(context, R.raw.s_mars, 1)
+    private val crashIds = intArrayOf(pool.load(context, R.raw.s_carpma, 1), pool.load(context, R.raw.s_carpma_2, 1))
+    /** Sürekli çalan sesler: araba ve motosiklet motoru (düşük, orta, yüksek devir), yol uğultusu, lastik. */
+    private val loopIds = intArrayOf(pool.load(context, R.raw.d_oto_1, 1), pool.load(context, R.raw.d_oto_2, 1), pool.load(context, R.raw.d_oto_3, 1),
+        pool.load(context, R.raw.d_mot_1, 1), pool.load(context, R.raw.d_mot_2, 1), pool.load(context, R.raw.d_mot_3, 1), pool.load(context, R.raw.d_yol, 1), pool.load(context, R.raw.d_lastik, 1))
+    /** Kayıtlardaki ateşleme sıklıkları. */
+    private val CAR_HZ = floatArrayOf(25.8f, 47.3f, 65.6f)
+    private val MOTO_HZ = floatArrayOf(35.5f, 47.8f, 68.4f)
+    private val loopVol = FloatArray(8)
+    private val loopRate = FloatArray(8) { 1f }
+    private var loopAt = 0L
+    private var loopOn = false
+    fun door(open: Boolean, volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(if (open) doorIds[Random.nextInt(2)] else doorIds[2], v, v, 2, 0, 0.95f + Random.nextFloat() * 0.1f) }
+    /** 0 mermi, 1 kumaş, 2 kask, 3 dürbün, 4 silah. */
+    fun pickup(kind: Int, volume: Float) { pool.play(takeIds[kind.coerceIn(0, 4)], volume, volume, 3, 0, 0.96f + Random.nextFloat() * 0.08f) }
+    fun carDoor(volume: Float) { pool.play(carDoorId, volume, volume, 3, 0, 1f) }
+    fun starter(moto: Boolean) { pool.play(starterId, 0.95f, 0.95f, 4, 0, if (moto) 1.32f else 1f) }
+    fun crash(volume: Float, hard: Boolean) { pool.play(crashIds[if (hard) 1 else 0], volume, volume, 4, 0, 0.94f + Random.nextFloat() * 0.12f) }
+
+    /** Motor sesi: üç devir kaydı birbirine karışır, perdesi devirle yükselir. rpm ve gas 0..1, speed 0..1, skid lastiğin kayması. */
+    fun engine(on: Boolean, moto: Boolean, rpm: Float, gas: Float, speed: Float, skid: Float) {
+        if (!on) { if (loopOn) { loopOn = false; loopVol.fill(0f); pool.loops(loopIds, loopVol, loopRate) }; return }
+        val now = System.nanoTime() / 1000000L
+        if (now - loopAt < 35L) return
+        loopAt = now
+        loopOn = true
+        loopVol.fill(0f)
+        val hz = if (moto) MOTO_HZ else CAR_HZ
+        val f = hz[0] * 0.98f + (hz[2] * 1.32f - hz[0]) * rpm.coerceIn(0f, 1f)
+        val o = if (moto) 3 else 0
+        val loud = (if (moto) 0.62f else 0.55f) * (0.62f + 0.38f * gas) * (0.72f + 0.28f * rpm)
+        for (i in 0..2) {
+            val k = if (f <= hz[0]) (if (i == 0) 1f else 0f) else if (f >= hz[2]) (if (i == 2) 1f else 0f)
+                else if (i == 0) ((hz[1] - f) / (hz[1] - hz[0])).coerceIn(0f, 1f)
+                else if (i == 2) ((f - hz[1]) / (hz[2] - hz[1])).coerceIn(0f, 1f)
+                else if (f < hz[1]) (f - hz[0]) / (hz[1] - hz[0]) else (hz[2] - f) / (hz[2] - hz[1])
+            loopVol[o + i] = loud * kotlin.math.sqrt(k.coerceIn(0f, 1f))
+            loopRate[o + i] = (f / hz[i]).coerceIn(0.5f, 2f)
+        }
+        val s = speed.coerceIn(0f, 1.2f)
+        loopVol[6] = min(0.5f, s * 0.55f)
+        loopRate[6] = 0.75f + 0.5f * s
+        loopVol[7] = if (skid > 0.15f) min(0.7f, skid * 0.75f) else 0f
+        loopRate[7] = 0.92f + 0.16f * s
+        pool.loops(loopIds, loopVol, loopRate)
+    }
+
     fun shot() { pool.play(shotId, 1f, 1f, 3, 0, 0.9f + Random.nextFloat() * 0.08f) }
     fun click(volume: Float = 1f) { pool.play(clickId, volume, volume, 1, 0, 1f) }
     /** Kovanın yere düşüp sekmesi: beş gerçek kayıttan biri rastgele, hafif perde farkıyla. */
@@ -405,6 +456,7 @@ class Sounds(context: Context) {
     }
     /** Uygulama arka plana geçince susar, dönünce kaldığı yerden sürer. */
     fun musicHold(on: Boolean) {
+        if (on) engine(false, false, 0f, 0f, 0f, 0f)
         lobbyHold = on
         if (on) try { lobby?.let { if (it.isPlaying) it.pause() } } catch (_: Exception) { musicStop() }
     }
@@ -974,14 +1026,45 @@ private class Mixer(private val sp: SoundPool) {
                 var x: SoundCmd? = null
                 while (!closed) {
                     x = queue.take(now())
-                    if (x != null) break
+                    if (x != null || loopNew) break
                     lock.wait()
                 }
+                if (closed) return
+                if (loopNew) { loopNew = false; for (i in 0 until loopN) { nowV[i] = wantV[i]; nowR[i] = wantR[i] }; turn = true }
                 x
-            } ?: return
+            }
+            if (turn) { turn = false; turnLoops() }
+            if (c == null) continue
             if (c.voice && voiceStream != 0) sp.stop(voiceStream)
             val s = sp.play(c.id, c.vol, c.vol, c.prio, 0, c.rate)
             if (c.voice) voiceStream = s
+        }
+    }
+
+    // Sürekli sesler: istenen ses ve perde burada uygulanır
+    private var loopNew = false
+    private var turn = false
+    private var loopN = 0
+    private var loopId = IntArray(0)
+    private val wantV = FloatArray(8)
+    private val wantR = FloatArray(8)
+    private val nowV = FloatArray(8)
+    private val nowR = FloatArray(8)
+    private val streams = IntArray(8)
+    fun loops(ids: IntArray, vol: FloatArray, rate: FloatArray) = synchronized(lock) {
+        loopId = ids
+        loopN = ids.size
+        for (i in ids.indices) { wantV[i] = vol[i]; wantR[i] = rate[i] }
+        loopNew = true
+        lock.notify()
+    }
+
+    private fun turnLoops() {
+        for (i in 0 until loopN) {
+            val v = nowV[i]
+            if (v < 0.012f) { if (streams[i] != 0) { sp.stop(streams[i]); streams[i] = 0 }; continue }
+            if (streams[i] == 0) streams[i] = sp.play(loopId[i], v, v, 7, -1, nowR[i])
+            else { sp.setVolume(streams[i], v, v); sp.setRate(streams[i], nowR[i]) }
         }
     }
 

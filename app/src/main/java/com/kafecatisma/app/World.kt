@@ -48,6 +48,21 @@ interface MapData {
     val INDOOR: FloatArray
     /** Kapı ağızlarındaki ek yürüme noktaları (x z). */
     val NODES: String get() = ""
+    /** Açılır kapılar (x z eksen genişlik yükseklik renk; eksen 1: duvar z boyunca), eşya yerleri (x y z tür) ve araçlar (tür x z yön). */
+    val DOORS: String get() = ""
+    val LOOT: String get() = ""
+    val CARS: String get() = ""
+}
+
+/** Kendiliğinden açılan kapı: yaklaşınca menteşesinde döner, uzaklaşınca kapanır. */
+class Door(val x: Float, val z: Float, val alongZ: Boolean, val w: Float, val h: Float, val col: Int) {
+    /** Açıklık 0..1 ve açıldığı yan (yaklaşanın karşısına doğru). */
+    @Volatile var k = 0f
+    var side = 1f
+    var want = false
+    /** Kapalıyken geçit vermeyen kanat. */
+    val leaf = if (alongZ) Box(x - 0.04f, 0.05f, z - w / 2f, x + 0.04f, h, z + w / 2f, 0x8a6a48, Mat.WOOD) else Box(x - w / 2f, 0.05f, z - 0.04f, x + w / 2f, h, z + 0.04f, 0x8a6a48, Mat.WOOD)
+    var solid = false
 }
 
 /** Haritaya yerleşik 3B model (araba vb.): model sırası Renderer.propModels ile aynı. yaw derece. */
@@ -98,14 +113,16 @@ class World(val id: Int = 0) {
         const val KARLI = 3
         /** Yalnız paraşüt türünde oynanır. */
         const val ADA = 4
-        const val COUNT = 5
-        val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN", "KARLI ÜS", "ZEHİRLİ ADA")
+        /** Yalnız hayatta kalma türünde oynanır. */
+        const val KARAYEL = 5
+        const val COUNT = 6
+        val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN", "KARLI ÜS", "ZEHİRLİ ADA", "KARAYEL ADASI")
         /** Menüdeki köşe etiketi. */
-        val SIZES = arrayOf("KÜÇÜK", "BÜYÜK", "BÜYÜK", "ORTA", "ÇOK BÜYÜK")
-        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi", "Dağ başında kışla, hangar, radar", "Köy, orman, karakol; çevresi zehirli gaz")
+        val SIZES = arrayOf("KÜÇÜK", "BÜYÜK", "BÜYÜK", "ORTA", "ÇOK BÜYÜK", "DEV")
+        val NOTES = arrayOf("Dar sokaklar, internet kafe, depo", "Çeşmeli meydan, şantiye, antrepo", "Konteyner sahası, rıhtım, yük gemisi", "Dağ başında kışla, hangar, radar", "Köy, orman, karakol; çevresi zehirli gaz", "Kasaba, liman, fabrika, kışla; küçülen alan")
     }
     /** Büyük haritaların verisi (Map2.kt, Map3.kt); ilk harita kodla kurulur. */
-    val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; KARLI -> Map4; ADA -> Map5; else -> null }
+    val data: MapData? = when (id) { MEYDAN -> Map2; LIMAN -> Map3; KARLI -> Map4; ADA -> Map5; KARAYEL -> Map6; else -> null }
     val big = data != null
     val boxes = ArrayList<Box>()
     val solids = ArrayList<Box>()
@@ -114,6 +131,27 @@ class World(val id: Int = 0) {
     val W = data?.W ?: 64f
     val D = data?.D ?: 48f
     val H = 3f
+    /** Paraşütle inilen adalar: ortası, gazın başladığı ve uçaktan atlanabilen yarıçaplar, uçağın hızı. */
+    val isle = id == ADA || id == KARAYEL
+    val cx = W / 2f
+    val cz = D / 2f
+    val edge = if (id == KARAYEL) 142f else Hava.GAS_R
+    val jumpR = if (id == KARAYEL) 138f else Hava.JUMP_R
+    val ejectR = if (id == KARAYEL) 126f else Hava.EJECT_R
+    val planeV = if (id == KARAYEL) 17f else Hava.PLANE_V
+    val doors = ArrayList<Door>()
+    val loot: Array<FloatArray> by lazy { data?.LOOT.let { if (it.isNullOrEmpty()) emptyArray() else rows(it) } }
+    val cars: Array<FloatArray> by lazy { data?.CARS.let { if (it.isNullOrEmpty()) emptyArray() else rows(it) } }
+
+    /** Merkezden bu yöne kıyının uzaklığı: Karayel yuvarlatılmış karedir (araclar/map6_yerlesim.py kiyi). */
+    fun shoreR(dx: Float, dz: Float): Float {
+        if (id != KARAYEL) return Hava.SHORE
+        val r = sqrt(dx * dx + dz * dz)
+        if (r < 1f) return 147f
+        val c = abs(dx) / r
+        val s = abs(dz) / r
+        return 145f / Math.pow((c * c * c * c * c + s * s * s * s * s).toDouble(), 0.2).toFloat()
+    }
     // Kafenin haritadaki yeri ve iç ölçüleri
     val cafeX = 20f
     val cafeZ = 16f
@@ -859,16 +897,19 @@ class World(val id: Int = 0) {
         nodes.add(floatArrayOf(attackSpawns[0][0], attackSpawns[0][1]))
         val doors = data!!.NODES
         if (doors.isNotEmpty()) for (d in rows(doors)) if (!blocked(d[0], d[1], 0.34f, 0f, 1.7f)) nodes.add(d)
+        // Dev haritada ızgara biraz seyrek
+        val step = if (W > 200f) 3f else 2.4f
         var gz = 7.4f
         while (gz < D - 6.4f) {
             var gx = 7.4f
             while (gx < W - 6.4f) {
                 // Adada botlar gazın içinde dolaşmaz
-                val safe = id != ADA || (gx - Hava.CX) * (gx - Hava.CX) + (gz - Hava.CZ) * (gz - Hava.CZ) < (Hava.GAS_R - 3f) * (Hava.GAS_R - 3f)
+                val far = if (!isle) 0f else sqrt((gx - cx) * (gx - cx) + (gz - cz) * (gz - cz))
+                val safe = !isle || far < (if (id == ADA) Hava.GAS_R - 3f else shoreR(gx - cx, gz - cz) - 6f)
                 if (safe && !blocked(gx, gz, 0.55f, 0f, 1.7f) && !blocked(gx, gz, 0.55f, 0.15f, 1.7f) && groundAt(gx, gz, 0.3f, 0.2f) < 0.3f) nodes.add(floatArrayOf(gx, gz))
-                gx += 2.4f
+                gx += step
             }
-            gz += 2.4f
+            gz += step
         }
         prune()
     }
@@ -891,13 +932,31 @@ class World(val id: Int = 0) {
 
     private fun linkNodes() {
         val l = Array(nodes.size) { ArrayList<Int>() }
-        val far = if (big) 3.6f else 8f
-        for (a in nodes.indices) for (b in a + 1 until nodes.size) {
-            if (abs(nodes[a][0] - nodes[b][0]) > far || abs(nodes[a][1] - nodes[b][1]) > far) continue
-            if (walkable(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1])) { l[a].add(b); l[b].add(a) }
+        val far = if (W > 200f) 4.4f else if (big) 3.6f else 8f
+        hashNodes()
+        for (a in nodes.indices) nodesIn(nodes[a][0], nodes[a][1], far) { b ->
+            if (b > a && abs(nodes[a][0] - nodes[b][0]) <= far && abs(nodes[a][1] - nodes[b][1]) <= far && walkable(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1])) { l[a].add(b); l[b].add(a) }
         }
         links = Array(nodes.size) { l[it].toIntArray() }
     }
+
+    // Yürüme noktaları 4 metrelik karelere dağıtılır: yakındakiler hepsine bakmadan bulunur
+    private val nw = (W / 4f).toInt() + 1
+    private val nd = (D / 4f).toInt() + 1
+    private var nodeCell: Array<IntArray> = emptyArray()
+    private fun hashNodes() {
+        val l = Array(nw * nd) { ArrayList<Int>(4) }
+        for (i in nodes.indices) l[(nodes[i][1] / 4f).toInt().coerceIn(0, nd - 1) * nw + (nodes[i][0] / 4f).toInt().coerceIn(0, nw - 1)].add(i)
+        nodeCell = Array(l.size) { l[it].toIntArray() }
+    }
+
+    /** Çevresi r olan karenin değdiği yürüme noktaları (biraz fazlası da gelebilir). */
+    inline fun nodesIn(x: Float, z: Float, r: Float, f: (Int) -> Unit) {
+        for (j in nodeRow(z - r)..nodeRow(z + r)) for (i in nodeCol(x - r)..nodeCol(x + r)) for (n in nodesAt(i, j)) f(n)
+    }
+    fun nodeCol(x: Float) = (x / 4f).toInt().coerceIn(0, nw - 1)
+    fun nodeRow(z: Float) = (z / 4f).toInt().coerceIn(0, nd - 1)
+    fun nodesAt(i: Int, j: Int) = nodeCell[j * nw + i]
 
     /** Bot iki nokta arasında takılmadan yürüyebilir mi? (yarıçap kadar sağdan ve soldan da bakar) */
     fun walkable(ax: Float, az: Float, bx: Float, bz: Float): Boolean {
@@ -925,16 +984,24 @@ class World(val id: Int = 0) {
     fun nearestNode(x: Float, z: Float, needClear: Boolean): Int {
         var best = -1
         var bd = Float.MAX_VALUE
+        if (needClear) {
+            nodesIn(x, z, 8f) { k ->
+                val dx = nodes[k][0] - x
+                val dz = nodes[k][1] - z
+                val d = dx * dx + dz * dz
+                if (d < bd && d <= 64f && walkable(x, z, nodes[k][0], nodes[k][1])) { bd = d; best = k }
+            }
+            return if (best >= 0) best else nearestNode(x, z, false)
+        }
         for (k in nodes.indices) {
             val dx = nodes[k][0] - x
             val dz = nodes[k][1] - z
             val d = dx * dx + dz * dz
-            if (d < bd && (!needClear || d <= 64f) && (!needClear || walkable(x, z, nodes[k][0], nodes[k][1]))) {
+            if (d < bd) {
                 bd = d
                 best = k
             }
         }
-        if (best < 0 && needClear) return nearestNode(x, z, false)
         return best
     }
 
@@ -1028,5 +1095,14 @@ class World(val id: Int = 0) {
         if (big) loadBig() else { buildCafe(); buildCity() }
         buildGrid()
         buildNodes()
+        // Kapılar yollar bulunduktan sonra kapanır: bot kapının açılacağını bilir
+        data?.DOORS?.let { if (it.isNotEmpty()) for (r in rows(it)) doors.add(Door(r[0], r[1], r[2] > 0.5f, r[3], r[4], r[5].toInt())) }
+        for (d in doors) shut(d, true)
+    }
+
+    fun shut(d: Door, on: Boolean) {
+        if (d.solid == on) return
+        d.solid = on
+        put(d.leaf, on)
     }
 }

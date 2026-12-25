@@ -1,7 +1,7 @@
 package com.kafecatisma.app
 
 /** Uçak: düz bir çizgide uçar. Oyuncuları taşıyan ve sandığı atan aynı sınıftır. */
-class Plane(val y: Float, val speed: Float) {
+class Plane(val y: Float, var speed: Float) {
     @Volatile var on = false
     @Volatile var x = 0f
     @Volatile var z = 0f
@@ -60,6 +60,8 @@ class Med(val kind: Int, var x: Float, var y: Float, var z: Float, val once: Boo
     /** Alındıktan sonra başka yerde yeniden çıkana kadar geçecek süre. */
     @Volatile var wait = 0f
     var life = 45f
+    /** Mermi yığınında kaç mermi var. */
+    @Volatile var n = 1
 }
 
 /** Paraşüt türünün sabitleri. */
