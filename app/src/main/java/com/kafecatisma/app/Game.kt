@@ -5993,7 +5993,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             // Sonraki düğüme doğrudan gidilebiliyorsa bunu atla
             if (s.pathI + 1 < s.path.size) {
                 val m = world.nodes[s.path[s.pathI + 1]]
-                if (dist(n[0], n[1], b.x, b.z) < 1.2f && world.walkable(b.x, b.z, m[0], m[1])) {
+                if (dist(n[0], n[1], b.x, b.z) < 1.2f && world.straight(b.x, b.z, m[0], m[1])) {
                     s.pathI++
                     continue
                 }

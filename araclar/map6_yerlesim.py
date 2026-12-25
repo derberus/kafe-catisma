@@ -28,7 +28,7 @@ ADD0 = add; TAMPON = None; ICF = [False]   # ICF: evin içi, yalnız yakından �
 # ---------------- yazılar ----------------
 I3 = Image.new('RGBA', (1024, 1024), (255, 255, 255, 0)); I3U = {}
 yaz3('KARAYEL ADASI', 0, 1024); yaz3('NEXUS HAVA KARGO', 2, 1024)
-for i, n in enumerate(('MARKET', 'KIŞLA', 'YAKIT', 'BAKKAL', 'LİMAN', 'FABRİKA', 'NEXUS LINE', 'KARADENİZ', 'DENİZHAN', 'POYRAZ LOJİSTİK', 'NEXUS', 'HAVA ÜSSÜ')): yaz3(n, 4 + i, 512)
+for i, n in enumerate(('MARKET', 'KIŞLA', 'YAKIT', 'BAKKAL', 'LİMAN', 'FABRİKA', 'NEXUS LINE', 'KARADENİZ', 'DENİZHAN', 'POYRAZ LOJİSTİK', 'NEXUS', 'ÇİFTLİK')): yaz3(n, 4 + i, 512)
 I3.save(A + '/tex/isaret6.png', optimize=True)
 def lab(n, x, y, z, face, w, col=(1, 1, 1), d=.03):
     if n not in I3U: return
@@ -414,7 +414,7 @@ def petrol(x, z, k):   # at başlı petrol pompası
 for x, z, k in ((1168, 812, 0), (1190, 838, 1), (1160, 846, 2), (1204, 802, 3), (1142, 822, 1), (1186, 866, 0)): petrol(x, z, k)
 for x, z in ((1206, 846), (1214, 852.5), (1212, 838)): tank(x, z, 2.6, 5., 'YAKIT'); alan(x - 3, z - 3, x + 3, z + 3)
 with bolge(276, 67, 1172, 788): dep(268, 60, 280, 74, 5., [('w', 67., 4.6), ('s', 274., 4.)], (190, 164, 128), (.52, .40, .28), yon='z', n=7)
-for x0, x1, a_ in ((966, 986, 976.), (1000, 1020, 1010.), (1034, 1054, 1044.)): dep(x0, 1164, x1, 1184, 6.4, [('n', a_, 9.), ('s', a_, 3.)], (168, 158, 134), (.46, .42, .34), yon='z', ad=('HAVA ÜSSÜ', a_, 5., 1164., 'n', 5.) if x0 == 1000 else None, t=2, n=8); SD(x0 + 1.2, 1180, 1, 2, 1, True); ammo(x1 - 2., 1181.5, 3); tyres(x1 - 1.4, 1176., 4)
+for x0, x1, a_ in ((966, 986, 976.), (1000, 1020, 1010.), (1034, 1054, 1044.)): dep(x0, 1164, x1, 1184, 6.4, [('n', a_, 9.), ('s', a_, 3.)], (168, 158, 134), (.46, .42, .34), yon='z', ad=('NEXUS HAVA KARGO', a_, 5., 1164., 'n', 6.) if x0 == 1000 else None, t=2, n=8); SD(x0 + 1.2, 1180, 1, 2, 1, True); ammo(x1 - 2., 1181.5, 3); tyres(x1 - 1.4, 1176., 4)
 for x, z in ((970, 1126.), (1030, 1124.)):
     with yer(x, z, 1): heli(0., 0.)
     alan(x - 5, z - 7, x + 5, z + 8)

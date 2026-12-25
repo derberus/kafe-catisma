@@ -384,13 +384,13 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (kar > 0.03) {
                     float k1 = texture2D(uKum, zu * 0.83).g;
                     float k2 = texture2D(uKum, zu * 0.107 + 0.4).g;
-                    vec3 ak = vec3(0.565, 0.615, 0.690) * (0.40 + 0.55 * k1 + 0.47 * k2);
+                    vec3 ak = vec3(0.780, 0.825, 0.890) * (0.46 + 0.50 * k1 + 0.42 * k2);
                     base = mix(base, ak, smoothstep(0.34, 0.66, min(kar, 1.0) + (k1 - 0.585) * 0.7 - q.r * 0.42 - q.g * 0.5));
                     // Donmuş göl: koyu mavi buz, beyaz çatlaklar, üstünde savrulmuş kar
                     float bz = smoothstep(0.35, 0.65, kar - 1.0 + (k2 - 0.585) * 1.4);
                     if (bz > 0.0) {
-                        float ct = texture2D(uTop, zu * 0.31).g;
-                        float ince = 1.0 - smoothstep(0.0, 0.022, abs(ct - 0.335));
+                        float ct = texture2D(uTop, zu * 0.052, -1.0).g;
+                        float ince = 1.0 - smoothstep(0.0, 0.016, abs(ct - 0.335));
                         vec3 buz = mix(vec3(0.115, 0.240, 0.320) * (0.55 + 0.8 * k2), vec3(0.50, 0.60, 0.68), ince * 0.55);
                         base = mix(base, buz, bz);
                         spec = 0.7 * bz;
