@@ -1688,8 +1688,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var fx = sin(p.yaw) * cp
         var fy = sin(p.pitch)
         var fz = -cos(p.yaw) * cp
-        var ex = p.x
-        var ez = p.z
+        var ex = p.eyeX
+        var ez = p.eyeZ
         // Pencereden geçerken göz başın gerçek yolunu izler, eller görünsün diye aşağı bakar
         if (game.vaultT > 0f && p.alive && game.phase != Game.MENU) {
             val q = game.vaultQ
@@ -1718,7 +1718,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val shx = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
         val shy = if (sh > 0f) (Math.random().toFloat() - 0.5f) * sh else 0f
         // Vurulunca baş merminin gittiği yana savrulur
-        val roll = if ((spec == null || spec === p) && p.alive) game.viewRoll else 0f
+        val roll = if ((spec == null || spec === p) && p.alive) game.viewRoll + 0.16f * p.peek * (1f - game.tpK) else 0f
         Matrix.setLookAtM(view, 0, ex, eyeY, ez, ex + fx + shx, eyeY + fy + shy, ez + fz, cos(p.yaw) * roll, 1f, sin(p.yaw) * roll)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         aimFrustum(ex, eyeY, ez)
@@ -2339,7 +2339,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             // Gövdenin inip kalkması adım kaydının içinde; koşarken ağırlık basan ayağa biraz daha kayar
             val st = f.animT / clip.duration * 6.2832f
             val run = f.runK
-            Matrix.translateM(model, 0, f.x, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f) + 0.42f * f.tuck, f.z)
+            Matrix.translateM(model, 0, f.x + cos(f.yaw) * 0.10f * f.peek, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f) + 0.42f * f.tuck, f.z + sin(f.yaw) * 0.10f * f.peek)
             Matrix.rotateM(model, 0, -Math.toDegrees((if (aloft) f.airYaw else f.yaw + f.bodyOff).toDouble()).toFloat(), 0f, 1f, 0f)
             if (lying) {
                 // Yatan beden zeminin eğimine uyar (baş ile ayakların altındaki yükseklik farkı)

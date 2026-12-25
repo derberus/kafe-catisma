@@ -161,6 +161,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bAim = Btn("nisan", "Nişan", 58f)
     private val bCrouch = Btn("comel", "Çömel", 54f)
     private val bProne = Btn("yat", "Yere yat", 54f)
+    private val bPeekL = Btn("egilsol", "Sola eğil", 40f)
+    private val bPeekR = Btn("egilsag", "Sağa eğil", 40f)
     private val bJump = Btn("zipla", "Zıpla", 58f)
     private val bReload = Btn("doldur", "Doldur", 52f)
     private val bNade = Btn("bomba", "Bomba", 54f)
@@ -197,7 +199,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun bagPic(n: String): Bitmap = bagPics.getOrPut(n) { files.open("canta/$n.png").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bCar, bDoor, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bPeekL, bPeekR, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bCar, bDoor, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -238,6 +240,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         // Oyuncu düğmelerini taşıdıysa sonradan eklenenler onların üstüne binmesin: en yakın boş yere geçer
         freeSpot(bProne)
+        freeSpot(bPeekL)
+        freeSpot(bPeekR)
         freeSpot(bUse)
         freeSpot(bKnife)
         freeSpot(bPick)
@@ -392,6 +396,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bJump, vw - 64f, 708f)
         put(bCrouch, vw - 206f, 830f)
         put(bProne, vw - 74f, 830f)
+        put(bPeekL, vw - 326f, 468f)
+        put(bPeekR, vw - 234f, 462f)
         put(bJoy, 220f, 650f)
         put(bScore, 300f, 50f)
         put(bSlot1, vw / 2f - 163f, 791f)
@@ -592,6 +598,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
             bAim.hit(x, y) -> { input.aim = !input.aim; return }
             bCrouch.hit(x, y) -> { if (input.prone) { input.prone = false; input.crouch = true } else input.crouch = !input.crouch; return }
             bProne.hit(x, y) -> { input.prone = !input.prone; input.crouch = false; return }
+            bPeekL.hit(x, y) -> { input.peek = if (input.peek < 0) 0 else -1; return }
+            bPeekR.hit(x, y) -> { input.peek = if (input.peek > 0) 0 else 1; return }
             bJump.hit(x, y) -> { input.commands.add(Input.JUMP); return }
             bReload.hit(x, y) -> { input.commands.add(Input.RELOAD); return }
             bNade.hit(x, y) -> { input.commands.add(Input.GRENADE); return }
@@ -1853,6 +1861,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
         sprite(c, "comel", bCrouch.x, bCrouch.y, 54f) { iconCrouch(it, 0f, 0f, 32f) }
         roundBtn(c, bProne, input.prone)
         sprite(c, "yat", bProne.x, bProne.y, 54f) { iconProne(it, 0f, 0f, 32f) }
+        roundBtn(c, bPeekL, input.peek < 0)
+        sprite(c, "egilsol", bPeekL.x, bPeekL.y, 40f) { iconPeek(it, 0f, 0f, 24f, -1f) }
+        roundBtn(c, bPeekR, input.peek > 0)
+        sprite(c, "egilsag", bPeekR.x, bPeekR.y, 40f) { iconPeek(it, 0f, 0f, 24f, 1f) }
         roundBtn(c, bJump, false)
         sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
         if (survive && game.nearGap != null) sv.drawGapHint(c, bJump.x, bJump.y - bJump.r - 32f)
@@ -2101,6 +2113,22 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     /** Yerde silahıyla sürünen insan. */
+    /** Ayakları yerinde, gövdesi yana eğik asker; k: -1 sol, 1 sağ. */
+    private fun iconPeek(c: Canvas, x: Float, y: Float, s: Float, k: Float) {
+        icon.strokeWidth = 6f
+        icon.color = Color.WHITE
+        fill.color = Color.WHITE
+        c.drawCircle(x + k * s * 0.62f, y - s * 0.78f, s * 0.24f, fill)
+        c.drawLine(x + k * s * 0.42f, y - s * 0.42f, x - k * s * 0.10f, y + s * 0.18f, icon)
+        c.drawLine(x - k * s * 0.10f, y + s * 0.18f, x - k * s * 0.42f, y + s * 0.95f, icon)
+        c.drawLine(x - k * s * 0.10f, y + s * 0.18f, x + k * s * 0.12f, y + s * 0.95f, icon)
+        icon.strokeWidth = 4f
+        // Yön oku
+        c.drawLine(x + k * s * 0.62f, y + s * 0.30f, x + k * s * 1.05f, y + s * 0.30f, icon)
+        c.drawLine(x + k * s * 1.05f, y + s * 0.30f, x + k * s * 0.84f, y + s * 0.10f, icon)
+        c.drawLine(x + k * s * 1.05f, y + s * 0.30f, x + k * s * 0.84f, y + s * 0.50f, icon)
+    }
+
     private fun iconProne(c: Canvas, x: Float, y: Float, s: Float) {
         icon.strokeWidth = 6f
         icon.color = Color.WHITE
@@ -2388,10 +2416,38 @@ class HudView(context: Context, private val game: Game) : View(context) {
         small.textSize = 30f
         small.color = Color.argb(230, 225, 225, 225)
         c.drawText("${Weapons.ZOOM[k]}x", cx + r * 1.22f + 30f, cy + r * 1.10f, small)
+        if (game.hava) holdOver(c, cx, cy, r)
         small.textSize = 26f
         small.color = Color.argb(230, 255, 255, 255)
         stroke.strokeWidth = 3f
         stroke.color = Color.argb(200, 255, 255, 255)
+    }
+
+    /** Uzak atış: bakılan yerin uzaklığı ve merminin 200, 300, 400 metrede ineceği yerler (2, 3, 4). */
+    private fun holdOver(c: Canvas, cx: Float, cy: Float, r: Float) {
+        val w = game.player.weapon
+        if (w.pellets > 1 || w.slot > 1) return
+        val half = Math.toRadians(game.aimFov() / (vw / 900f).coerceAtLeast(1f) * 1.25 / 2.0)
+        val px = (450.0 / kotlin.math.tan(half)).toFloat()
+        small.textSize = 22f
+        var last = 0f
+        for (q in 2..4) {
+            val y = px * Weapons.dropAngle(w, q * 100f)
+            if (y - last < 7f || y > r * 0.9f) continue
+            last = y
+            val s = if (q % 2 == 0) 1f else -1f
+            cross.strokeWidth = 5f; cross.color = Color.argb(190, 0, 0, 0)
+            c.drawLine(cx + s * 7f, cy + y, cx + s * 27f, cy + y, cross)
+            cross.strokeWidth = 2.5f; cross.color = Color.rgb(255, 214, 90)
+            c.drawLine(cx + s * 7f, cy + y, cx + s * 27f, cy + y, cross)
+            small.color = Color.rgb(255, 214, 90)
+            c.drawText("$q", cx + s * 39f, cy + y + 8f, small)
+        }
+        cross.strokeWidth = 3f
+        val d = game.ranged
+        small.textSize = 30f
+        small.color = Color.argb(235, 255, 214, 90)
+        c.drawText(if (d < 0) "--- m" else "$d m", cx + r * 1.22f + 30f, cy + r * 1.10f - 40f, small)
     }
 
     private fun drawBuy(c: Canvas) {

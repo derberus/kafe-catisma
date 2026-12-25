@@ -240,7 +240,16 @@ class Fighter {
 
     val weapon: Weapon get() = if (slot == 3) Weapons.fist else if (slot == 2) Weapons.knife else if (slot == 1) primary ?: side else side
     val height get() = (1.78f - 0.48f * crouch).let { it + (LOW_H - it) * prone * prone * (3f - 2f * prone) }
-    val eyeY get() = y + height - 0.12f
+    val eyeY get() = y + height - 0.12f - 0.07f * abs(peek)
+    /** Köşeden eğilme: -1 sola, 1 sağa. peekWant: istenen. */
+    @Volatile var peek = 0f
+    var peekWant = 0f
+    /** Eğilince başın yana kayması (metre). */
+    val peekOff get() = if (peek == 0f) 0f else peek * Game.PEEK * (1f - 0.22f * crouch)
+    val eyeX get() = x + cos(yaw) * peekOff
+    val eyeZ get() = z + sin(yaw) * peekOff
+    /** Bu yükseklikteki gövde parçasının kayması: bacak yerinde kalır, baş en çok kayar. */
+    fun peekAt(py: Float) = if (peek == 0f) 0f else peekOff * (((py - y) / height - 0.35f) / 0.57f).coerceIn(0f, 1f)
     val speedNow get() = sqrt(vx * vx + vz * vz)
 
     /** s: silahın konacağı yuva (paraşüt türünde makineli de yedek yuvaya konur). */
@@ -333,6 +342,8 @@ class Input {
     @Volatile var aim = false
     @Volatile var crouch = false
     @Volatile var prone = false
+    /** Köşeden eğilme: -1 sola, 0 düz, 1 sağa. */
+    @Volatile var peek = 0
     /** Bomba kurma / imha düğmesi basılı mı? */
     @Volatile var use = false
     private val lock = Any()
@@ -635,6 +646,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val SPRINT = 1.16f
         const val SPRINT_FAR = 1.29f
         const val TP_UP = 0.30f
+        /** Köşeden eğilince başın yana kayması. */
+        const val PEEK = 0.44f
+        /** Mermi bu kadarını atıldığı anda alır; ötesini kendi hızıyla uçar. */
+        const val LEG = 60f
+        const val BULLET_FAR = 450f
         /** Sürünme hızı (m/sn; araclar/surunme.py HIZ, Renderer.GAIT_V). */
         const val CRAWL = 0.95f
         const val TP_SIDE = 0.58f
@@ -959,6 +975,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         round++
         impacts.clear()
         tracers.clear()
+        bullets.clear()
         grenades.clear()
         clouds.clear()
         drops.clear()
@@ -1151,6 +1168,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         input.aim = false
         input.crouch = false
         input.prone = false
+        input.peek = 0
+        player.peek = 0f
         input.fire = false
         input.use = false
         useT = 0f
@@ -1408,6 +1427,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         painT -= dt
         missT -= dt
         lateSounds(dt)
+        flyBullets(dt)
+        measure(dt)
         fleshT -= dt
         updateEffects(dt)
         gunKick *= max(0f, 1f - dt * 12f)
@@ -1584,8 +1605,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val rz = sin(yaw)
         world.raycast(p.x, tpEye, p.z, 0f, 1f, 0f, TP_UP + 0.18f, camHit)
         val y = tpEye + max(0f, (if (camHit.hit) camHit.t else TP_UP + 0.18f) - 0.18f)
-        world.raycast(p.x, y, p.z, rx, 0f, rz, TP_SIDE + 0.2f, camHit)
-        val r = max(0f, (if (camHit.hit) camHit.t else TP_SIDE + 0.2f) - 0.2f)
+        // Eğilince kamera da o yana gider: sola eğilince sol omza geçer
+        val k = p.peek
+        val side = if (k >= 0f) TP_SIDE + 0.30f * k else TP_SIDE + (2f * TP_SIDE + 0.30f) * k
+        val sg = if (side < 0f) -1f else 1f
+        val reach = abs(side) + 0.2f
+        world.raycast(p.x, y, p.z, rx * sg, 0f, rz * sg, reach, camHit)
+        val r = max(0f, (if (camHit.hit) camHit.t else reach) - 0.2f) * sg
         tpPiv[0] = p.x + rx * r
         tpPiv[1] = y
         tpPiv[2] = p.z + rz * r
@@ -1596,8 +1622,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val dx = sin(yaw) * cos(pitch)
         val dy = sin(pitch)
         val dz = -cos(yaw) * cos(pitch)
-        world.raycast(ox, oy, oz, dx, dy, dz, 160f, camHit)
-        var t = if (camHit.hit) camHit.t else 160f
+        val see = if (hava) 400f else 160f
+        world.raycast(ox, oy, oz, dx, dy, dz, see, camHit)
+        var t = if (camHit.hit) camHit.t else see
         val ground = !camHit.hit || camHit.ny > 0.5f
         tpFoe = false
         for (o in fighters) {
@@ -1614,7 +1641,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 val vy = o.y + o.height * 0.7f - oy
                 val vz = o.z - oz
                 val along = vx * dx + vy * dy + vz * dz
-                if (along < 3f || along > 160f) continue
+                if (along < 3f || along > see) continue
                 val off = sqrt(max(0f, vx * vx + vy * vy + vz * vz - along * along)) / max(1.1f, along * 0.09f)
                 if (off < best && world.clear(ox, oy, oz, o.x, o.y + o.height * 0.85f, o.z)) { best = off; depth = along }
             }
@@ -1641,14 +1668,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (!tpOut) { tpYaw = p.yaw; tpPitch = p.pitch; return }
         shoulder(p.yaw)
         lookPoint(tpPiv[0], tpPiv[1], tpPiv[2], p.yaw, p.pitch)
-        val dx = tpAt[0] - p.x
+        val dx = tpAt[0] - p.eyeX
         val dy = tpAt[1] - p.eyeY
-        val dz = tpAt[2] - p.z
+        val dz = tpAt[2] - p.eyeZ
         val h = sqrt(dx * dx + dz * dz)
         val l = max(0.01f, sqrt(h * h + dy * dy))
         tpYaw = atan2(dx, -dz)
         tpPitch = atan2(dy, max(h, 0.01f))
-        world.raycast(p.x, p.eyeY, p.z, dx / l, dy / l, dz / l, l, camHit)
+        world.raycast(p.eyeX, p.eyeY, p.eyeZ, dx / l, dy / l, dz / l, l, camHit)
         if (camHit.hit && camHit.t < l - 0.4f) {
             tpWall = true
         }
@@ -1667,7 +1694,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             p.pitch = tpPitch.coerceIn(-1.45f, 1.45f)
         } else {
             if (tpK <= 0f) tpEye = p.eyeY
-            lookPoint(p.x, p.eyeY, p.z, p.yaw, p.pitch)
+            lookPoint(p.eyeX, p.eyeY, p.eyeZ, p.yaw, p.pitch)
             var yaw = p.yaw
             var pitch = p.pitch
             repeat(5) {
@@ -1700,9 +1727,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Bir yerden kilit noktasına bakış; oyuncunun geçiş sırasında parmağıyla çevirdiği kadarı eklenir. */
     private fun tpAim(x: Float, y: Float, z: Float) {
         val p = player
-        val bx = if (tpOut) tpPiv[0] else p.x
+        val bx = if (tpOut) tpPiv[0] else p.eyeX
         val by = if (tpOut) tpPiv[1] else p.eyeY
-        val bz = if (tpOut) tpPiv[2] else p.z
+        val bz = if (tpOut) tpPiv[2] else p.eyeZ
         val dx = tpLock[0] - x
         val dy = tpLock[1] - y
         val dz = tpLock[2] - z
@@ -1760,9 +1787,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val from = camR > 0f
         tpD = if (free < tpD || from) free else tpD + (free - tpD) * min(1f, dt * 7f)
         val k = tpK * tpK * (3f - 2f * tpK)
-        var x = p.x + (tpPiv[0] - dx * tpD - p.x) * k
+        var x = p.eyeX + (tpPiv[0] - dx * tpD - p.eyeX) * k
         var y = p.eyeY + (tpPiv[1] - dy * tpD - p.eyeY) * k
-        var z = p.z + (tpPiv[2] - dz * tpD - p.z) * k
+        var z = p.eyeZ + (tpPiv[2] - dz * tpD - p.eyeZ) * k
         // İniş kamerasından omuza süzülerek gelir
         if (from) { tpJX = camX - x; tpJY = camY - y; tpJZ = camZ - z; camR = 0f; camUp = 0f }
         val q = max(0f, 1f - dt * 6f)
@@ -1822,7 +1849,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (abs(angDiff(yaw, tpYaw)) * d > 0.45f) continue
             val y = player.eyeY + kotlin.math.tan(tpPitch) * d
             if (y < f.y - 0.1f || y > f.y + f.height + 0.15f) continue
-            if (world.clear(player.x, player.eyeY, player.z, f.x, f.eyeY, f.z) && !smoked(player.x, player.eyeY, player.z, f.x, f.eyeY, f.z)) { name = f.name; break }
+            if (world.clear(player.eyeX, player.eyeY, player.eyeZ, f.eyeX, f.eyeY, f.eyeZ) && !smoked(player.eyeX, player.eyeY, player.eyeZ, f.x, f.eyeY, f.z)) { name = f.name; break }
         }
         aimName = name
     }
@@ -2444,6 +2471,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             return
         }
         applyLook()
+        if (p.car != null || p.air > 0 || p.landT > 0f || vaultT > 0f) { input.peek = 0; p.peek = 0f } else leanOut(p, dt)
         p.car?.let { aimName = ""; drive(p, it, dt); return }
         if (p.air > 0) { aimName = ""; airPlayer(dt); return }
         if (p.landT > 0f) { aimName = ""; landing(p, dt); return }
@@ -2486,7 +2514,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Silahın ağırlığı tam koşuda daha az yavaşlatır
         // Yatarken nişan alan, ateş eden ya da bomba tutan yerinde durur
         val hold = p.prone > 0.4f && (aiming || input.fire && !p.melee || nadeOut || throwT > 0f)
-        move(p, if (hold) 0f else input.moveX, if (hold) 0f else input.moveY, dt, (p.weapon.speed + (1f - p.weapon.speed) * 0.5f * rush) * pace * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
+        move(p, if (hold) 0f else input.moveX, if (hold) 0f else input.moveY, dt, (p.weapon.speed + (1f - p.weapon.speed) * 0.5f * rush) * pace * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f) * (1f - 0.35f * abs(p.peek)))
         // Ayak sesi
         if (p.onGround && p.speedNow > 1f && p.crouch < 0.5f) {
             p.stepDist += p.speedNow * dt
@@ -2789,9 +2817,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         muzzleSmoke(f)
         val spread = Math.toRadians(spreadDeg(f).toDouble()).toFloat()
         f.spreadHeat += 1f
-        val ox = f.x
+        val ox = f.eyeX
         val oy = f.eyeY
-        val oz = f.z
+        val oz = f.eyeZ
         val yaw = if (isPlayer) (if (tpOut) tpYaw else f.yaw) else if (ghost) ghostYaw else f.ai!!.aimYaw
         val pitch = if (isPlayer) (if (tpOut) tpPitch else f.pitch) else if (ghost) ghostPitch else f.ai!!.aimPitch
         var hitAny = false
@@ -2805,30 +2833,32 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val yy = yaw + cos(a) * r
             val pp = pitch + sin(a) * r
             if (nm != 0 && !ghost && k == 0) { val one = w.pellets == 1; tellShot(f, if (one) yy else yaw, if (one) pp else pitch) }
-            val dx = sin(yy) * cos(pp)
-            val dy = sin(pp)
-            val dz = -cos(yy) * cos(pp)
-            val maxT = 170f
-            world.raycast(ox, oy, oz, dx, dy, dz, maxT, rh)
-            var wallT = if (rh.hit) rh.t else maxT
-            // İçinde biri olan ya da yuvarlanan araç: saç mermiyi durdurur, camdan geçen mermi yavaşlar
-            var struck: Arac? = null
-            var glass: Arac? = null
-            if (mode == SURVIVE) for (c in cars) {
-                if (c.parked || c.driver === f) continue
-                val q = c.ray(ox, oy, oz, dx, dy, dz)
-                if (q <= 0f || q >= wallT) continue
-                if (c.rayGlass && Random.nextFloat() < Arac.OPEN[c.kind]) glass = c else { wallT = q; struck = c }
+            var dx = sin(yy) * cos(pp)
+            var dy = sin(pp)
+            var dz = -cos(yy) * cos(pp)
+            var maxT = 170f
+            // Büyük haritalarda mermi kavis çizer: ilk parça hemen, kalanı uçarak (flyBullets)
+            val far = hava && w.pellets == 1
+            val v = Weapons.muzzle(w)
+            val leg = LEG / v
+            if (far) {
+                val up = pp + Weapons.rise(w)
+                dx = sin(yy) * cos(up); dz = -cos(yy) * cos(up)
+                dy = sin(up) - Weapons.DROP_G * leg * leg * 0.5f / LEG
+                val l = sqrt(dx * dx + dy * dy + dz * dz)
+                dx /= l; dy /= l; dz /= l
+                maxT = LEG * l
             }
-            // Sadece karşı takım vurulur (takım arkadaşına mermi işlemez); en yakın gövde
-            var part = 0
-            var bestT = wallT
-            for (o in fighters) {
-                if (o.team == f.team || !o.alive || o.air > 0) continue
-                val pp = hitBody(o, ox, oy, oz, dx, dy, dz, bestT)
-                if (pp > 0) { part = pp; bestT = lastBodyT; other = o; hitWhere = pp }
+            other = scan(f, ox, oy, oz, dx, dy, dz, maxT) ?: other
+            val part = scanPart
+            val struck = scanCar
+            val glass = scanGlass
+            val wallT = scanWall
+            if (far && part == 0 && struck == null && !rh.hit) {
+                val up = pp + Weapons.rise(w)
+                bullets.add(Bullet(ox + dx * maxT, oy + dy * maxT, oz + dz * maxT, sin(yy) * cos(up) * v, sin(up) * v - Weapons.DROP_G * leg, -cos(yy) * cos(up) * v, f, w, ghost))
+                if (bullets.size > 120) bullets.removeAt(0)
             }
-            lastBodyT = bestT
             if (struck != null && part == 0) hitCar(struck, ox, oy, oz, dx, dy, dz, wallT, show)
             if (part > 0) {
                 val t = lastBodyT
@@ -2893,6 +2923,146 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
     }
 
+    // Bir mermi parçasının değdiği ilk şey
+    private var scanPart = 0
+    private var scanCar: Arac? = null
+    private var scanGlass: Arac? = null
+    private var scanWall = 0f
+
+    private fun scan(f: Fighter, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxT: Float): Fighter? {
+        world.raycast(ox, oy, oz, dx, dy, dz, maxT, rh)
+        var wallT = if (rh.hit) rh.t else maxT
+        // İçinde biri olan ya da yuvarlanan araç: saç mermiyi durdurur, camdan geçen mermi yavaşlar
+        scanCar = null
+        scanGlass = null
+        if (mode == SURVIVE) for (c in cars) {
+            if (c.parked || c.driver === f) continue
+            val q = c.ray(ox, oy, oz, dx, dy, dz)
+            if (q <= 0f || q >= wallT) continue
+            if (c.rayGlass && Random.nextFloat() < Arac.OPEN[c.kind]) scanGlass = c else { wallT = q; scanCar = c }
+        }
+        // Sadece karşı takım vurulur (takım arkadaşına mermi işlemez); en yakın gövde
+        scanPart = 0
+        var best: Fighter? = null
+        var bestT = wallT
+        for (o in fighters) {
+            if (o.team == f.team || !o.alive || o.air > 0) continue
+            val pp = hitBody(o, ox, oy, oz, dx, dy, dz, bestT)
+            if (pp > 0) { scanPart = pp; bestT = lastBodyT; best = o; hitWhere = pp }
+        }
+        lastBodyT = bestT
+        scanWall = wallT
+        return best
+    }
+
+    /** Uçan mermi: ilk 60 metreden sonrasını kendi hızıyla, yere doğru eğilerek alır. */
+    private class Bullet(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float, val f: Fighter, val w: Weapon, val ghost: Boolean) { var gone = LEG }
+    private val bullets = ArrayList<Bullet>()
+    /** Deneme için: havadaki mermi sayısı. */
+    val flying get() = bullets.size
+
+    private fun flyBullets(dt: Float) {
+        var i = 0
+        while (i < bullets.size) if (fly(bullets[i], dt)) bullets.removeAt(i) else i++
+    }
+
+    /** Bir karelik yol; mermi bir şeye çarptıysa ya da çok uzaklaştıysa true. */
+    private fun fly(b: Bullet, dt: Float): Boolean {
+        val f = b.f
+        val w = b.w
+        val mx = b.vx * dt
+        val my = b.vy * dt - Weapons.DROP_G * dt * dt * 0.5f
+        val mz = b.vz * dt
+        b.vy -= Weapons.DROP_G * dt
+        val l = sqrt(mx * mx + my * my + mz * mz)
+        if (l < 1e-4f) return false
+        if (b.x < 0f || b.z < 0f || b.x >= world.W || b.z >= world.D || b.y < -3f) return true
+        val dx = mx / l
+        val dy = my / l
+        val dz = mz / l
+        val ox = b.x
+        val oy = b.y
+        val oz = b.z
+        val o = scan(f, ox, oy, oz, dx, dy, dz, l)
+        val part = scanPart
+        val end = if (part > 0) lastBodyT else scanWall
+        val show = f === player || earDist(ox, oz) < 90f
+        if (show) tracers.add(Tracer(ox, oy, oz, ox + dx * end, oy + dy * end, oz + dz * end))
+        if (f !== player && f.team != player.team && o !== player) nearMiss(ox, oy, oz, atan2(dx, -dz), kotlin.math.asin(dy.coerceIn(-1f, 1f)), end)
+        val car = scanCar
+        if (part > 0 && o != null) {
+            val glass = scanGlass
+            var dmg = w.damage * when (part) { 3 -> w.headMul; 1 -> 0.75f; else -> 1f }
+            if (glass != null && o.car === glass) { hitCar(glass, ox, oy, oz, dx, dy, dz, max(0f, end - 0.7f), show); if (part == 3) dmg = w.damage * 1.3f }
+            hitPX = ox + dx * end; hitPY = oy + dy * end; hitPZ = oz + dz * end
+            hitDX = dx; hitDY = dy; hitDZ = dz
+            hitWhere = part
+            val head = part == 3
+            if (show) { bleed(hitPX, hitPY, hitPZ, dx, dy, dz, if (head) 9 else 5); spatter(hitPX, hitPY, hitPZ, dx, dy, dz, if (head || w.damage > 60f) 1.5f else 1f) }
+            val g = ghost
+            ghost = b.ghost
+            damage(o, dmg, f, head, part = part)
+            ghost = g
+            return true
+        }
+        if (car != null) { hitCar(car, ox, oy, oz, dx, dy, dz, end, show); return true }
+        if (rh.hit) {
+            if (show) {
+                impacts.add(Impact(ox + dx * end, oy + dy * end, oz + dz * end, rh.nx, rh.ny, rh.nz, dx, dy, dz, rh.t, rh.box.let { it != null && it.color == 0 && it.mat == Mat.PLAIN }, rh.box?.mat ?: 0f))
+                if (impacts.size > 90) impacts.removeAt(0)
+            }
+            return true
+        }
+        b.x = ox + mx
+        b.y = oy + my
+        b.z = oz + mz
+        b.gone += l
+        return b.gone > BULLET_FAR
+    }
+
+    /** Dürbünün ortasındaki şeyin uzaklığı (metre); çok uzaksa -1. */
+    @Volatile var ranged = -1
+        private set
+    private var rangeT = 0f
+
+    private fun measure(dt: Float) {
+        rangeT -= dt
+        if (rangeT > 0f) return
+        rangeT = 0.1f
+        if (!hava || !scoped || !player.alive) { ranged = -1; return }
+        val p = player
+        val dx = sin(p.yaw) * cos(p.pitch)
+        val dy = sin(p.pitch)
+        val dz = -cos(p.yaw) * cos(p.pitch)
+        world.raycast(p.eyeX, p.eyeY, p.eyeZ, dx, dy, dz, 600f, camHit)
+        var t = if (camHit.hit) camHit.t else 600f
+        for (o in fighters) if (o !== p && o.alive && o.air == 0 && hitBody(o, p.eyeX, p.eyeY, p.eyeZ, dx, dy, dz, t) > 0) t = lastBodyT
+        ranged = if (t < 599f) t.toInt() else -1
+    }
+
+    // ================= Köşeden eğilme =================
+
+    /** Baş yana uzanır; yanı duvarsa ancak sığdığı kadar. Koşunca, zıplayınca, yatınca kendiliğinden doğrulur. */
+    private fun leanOut(p: Fighter, dt: Float) {
+        if (input.peek != 0 && (running && p.speedNow > 2.6f || !p.onGround || input.prone || p.prone > 0.05f || p.takeT > 0f)) input.peek = 0
+        p.peekWant = if (p.healT > 0f) 0f else input.peek.toFloat()
+        peekTo(p, dt)
+    }
+
+    private fun peekTo(f: Fighter, dt: Float) {
+        if (f.peek == 0f && f.peekWant == 0f) return
+        var want = f.peekWant
+        val s = if (want != 0f) want else f.peek
+        val side = if (s > 0f) 1f else -1f
+        val off = PEEK * (1f - 0.22f * f.crouch)
+        world.raycast(f.x, f.y + f.height - 0.12f, f.z, cos(f.yaw) * side, 0f, sin(f.yaw) * side, off + 0.17f, camHit)
+        val room = if (camHit.hit) ((camHit.t - 0.17f) / off).coerceIn(0f, 1f) else 1f
+        want = want.coerceIn(-room, room)
+        f.peek += (want - f.peek) * (1f - exp(-dt * 13f))
+        if (f.peek * side > room) f.peek = room * side
+        if (want == 0f && abs(f.peek) < 0.01f) f.peek = 0f
+    }
+
     /** Mermi araca çarptı: kıvılcım, saçta tok ses, içindeki sarsılır. */
     private fun hitCar(c: Arac, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, t: Float, show: Boolean) {
         if (show) { fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx, 0.35f - dy, -dz, 1); fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx + dz * 0.6f, 0.7f, -dz - dx * 0.6f, 1) }
@@ -2952,10 +3122,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val h = f.height
         var best = maxT
         var part = 0
-        val hy = f.y + h - 0.14f
-        var t = rayAabb(ox, oy, oz, dx, dy, dz, f.x - 0.14f, hy - 0.14f, f.z - 0.14f, f.x + 0.14f, hy + 0.14f, f.z + 0.14f)
+        val hy = f.y + h - 0.14f - 0.07f * abs(f.peek)
+        // Köşeden eğilenin başı ve göğsü yana kayar
+        val hk = f.peekOff
+        val hx = f.x + cos(f.yaw) * hk
+        val hz = f.z + sin(f.yaw) * hk
+        val gx = f.x + cos(f.yaw) * hk * 0.55f
+        val gz = f.z + sin(f.yaw) * hk * 0.55f
+        var t = rayAabb(ox, oy, oz, dx, dy, dz, hx - 0.14f, hy - 0.14f, hz - 0.14f, hx + 0.14f, hy + 0.14f, hz + 0.14f)
         if (t in 0f..best) { best = t; part = 3 }
-        t = rayAabb(ox, oy, oz, dx, dy, dz, f.x - 0.25f, f.y + h * 0.5f, f.z - 0.25f, f.x + 0.25f, f.y + h - 0.28f, f.z + 0.25f)
+        t = rayAabb(ox, oy, oz, dx, dy, dz, gx - 0.25f, f.y + h * 0.5f, gz - 0.25f, gx + 0.25f, f.y + h - 0.28f, gz + 0.25f)
         if (t in 0f..best) { best = t; part = 2 }
         t = rayAabb(ox, oy, oz, dx, dy, dz, f.x - 0.2f, f.y, f.z - 0.2f, f.x + 0.2f, f.y + h * 0.5f, f.z + 0.2f)
         if (t in 0f..best) { best = t; part = 1 }
@@ -5744,7 +5920,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val ey = b.eyeY
         val ez = b.z
         val pts = floatArrayOf(p.y + p.height - 0.14f, p.y + p.height * 0.68f, p.y + p.height * 0.3f)
-        for (py in pts) if (world.clear(ex, ey, ez, p.x, py, p.z) && !smoked(ex, ey, ez, p.x, py, p.z)) return py
+        for (py in pts) {
+            val k = p.peekAt(py)
+            val x = p.x + cos(p.yaw) * k
+            val z = p.z + sin(p.yaw) * k
+            if (world.clear(ex, ey, ez, x, py, z) && !smoked(ex, ey, ez, x, py, z)) return py
+        }
         return -1f
     }
 
@@ -6053,16 +6234,20 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val s = b.ai ?: return
         val head = diff == 2 && Random.nextFloat() < 0.3f
         val ty = if (head) p.y + p.height - 0.14f else py
-        val dx = p.x - b.x
-        val dz = p.z - b.z
+        val side = p.peekAt(ty)
+        var dx = p.x + cos(p.yaw) * side - b.x
+        var dz = p.z + sin(p.yaw) * side - b.z
         val dy = ty - b.eyeY
-        val h = sqrt(dx * dx + dz * dz)
+        var h = sqrt(dx * dx + dz * dz)
+        // Uzaktaki koşanın önüne nişan alır; merminin düşeceği kadar yukarı kaldırır
+        val fall = if (hava && b.weapon.pellets == 1 && !b.melee) Weapons.dropAngle(b.weapon, h) else 0f
+        if (hava && h > LEG) { val t = (h - LEG) / Weapons.muzzle(b.weapon); dx += p.vx * t; dz += p.vz * t; h = sqrt(dx * dx + dz * dz) }
         val baseErr = floatArrayOf(3.2f, 2.1f, 1.3f)[diff]
         val moveErr = (p.speedNow / 4.3f) * 1.5f
         val settle = (1.6f - s.engageT * 0.6f).coerceIn(0.4f, 1.6f)
         val err = Math.toRadians(((baseErr + moveErr) * settle).toDouble()).toFloat()
         s.aimYaw = atan2(dx, -dz) + (Random.nextFloat() - 0.5f) * 2f * err
-        s.aimPitch = atan2(dy, h) + (Random.nextFloat() - 0.5f) * 2f * err * 0.7f
+        s.aimPitch = atan2(dy, h) + fall + (Random.nextFloat() - 0.5f) * 2f * err * 0.7f
         // Bot kendi silahının sapmasını da taşır; burada ayrıca eklenmesin diye ısıyı sıfırla
         b.spreadHeat = min(b.spreadHeat, 1.5f)
     }
@@ -6450,6 +6635,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.hop = s.has(NetState.HOP)
         f.crouchWanted = s.has(NetState.CROUCH)
         f.proneWanted = s.has(NetState.PRONE)
+        f.peekWant = s.peek.toFloat()
         // Havadan yere, uçaktan paraşüte geçişler
         if (s.air == Hava.GROUND && f.air > 0) {
             f.air = Hava.GROUND
@@ -6490,6 +6676,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.y += (f.ty + (if (f.onGround) 0f else f.vy * a) - f.y) * k
         f.yaw += angDiff(f.tyaw, f.yaw) * k
         f.pitch += (f.tpitch - f.pitch) * k
+        if (f.air > 0) f.peek = 0f else peekTo(f, dt)
         f.crouch += ((if (f.crouchWanted) 1f else 0f) - f.crouch) * min(1f, dt * 10f)
         lie(f, dt)
         // Uzun süre haber yoksa yerinde durur

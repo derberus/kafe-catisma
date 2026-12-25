@@ -51,7 +51,8 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         soldier.aimA += 0.045f * jolt
         soldier.bendE = f.bendE - 0.060f * jolt
         soldier.bendD = f.bendD + f.sway + f.flT + 0.035f * jolt
-        soldier.bendY = f.bank
+        // Köşeden eğilme: bel yana kırılır (kalçanın kayması çizicide)
+        soldier.bendY = f.bank + 0.46f * f.peek
         // Yaralı bacağa basınca gövde o yana çöker
         if (f.limp > 0.02f && f.speedNow > 0.4f && f.prone <= 0.03f) {
             val a = sin(f.animT / (soldier.clips[f.clip]?.duration ?: 1f) * 6.2832f) * f.limpSide

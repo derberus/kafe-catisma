@@ -76,7 +76,7 @@ class Lobby(val map: Int, val mode: Int, val size: Int, val diff: Int, val seats
  */
 class Net {
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         /** Oda aramasının bağlantı noktaları: ilki doluysa sıradaki kullanılır, arayan hepsine sorar. */
         private val UDP_PORTS = intArrayOf(21853, 47853, 25853)
         const val MAX = 8
@@ -585,6 +585,8 @@ class NetState {
     var life = 0
     var flags = 0
     var air = 0
+    /** Köşeden eğilme: -1 sol, 1 sağ. */
+    var peek = 0
     val v = FloatArray(8)
     var crouch = 0f
     var slot = 0
@@ -611,6 +613,7 @@ class NetState {
         flags = (if (f.onGround) GROUND else 0) or (if (f.hop) HOP else 0) or (if (f.crouchWanted) CROUCH else 0) or (if (f.reloadT > 0f) RELOAD else 0) or
             (if (f.protT > 0f) PROT else 0) or (if (using) USE else 0) or (if (f.proneWanted) PRONE else 0)
         air = f.air
+        peek = if (f.peekWant > 0f) 1 else if (f.peekWant < 0f) -1 else 0
         v[0] = f.x; v[1] = f.y; v[2] = f.z; v[3] = f.yaw; v[4] = f.pitch; v[5] = f.vx; v[6] = f.vy; v[7] = f.vz
         slot = f.slot
         primary = f.primary
@@ -625,7 +628,7 @@ class NetState {
     }
 
     fun write(o: DataOutputStream) {
-        o.writeByte(nid); o.writeByte(life); o.writeByte(flags); o.writeByte(air)
+        o.writeByte(nid); o.writeByte(life); o.writeByte(flags); o.writeByte(air or ((peek + 1) shl 2))
         for (x in v) o.writeFloat(x)
         o.writeByte(slot); o.writeByte(code(primary)); o.writeByte(code(sidearm)); o.writeByte(heal)
         o.writeShort((hp * 100f).toInt().let { if (it == 0 && hp > 0f) 1 else it })
@@ -636,7 +639,7 @@ class NetState {
     }
 
     fun read(d: DataInputStream) {
-        nid = d.readUnsignedByte(); life = d.readUnsignedByte(); flags = d.readUnsignedByte(); air = d.readUnsignedByte().coerceIn(0, 3)
+        nid = d.readUnsignedByte(); life = d.readUnsignedByte(); flags = d.readUnsignedByte(); val a = d.readUnsignedByte(); air = a and 3; peek = ((a shr 2 and 3) - 1).coerceIn(-1, 1)
         for (i in v.indices) v[i] = num(d.readFloat())
         slot = d.readUnsignedByte().coerceIn(0, 3); primary = gun(d.readUnsignedByte()); sidearm = gun(d.readUnsignedByte()); heal = d.readByte().toInt().coerceIn(-1, 2)
         hp = d.readShort() / 100f

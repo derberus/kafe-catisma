@@ -74,6 +74,16 @@ object Weapons {
         Weapon(3, "Altın PM-12", "Yardım sandığından çıkar.", 3, 0, 24f, 1.8f, 10, 30, 0.72f, false,
             4f, 1.2f, 3.4f, 2.8f, 8, 55f, false, 0.98f, 1, 18f, true)
     )
+    /** Merminin hızı (m/sn), silah numarasına göre: tabanca ve makineli yavaş, tüfekler hızlı. */
+    private val SPEED = floatArrayOf(260f, 300f, 500f, 260f, 640f, 260f, 260f, 270f, 470f, 560f)
+    const val DROP_G = 9.8f
+    fun muzzle(w: Weapon) = SPEED[w.id.coerceIn(0, 9)]
+    /** Nişangâhın ayarlandığı uzaklık: mermi buradan geçerken tam ortadadır, ötesinde aşağı iner. */
+    fun zero(w: Weapon) = if (w.id == 2 || w.id == 4 || w.id == 8 || w.id == 9) 100f else 50f
+    /** Namlunun nişan çizgisinden yukarı bakması (radyan). */
+    fun rise(w: Weapon): Float { val v = muzzle(w); return DROP_G * zero(w) / (2f * v * v) }
+    /** d metrede merminin nişan noktasının kaç radyan altında kaldığı (eksiyse üstünde). */
+    fun dropAngle(w: Weapon, d: Float): Float { val v = muzzle(w); return DROP_G * d / (2f * v * v) - rise(w) }
     fun byId(id: Int) = all.firstOrNull { it.id == id }
     /** Boş el: silahın kutusuna yeniden dokununca silah bırakılır, ateş düğmesi yumruk atar. 17: ölüm mesajındaki simge. */
     val fist = Weapon(17, "Yumruk", "Silahsız.", 0, 0, 34f, 1f, 1, 0, 0.44f, true,

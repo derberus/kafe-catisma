@@ -66,7 +66,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
-    if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); hayatKurallari(); toplanma(); hayatMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); mermiVeEgilme(); hayatKurallari(); toplanma(); hayatMaclari(); return }
     if (args.isNotEmpty() && args[0] == "ag") { agOyunu(); return }
     if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
@@ -1030,6 +1030,69 @@ private fun agOyunu() {
 }
 
 /** Hayatta kalma türü: kapılar, eşya alma, araç sürme. */
+/** Mermi düşüşü ve uçuş süresi; köşeden eğilme: kamera, isabet yeri, duvar, koşunca doğrulma, ağ. */
+private fun mermiVeEgilme() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG hayat ${if (b) "tamam" else "HATA"}: $n")
+    val g = Game(Sounds()); g.input.commands.add(Input.MODE + Game.SURVIVE); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+    val p = g.player; val e = g.fighters[1]; val w = g.world
+    val shoot = Game::class.java.declaredMethods.first { it.name == "shoot" }; shoot.isAccessible = true
+    val fly = Game::class.java.declaredMethods.first { it.name == "flyBullets" }; fly.isAccessible = true
+    val aim = Game::class.java.getDeclaredField("aiming"); aim.isAccessible = true
+    fun park() { for (f in g.fighters) if (f !== p) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.vy = 0f; f.hp = 100f }; p.air = 0; p.landT = 0f; p.hp = 100f; g.phaseT = 600f }
+    g.thirdPerson = false; park(); repeat(30) { park(); g.update(dt) }
+    // Göğün ortasında, arada hiçbir şey yokken: hedef merminin ineceği yerde mi vurulur?
+    fun shot(id: Int, d: Float, low: Float): Pair<Boolean, Float> {
+        park(); p.give(Weapons.byId(id)!!); p.fit[p.slot] = if (id == 0) 0 else 4; p.spreadHeat = 0f; aim.setBoolean(g, true)
+        p.x = 300f; p.z = 640f; p.y = 80f; p.vx = 0f; p.vz = 0f; p.onGround = true; p.crouch = 0f; p.prone = 0f; p.yaw = 1.5708f; p.pitch = 0f; p.peek = 0f
+        e.air = 0; e.x = 300f + d; e.z = 640f; e.y = p.eyeY - low - e.height * 0.62f; e.protT = 0f; e.hp = 100f; e.car = null; e.vest = 0; e.helmet = 0
+        val t = Game::class.java.getDeclaredField("tpPitch"); t.isAccessible = true; t.setFloat(g, 0f); val ty = Game::class.java.getDeclaredField("tpYaw"); ty.isAccessible = true; ty.setFloat(g, p.yaw)
+        shoot.invoke(g, p, true); var s = 0f; while (g.flying > 0 && s < 3f) { fly.invoke(g, dt); s += dt }
+        return (e.hp < 100f) to s
+    }
+    for ((id, d) in listOf(2 to 40f, 2 to 100f, 2 to 200f, 2 to 300f, 4 to 300f, 4 to 400f, 1 to 150f, 0 to 50f)) {
+        val low = Weapons.dropAngle(Weapons.byId(id)!!, d) * d
+        val a = shot(id, d, low); val far = low > 0.6f; val c = if (far) shot(id, d, 0f) else null
+        ok(a.first && (c == null || !c.first), "mermi ${Weapons.byId(id)!!.name} %.0f m: %.2f m duser, %.2f sn ucar".format(d, low, a.second) + if (c == null) "" else ", duz nisan iskalar=${!c.first}")
+    }
+    // Eğilme: açık yerde baş yana çıkar
+    aim.setBoolean(g, false); g.input.moveX = 0f; g.input.moveY = 0f
+    val n = w.nodes.first { a -> (0..7).all { !w.blocked(a[0] + kotlin.math.sin(it * 0.785f) * 1.4f, a[1] + kotlin.math.cos(it * 0.785f) * 1.4f, 0.3f, 0.3f, 2f) } && w.groundAt(a[0], a[1], 0.3f, 0.5f) < 0.3f }
+    fun stand(x: Float, z: Float, yaw: Float) { p.x = x; p.z = z; p.y = w.groundAt(x, z, 0.3f, 0.5f); p.vx = 0f; p.vz = 0f; p.vy = 0f; p.yaw = yaw; p.pitch = 0f; p.crouch = 0f; p.prone = 0f; g.input.crouch = false; g.input.prone = false; g.input.run = false; g.input.peek = 0; p.peek = 0f }
+    fun run(k: Int) = repeat(k) { park(); g.update(dt) }
+    stand(n[0], n[1], 0f); run(3); g.input.peek = 1; run(40)
+    ok(p.eyeX - p.x in 0.40f..0.46f && kotlin.math.abs(p.eyeZ - p.z) < 0.02f, "saga egilince goz %.2f m sagda".format(p.eyeX - p.x))
+    g.input.peek = -1; run(40); ok(p.eyeX - p.x in -0.46f..-0.40f, "sola egilince goz %.2f m".format(p.eyeX - p.x))
+    val hit = Game::class.java.declaredMethods.first { it.name == "hitBody" }; hit.isAccessible = true
+    fun part(off: Float, h: Float) = hit.invoke(g, p, p.x + off, p.y + h, p.z - 5f, 0f, 0f, 1f, 20f) as Int
+    ok(part(p.eyeX - p.x, 1.58f) == 3 && part(0f, 1.62f) == 0 && part(0f, 0.4f) == 1, "egilenin basi yandadir, bacagi yerinde: ${part(p.eyeX - p.x, 1.58f)} ${part(0f, 1.62f)} ${part(0f, 0.4f)}")
+    g.input.run = true; g.input.moveY = -1f; run(40); ok(g.input.peek == 0 && kotlin.math.abs(p.peek) < 0.05f, "kosunca dogrulur (%.2f)".format(p.peek)); g.input.moveY = 0f; g.input.run = false
+    stand(n[0], n[1], 0f); run(3); g.input.peek = 1; run(20); g.input.prone = true; run(40); ok(g.input.peek == 0 && p.peek == 0f, "yatinca dogrulur"); g.input.prone = false; run(60)
+    // Yanı duvarken baş duvara girmez
+    var gir = 0; var dene = 0; val r = java.util.Random(3)
+    while (dene < 300) {
+        val a = w.nodes[r.nextInt(w.nodes.size)]; val yaw = r.nextFloat() * 6.28f; val x = a[0] + (r.nextFloat() - 0.5f) * 3f; val z = a[1] + (r.nextFloat() - 0.5f) * 3f
+        if (w.blocked(x, z, 0.3f, 0.3f, 2f) || w.groundAt(x, z, 0.3f, 0.5f) > 0.3f) continue
+        dene++; stand(x, z, yaw); g.input.peek = if (dene % 2 == 0) 1 else -1; run(16)
+        if (p.peek != 0f && !w.clear(p.x, p.eyeY, p.z, p.eyeX, p.eyeY, p.eyeZ) || w.blocked(p.eyeX, p.eyeZ, 0.04f, p.eyeY - 0.03f, p.eyeY + 0.03f)) gir++
+    }
+    ok(gir == 0, "egilen bas duvara girmez ($dene deneme, $gir)")
+    // Köşe: gövde duvarın arkasında, baş dışarıda
+    var kose = 0; dene = 0; var say = 0
+    while (say < 60 && dene++ < 60000) {
+        val a = w.nodes[r.nextInt(w.nodes.size)]; val yaw = r.nextInt(4) * 1.5708f; val x = a[0] + (r.nextFloat() - 0.5f) * 3f; val z = a[1] + (r.nextFloat() - 0.5f) * 3f
+        if (w.blocked(x, z, 0.3f, 0.3f, 2f) || w.groundAt(x, z, 0.3f, 0.5f) > 0.3f) continue
+        val fx = kotlin.math.sin(yaw); val fz = -kotlin.math.cos(yaw); val rx = kotlin.math.cos(yaw); val rz = kotlin.math.sin(yaw)
+        if (w.clear(x, 1.6f, z, x + fx * 1.2f, 1.6f, z + fz * 1.2f) || !w.clear(x + rx * 0.44f, 1.6f, z + rz * 0.44f, x + rx * 0.44f + fx * 12f, 1.6f, z + rz * 0.44f + fz * 12f) || !w.clear(x, 1.6f, z, x + rx * 0.7f, 1.6f, z + rz * 0.7f)) continue
+        say++; stand(x, z, yaw); run(3); g.input.peek = 1; run(40)
+        val y = p.eyeY; if (!w.clear(p.x, y, p.z, p.x + fx * 10f, y, p.z + fz * 10f) && w.clear(p.eyeX, y, p.eyeZ, p.eyeX + fx * 10f, y, p.eyeZ + fz * 10f)) kose++
+    }
+    ok(say == 60 && kose >= 57, "koseden egilince karsi gorunur $kose/$say")
+    // Ağ: eğilme öteki telefona gider
+    val s = NetState(); p.peekWant = -1f; p.air = 0; s.of(p, false); val o = java.io.ByteArrayOutputStream(); s.write(java.io.DataOutputStream(o)); val q = NetState(); q.read(java.io.DataInputStream(java.io.ByteArrayInputStream(o.toByteArray())))
+    ok(q.peek == -1 && q.air == 0, "ag: egilme ${q.peek} hava ${q.air}")
+}
+
 private fun hayatKurallari() {
     val dt = 1f / 60f
     fun ok(b: Boolean, n: String) = println("DBG hayat ${if (b) "tamam" else "HATA"}: $n")

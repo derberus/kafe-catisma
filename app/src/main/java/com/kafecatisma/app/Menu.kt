@@ -468,8 +468,8 @@ class Menu(private val context: Context, private val game: Game, private val pre
         val t = arrayOf(
             "YÜRÜ" to "Sol alttaki yuvarlağı parmağınla istediğin yöne it",
             "BAK" to "Ekranın sağ yarısında parmağını kaydır",
-            "ATEŞ ET" to "Mermi düğmesine bas; basılı tutup kaydırınca nişan da alırsın",
-            "NİŞAN AL" to "Nişan düğmesi yakınlaştırır; Kartal'da dürbün açılır",
+            "ATEŞ ET" to "Mermi düğmesine bas; basılı tutup kaydırınca nişan da alırsın; köşede sola / sağa EĞİL düğmeleriyle bak",
+            "NİŞAN AL" to "Nişan düğmesi yakınlaştırır; büyük haritada mermi düşer: dürbündeki 2, 3, 4 çizgisi 200, 300, 400 metre içindir",
             "SİLAH DEĞİŞTİR" to "Alttaki kutuya dokun; elindeki silaha tekrar dokun: boş el, ateş düğmesi yumruk",
             "BOMBALAR" to "Bomba düğmesine her dokunuş türü değiştirir; ateşe basılı tut, bırak: atılır",
             "SATIN AL" to "Round başında paranla silah al; rakip vurdukça para kazanırsın",
