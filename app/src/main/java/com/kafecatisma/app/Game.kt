@@ -4272,7 +4272,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         camR = if (camR == 0f) want else camR + (want - camR) * min(1f, dt * (if (down) 5f + 12f * close else 2.6f))
         // Göğe bakarken kamera askerin altına inmez: arkasında ve biraz üstünde kalır, ileri uçuşu görünür
         val up = if (p.air == Hava.FALLING) max(0f, p.pitch + 0.16f) else 0f
-        val view = p.pitch - up * 0.55f
+        val view = p.pitch - up * 0.85f
         val cp = cos(view)
         val dx = sin(p.yaw) * cp
         val dy = sin(view)
