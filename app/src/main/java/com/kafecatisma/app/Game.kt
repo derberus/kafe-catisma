@@ -4536,7 +4536,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         s.dangerT -= dt
         s.coverT -= dt
         if (sees) s.dangerT = max(s.dangerT, 6f)
-        if (b.hp < (if (s.dangerT > 0f) 62f else 78f) && b.reloadT <= 0f && !sees) {
+        val low = if (s.dangerT > 0f) 62f else 78f
+        if (b.hp < low && b.reloadT <= 0f && !sees) {
             val k = if (b.hp < 40f && b.meds[Hava.KIT] > 0) Hava.KIT else if (b.hp < 70f && b.meds[Hava.BANDAGE] > 0) Hava.BANDAGE else if (b.regen <= 0f && b.meds[Hava.PAIN] > 0) Hava.PAIN else -1
             if (k >= 0) {
                 // Açıkta sarmaz: önce duvarın arkasına geçer. Yakında siper yoksa tehlike bitince çömelip sarar
