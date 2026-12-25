@@ -1797,7 +1797,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             sv.drawCarIcon(c, bCar.x, bCar.y - 12f, 23f, car != null)
             small.textAlign = Paint.Align.CENTER
             c.drawText(if (car != null) "İN" else "BİN", bCar.x, bCar.y + 40f, small)
-            if (car == null) c.drawText(Arac.NAMES[game.nearCar?.kind ?: 0], bCar.x, bCar.y - bCar.r - 10f, small)
+            if (car == null) { small.textAlign = Paint.Align.RIGHT; c.drawText(Arac.NAMES[game.nearCar?.kind ?: 0], bCar.x - bCar.r - 10f, bCar.y + 6f, small); small.textAlign = Paint.Align.CENTER }
         }
         if (car == null && survive && game.nearDoor != null) {
             // Açık kapıyı kapatma: küçük düğme
