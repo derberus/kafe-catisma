@@ -1,0 +1,57 @@
+name: Kurulum denemesi
+
+# Yayındaki APK'yı imza denetiminden geçirir, sanal telefona kurup açar
+on:
+  push:
+    branches: [deneme]
+    paths: [.github/workflows/kur-dene.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  denetim:
+    runs-on: ubuntu-latest
+    steps:
+      - name: İmza ve paket
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); echo "$B"
+          for t in v0.1.170 v0.1.179; do
+            mkdir $t; gh release download $t -R ${{ github.repository }} -p KafeCatisma.apk -D $t; A=$t/KafeCatisma.apk
+            echo "SONUC == $t $(stat -c %s $A)"
+            sha256sum $A | sed 's/^/SONUC /'
+            unzip -tq $A 2>&1 | tail -3 | sed 's/^/SONUC zip /'
+            $B/apksigner verify --verbose --print-certs $A 2>&1 | grep -v "^WARNING" | head -20 | sed 's/^/SONUC imza /' || true
+            $B/zipalign -c -v 4 $A 2>&1 | grep -v "(OK" | head -8 | sed 's/^/SONUC hiza /' || true
+            $B/aapt2 dump badging $A 2>&1 | head -8 | cut -c1-200 | sed 's/^/SONUC paket /' || true
+            unzip -v $A | sort -k1 -n -r | head -8 | sed 's/^/SONUC dosya /' || true
+          done
+  kur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    steps:
+      - name: Kur ve aç
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator
+          I="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          (yes || true) | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager emulator platform-tools "$I" >/dev/null
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME
+          echo no | avdmanager create avd -n t -k "$I" -d pixel_4 --force >/dev/null
+          (emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -partition-size 4096 >emu.txt 2>&1 &)
+          timeout 300 adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'; echo "SONUC acildi"
+          for t in v0.1.170 v0.1.179; do
+            mkdir $t; gh release download $t -R ${{ github.repository }} -p KafeCatisma.apk -D $t
+            adb install -r $t/KafeCatisma.apk 2>&1 | tail -4 | sed "s/^/SONUC $t kur: /"
+          done
+          adb logcat -d | grep -i "PackageInstaller\|PackageManager\|installd\|PackageParsing\|ApkSig\|dex2oat" | grep -i "kafe\|fail\|error\|invalid\|vmdl" | tail -30 | sed 's/^/SONUC log /' || true
