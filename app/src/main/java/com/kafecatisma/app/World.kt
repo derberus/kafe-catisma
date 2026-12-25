@@ -52,7 +52,12 @@ interface MapData {
     val DOORS: String get() = ""
     val LOOT: String get() = ""
     val CARS: String get() = ""
+    /** İçinden girilen pencereler (x z eksen genişlik alt kenar). */
+    val WINDOWS: String get() = ""
 }
+
+/** Camsız pencere: önünde zıplayan içeri ya da dışarı atlar. y: alt kenarın yüksekliği. */
+class Gap(val x: Float, val z: Float, val alongZ: Boolean, val w: Float, val y: Float)
 
 /** Kendiliğinden açılan kapı: yaklaşınca menteşesinde döner, uzaklaşınca kapanır. */
 class Door(val x: Float, val z: Float, val alongZ: Boolean, val w: Float, val h: Float, val col: Int) {
@@ -135,11 +140,12 @@ class World(val id: Int = 0) {
     val isle = id == ADA || id == KARAYEL
     val cx = W / 2f
     val cz = D / 2f
-    val edge = if (id == KARAYEL) 142f else Hava.GAS_R
-    val jumpR = if (id == KARAYEL) 138f else Hava.JUMP_R
-    val ejectR = if (id == KARAYEL) 126f else Hava.EJECT_R
-    val planeV = if (id == KARAYEL) 17f else Hava.PLANE_V
+    val edge = if (id == KARAYEL) 284f else Hava.GAS_R
+    val jumpR = if (id == KARAYEL) 278f else Hava.JUMP_R
+    val ejectR = if (id == KARAYEL) 262f else Hava.EJECT_R
+    val planeV = if (id == KARAYEL) 27f else Hava.PLANE_V
     val doors = ArrayList<Door>()
+    val gaps: Array<Gap> by lazy { data?.WINDOWS.let { if (it.isNullOrEmpty()) emptyArray() else rows(it).map { r -> Gap(r[0], r[1], r[2] > 0.5f, r[3], r[4]) }.toTypedArray() } }
     val loot: Array<FloatArray> by lazy { data?.LOOT.let { if (it.isNullOrEmpty()) emptyArray() else rows(it) } }
     val cars: Array<FloatArray> by lazy { data?.CARS.let { if (it.isNullOrEmpty()) emptyArray() else rows(it) } }
 
@@ -147,10 +153,10 @@ class World(val id: Int = 0) {
     fun shoreR(dx: Float, dz: Float): Float {
         if (id != KARAYEL) return Hava.SHORE
         val r = sqrt(dx * dx + dz * dz)
-        if (r < 1f) return 147f
+        if (r < 1f) return 300f
         val c = abs(dx) / r
         val s = abs(dz) / r
-        return 145f / Math.pow((c * c * c * c * c + s * s * s * s * s).toDouble(), 0.2).toFloat()
+        return 298f / Math.pow((c * c * c * c * c + s * s * s * s * s).toDouble(), 0.2).toFloat()
     }
     // Kafenin haritadaki yeri ve iç ölçüleri
     val cafeX = 20f
@@ -642,11 +648,13 @@ class World(val id: Int = 0) {
     private fun cellZ(z: Float) = z.toInt().coerceIn(0, gd - 1)
 
     private fun buildGrid() {
-        val l = Array(gw * gd) { ArrayList<Box>() }
+        // Dev haritada karelerin çoğu boştur: hepsi aynı boş diziyi kullanır
+        val none = emptyArray<Box>()
+        val l = arrayOfNulls<ArrayList<Box>>(gw * gd)
         for (b in solids) {
-            for (j in cellZ(b.z0 - 0.06f)..cellZ(b.z1 + 0.06f)) for (i in cellX(b.x0 - 0.06f)..cellX(b.x1 + 0.06f)) l[j * gw + i].add(b)
+            for (j in cellZ(b.z0 - 0.06f)..cellZ(b.z1 + 0.06f)) for (i in cellX(b.x0 - 0.06f)..cellX(b.x1 + 0.06f)) (l[j * gw + i] ?: ArrayList<Box>(4).also { l[j * gw + i] = it }).add(b)
         }
-        cells = Array(l.size) { l[it].toTypedArray() }
+        cells = Array(l.size) { l[it]?.toTypedArray() ?: none }
         outer = solids.filter { it.x0 < 0f || it.z0 < 0f || it.x1 > W || it.z1 > D }.toTypedArray()
     }
 
@@ -833,7 +841,9 @@ class World(val id: Int = 0) {
         val m = data!!
         for (r in m.BOXES.split(';')) {
             val v = r.split(' ')
-            box(v[0].toFloat(), v[1].toFloat(), v[2].toFloat(), v[3].toFloat(), v[4].toFloat(), v[5].toFloat(), v[6].toInt(), v[7].toFloat(), v[8] == "1")
+            // 2: görüntüsü harita dosyasındadır, burada yalnız çarpar
+            if (v[8] == "2") solids.add(Box(v[0].toFloat(), v[1].toFloat(), v[2].toFloat(), v[3].toFloat(), v[4].toFloat(), v[5].toFloat(), v[6].toInt(), v[7].toFloat(), true))
+            else box(v[0].toFloat(), v[1].toFloat(), v[2].toFloat(), v[3].toFloat(), v[4].toFloat(), v[5].toFloat(), v[6].toInt(), v[7].toFloat(), v[8] == "1")
         }
         for (r in rows(m.SOLIDS)) ghost(r[0], r[1], r[2], r[3], r[4], r[5])
         if (m.ROOFS.isNotEmpty()) for (r in rows(m.ROOFS)) roof(Roof(r[0], r[1], r[2], r[3], r[4], r[5], r[6] > 0.5f))
@@ -898,7 +908,7 @@ class World(val id: Int = 0) {
         val doors = data!!.NODES
         if (doors.isNotEmpty()) for (d in rows(doors)) if (!blocked(d[0], d[1], 0.34f, 0f, 1.7f)) nodes.add(d)
         // Dev haritada ızgara biraz seyrek
-        val step = if (W > 200f) 3f else 2.4f
+        val step = if (W > 500f) 3.6f else if (W > 200f) 3f else 2.4f
         var gz = 7.4f
         while (gz < D - 6.4f) {
             var gx = 7.4f
@@ -923,10 +933,16 @@ class World(val id: Int = 0) {
         seen[0] = true
         while (todo.isNotEmpty()) for (v in links[todo.removeFirst()]) if (!seen[v]) { seen[v] = true; todo.add(v) }
         if (seen.any { !it }) {
+            // Bağlar yeniden aranmaz, yalnız numaraları kayar
+            val to = IntArray(nodes.size)
+            var n = 0
+            for (k in to.indices) to[k] = if (seen[k]) n++ else -1
             val keep = nodes.filterIndexed { k, _ -> seen[k] }
+            val old = links
+            links = old.indices.filter { seen[it] }.map { k -> IntArray(old[k].size) { to[old[k][it]] } }.toTypedArray()
             nodes.clear()
             nodes.addAll(keep)
-            linkNodes()
+            hashNodes()
         }
     }
 

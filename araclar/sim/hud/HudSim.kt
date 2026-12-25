@@ -54,7 +54,7 @@ object HudSim {
         repeat(40) { Thread.sleep(80); shot("0_menu") }; ok(mk > 0.95f, "lobi muzigi acildi $mk")
         tap(285f, 549f); shot("1_ayarlar")
         tap(677f, 183f); repeat(14) { Thread.sleep(80); shot("1_ayarlar_muzik") }; ok(mk == 0f, "muzik kapandi $mk"); tap(677f, 183f)
-        tap(1000f, 580f)
+        tap(780f, 580f)
         shot("2_duzenle")
         down(1795f, 615f); moveTo(1700f, 480f); moveTo(1600f, 420f); shot("3_suruklerken"); up()
         down(1930f, 700f); moveTo(1500f, 800f); up()
@@ -173,7 +173,7 @@ object HudSim {
         tap(1000f, 823f); ok(g.career!!.last == null && g.phase == Game.MATCH_END, "DEVAM"); shot("11_mac_sonu")
         // Eski hâline döndür
         g.input.commands.add(Input.TO_MENU); g.update(dt)
-        tap(285f, 549f); tap(1000f, 580f); tap(1160f, 50f); tap(850f, 50f); tap(1200f, 725f)
+        tap(285f, 549f); tap(780f, 580f); tap(1160f, 50f); tap(850f, 50f); tap(1200f, 725f)
         ok(ctx.getSharedPreferences("", 0).m["yer_ates_x"] == (W - 205f) / W, "eski haline dondu")
     }
 
@@ -190,7 +190,7 @@ object HudSim {
         tap(300f, 350f); hud.menu.settle(); tap(1785f, 200f); ok(g.wantMode == Game.SURVIVE && g.nextMap == World.KARAYEL, "harita karti turu secer"); s("40_menu")
         g.input.commands.add(Input.MODE + Game.SURVIVE); g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }; g.mapReady = true
         repeat(300) { calm(1) }; s("40_ucak"); tap(150f, 200f); s("40_buyuk_harita_ucak"); ok(alan("mapOpen").getBoolean(hud), "harita acilir"); tap(900f, 500f); val mk = g.marks[4]; g.update(dt); ok(mk.show, "yer isaretlenir"); tap(150f, 200f)
-        val p = g.player; val d = g.drops.first { it.w.id == 2 }; p.air = 0; p.landT = 0f; p.y = d.y; p.x = d.x; p.z = d.z; p.vy = 0f; g.messageT = 0f; calm(20); g.messageT = 0f; s("41_liste")
+        g.autoTake = false; val p = g.player; val d = g.drops.first { it.w.id == 2 }; p.air = 0; p.landT = 0f; p.y = d.y; p.x = d.x; p.z = d.z; p.vy = 0f; g.messageT = 0f; calm(20); g.messageT = 0f; s("41_liste")
         ok(g.around.isNotEmpty(), "yerde esya var"); val n0 = g.around.size; tap(1350f, 260f); calm(45); ok(p.primary != null || p.meds.sum() + p.ammo.sum() + p.bag > 0, "listeden alindi"); g.messageT = 0f; s("41_alindi $n0".substringBefore(' '))
         p.primary = Weapons.byId(2); p.mag[1] = 24; p.sidearm = Weapons.byId(1); p.mag[0] = 11; p.ammo[0] = 74; p.ammo[1] = 118; p.ammo[2] = 20; p.sync(); p.slot = 1; p.held = p.primary!!; p.helmet = 2; p.helmetHp = 60f; p.vest = 3; p.vestHp = 150f; p.bag = 2; p.meds[0] = 2; p.meds[1] = 4; p.meds[2] = 1; p.nades[0] = 2; p.nades[1] = 1; p.fit[1] = -1; p.fit[0] = -1; g.optics.fill(0); g.optics[0] = 1; g.optics[2] = 2; g.optics[5] = 1; calm(2)
         tap(74f, 836f); calm(1); s("42_canta"); ok(alan("bagOpen").getBoolean(hud), "canta acildi")
@@ -200,9 +200,9 @@ object HudSim {
         el(MotionEvent.ACTION_DOWN, 1922f, 150f); el(MotionEvent.ACTION_MOVE, 1700f, 700f); el(MotionEvent.ACTION_UP, 1700f, 700f); g.update(dt); ok(g.optic(p, 1) == -1 && g.optics[2] == 2, "disari surukleyince sokuldu")
         el(MotionEvent.ACTION_DOWN, 1922f, 420f); el(MotionEvent.ACTION_MOVE, 1800f, 270f); el(MotionEvent.ACTION_UP, 1800f, 270f); g.update(dt); ok(g.optic(p, 0) == -1 && g.optics[5] == 1, "8x tabancaya takilmaz"); s("42_canta_uyari")
         tap(1948f, 48f); ok(!alan("bagOpen").getBoolean(hud), "canta kapandi"); g.messageT = 0f; s("43_oyun")
-        g.zone.t = 0.01f; calm(200); g.messageT = 0f; s("43_alan"); p.x = 160f; p.z = 30f; p.y = g.world.groundAt(p.x, p.z, 0.3f, 3f); calm(40); g.messageT = 0f; tap(150f, 200f); s("43_buyuk_harita"); tap(150f, 200f)
+        g.zone.t = 0.01f; calm(200); g.messageT = 0f; s("43_alan"); p.x = 320f; p.z = 60f; p.y = g.world.groundAt(p.x, p.z, 0.3f, 3f); calm(40); g.messageT = 0f; tap(150f, 200f); s("43_buyuk_harita"); tap(150f, 200f)
         val a = g.cars.first { it.kind == 0 }; p.x = a.x + kotlin.math.cos(a.yaw) * (a.half + 0.7f); p.z = a.z + kotlin.math.sin(a.yaw) * (a.half + 0.7f); p.y = a.y; calm(6); g.messageT = 0f; s("44_araba_yani"); ok(g.nearCar != null, "araba yaninda")
-        tap(1580f, 726f); calm(4); ok(p.car != null, "BIN dugmesi"); g.input.moveY = -1f; calm(260); g.messageT = 0f; s("44_araba"); el(MotionEvent.ACTION_DOWN, 1600f, 420f); ok(g.input.use && !g.input.fire, "el freni"); el(MotionEvent.ACTION_UP, 1600f, 420f); g.input.moveY = 0f; calm(200); tap(1580f, 726f); calm(4); ok(p.car == null, "IN dugmesi")
+        tap(1580f, 726f); calm(12); s("44_kapi"); calm(33); ok(p.car != null, "BIN dugmesi"); g.input.moveY = -1f; calm(260); g.messageT = 0f; s("44_araba"); el(MotionEvent.ACTION_DOWN, 1600f, 420f); ok(g.input.use && !g.input.fire, "el freni"); el(MotionEvent.ACTION_UP, 1600f, 420f); g.input.moveY = 0f; calm(200); tap(1580f, 726f); calm(4); ok(p.car == null, "IN dugmesi"); val gp = g.world.gaps.first { it.y < 1f }; p.x = gp.x + (if (gp.alongZ) 0.62f else 0f); p.z = gp.z + (if (gp.alongZ) 0f else 0.62f); p.y = g.world.groundAt(p.x, p.z, 0.28f, 0.5f); p.yaw = if (gp.alongZ) -1.5708f else 0f; calm(20); g.messageT = 0f; s("44_pencere"); ok(g.nearGap != null, "pencere yazisi"); val st = alan("settingsOpen"); st.setBoolean(hud, true); s("46_ayarlar"); tap(1220f, 583f); s("46_toplama"); val l0 = g.limits[0]; tap(947f, 237f); ok(g.limits[0] == l0 + 30, "sinir artti ${g.limits[0]}"); tap(770f, 237f); ok(g.limits[0] == l0, "sinir azaldi"); tap(1000f, 812f); st.setBoolean(hud, false)
         val kill = Game::class.java.declaredMethods.first { it.name == "damage" }.also { it.isAccessible = true }
         for (i in 5..14) kill.invoke(g, g.fighters[i], 500f, g.fighters[1 + i % 3], false, false, 1f, 0f, 2, false); g.feed.add(Feed("Oyuncu", 0, "", "Kurt", 2, Game.I_CAR, false)); calm(2); g.messageT = 0f; tap(300f, 50f); s("45_tablo"); tap(1000f, 300f)
         g.phaseT = 300f; kill.invoke(g, p, 500f, g.fighters[2], false, false, 1f, 0f, 2, false); repeat(20) { g.update(dt) }; s("45_oldun"); var n = 0; while (g.phase != Game.MATCH_END && n++ < 3000) g.update(dt); s("45_kazanc"); g.career!!.last = null; s("45_mac_sonu")

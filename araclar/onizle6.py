@@ -26,15 +26,21 @@ def ag(ad, P, I, U, C, m, Nn=None):
     u = me.uv_layers.new(name='u'); q = U[I.ravel()].astype('f4').copy(); q[:, 1] = 1 - q[:, 1]; u.data.foreach_set('uv', q.ravel()); c = me.color_attributes.new('c', 'FLOAT_COLOR', 'POINT'); c.data.foreach_set('color', np.c_[C, np.ones(len(C))].astype('f4').ravel())
     if Nn is not None: me.normals_split_custom_set_from_vertices(np.stack([Nn[:, 0], -Nn[:, 2], Nn[:, 1]], 1).astype('f4'))
     me.materials.append(m); ob = bpy.data.objects.new(ad, me); sc.collection.objects.link(ob); return ob
-b = open(BIN, 'rb').read(); org = struct.unpack_from('<f', b, 4)[0] if b[:4] == b'CTY3' else 0.; o = 8 if org else 4; n = struct.unpack_from('<i', b, o)[0]; o += 4; dt = np.dtype([('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)])
+b = open(BIN, 'rb').read(); cty = b[:4] == b'CTY4'; o = 4; PR = []; n = struct.unpack_from('<i', b, o)[0]; o += 4; dt = np.dtype([('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)])
 for _ in range(n):
-    l = struct.unpack_from('<i', b, o)[0]; t = b[o + 4:o + 4 + l].decode(); o += 4 + l; f = struct.unpack_from('<i', b, o)[0]; bb = struct.unpack_from('<6f', b, o + 4); nv, ni = struct.unpack_from('<2i', b, o + 28); o += 36; v = np.frombuffer(b, dt, nv, o); o += nv * 24; I = np.frombuffer(b, '<u2', ni, o); o += (ni + ni % 2) * 2
+    l = struct.unpack_from('<i', b, o)[0]; t = b[o + 4:o + 4 + l].decode(); o += 4 + l; f = struct.unpack_from('<i', b, o)[0]; bb = struct.unpack_from('<6f', b, o + 4); o += 28; ox = oz = 0.; as_ = -1
+    if cty: ox, oz, as_ = struct.unpack_from('<2fi', b, o); o += 12
+    if as_ >= 0: v, I = PR[as_]
+    else: nv, ni = struct.unpack_from('<2i', b, o); o += 8; v = np.frombuffer(b, dt, nv, o); o += nv * 24; I = np.frombuffer(b, '<u2', ni, o); o += (ni + ni % 2) * 2
+    PR.append((v, I))
     d = min(math.hypot(max(0, bb[0] - k[0], k[0] - bb[3]), max(0, bb[2] - k[2], k[2] - bb[5])) for k in K); hy = min(k[1] for k in K) > 20
-    if f in (11, 21, 22) and not (f == 22 and hy) or f == 12 and not hy or f == 13 and hy or f in (8, 10, 20) and (d > 45 or hy): continue
-    P = v['p'][:, :3] / 20. if f in (5, 6, 7) else v['p'][:, :3] / 200. + (org, 0, org); ag(t, P, I, v['u'], v['c'][:, :3] / 255. * (1.3 if f != 7 else 1.), mat(t, f == 7), v['n'][:, :3] / 127. if f in (1, 7, 8, 12, 13) else None)
+    if f in (11, 21, 22) and not (f == 22 and hy) or f == 12 and not hy or f == 13 and hy or f in (8, 10, 20, 24) and (d > 45 or hy): continue
+    P = v['p'][:, :3] / 20. if f in (5, 6, 7) else v['p'][:, :3] / 200. + (ox, 0, oz); ag(t, P, I, v['u'], v['c'][:, :3] / 255. * (1.3 if f != 7 else 1.), mat(t, f == 7), v['n'][:, :3] / 127. if f in (1, 7, 8, 12, 13) else None)
 J = json.load(open(JS)); T = {}
 for q in J['boxes']:
-    x0, y0, z0, x1, y1, z1, c, m = q[:8]; i = int(m - 20 + .5); nm, s = J['tex'][i]; col = [((int(c) >> k) & 255) / 200. for k in (16, 8, 0)]; L = T.setdefault(nm, ([], [], [], []))
+    x0, y0, z0, x1, y1, z1, c, m = q[:8]
+    if q[8] == 2: continue
+    i = int(m - 20 + .5); nm, s = J['tex'][i]; col = [((int(c) >> k) & 255) / 200. for k in (16, 8, 0)]; L = T.setdefault(nm, ([], [], [], []))
     for a, e in (((x0, y0, z1), (x1, y1, z1)), ((x1, y0, z0), (x0, y1, z0)), ((x1, y0, z1), (x1, y1, z0)), ((x0, y0, z0), (x0, y1, z1))): k = sum(map(len, L[0])); w = abs(e[0] - a[0]) + abs(e[2] - a[2]); L[0].append([(a[0], y0, a[2]), (e[0], y0, e[2]), (e[0], y1, e[2]), (a[0], y1, a[2])]); L[1].append(np.array([0, 1, 2, 0, 2, 3]) + k); L[2].append([(0, -y0 / s), (w / s, -y0 / s), (w / s, -y1 / s), (0, -y1 / s)]); L[3].append([col] * 4)
     for y in (y0, y1): k = sum(map(len, L[0])); L[0].append([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]); L[1].append(np.array([0, 1, 2, 0, 2, 3]) + k); L[2].append([(x0 / s, z0 / s), (x1 / s, z0 / s), (x1 / s, z1 / s), (x0 / s, z1 / s)]); L[3].append([col] * 4)
 for nm, L in T.items(): ag(nm, np.vstack(L[0]).astype(float), np.concatenate(L[1]), np.vstack(L[2]), np.vstack(L[3]), mat(nm))

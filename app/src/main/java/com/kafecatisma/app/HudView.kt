@@ -131,6 +131,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         musicOn = prefs.getFloat("muzik", 1f) > 0.5f
         game.thirdPerson = prefs.getFloat("sahis3", 1f) > 0.5f
         for (w in Weapons.all) game.myOptic[w.id] = prefs.getFloat("durbun_${w.id}", game.myOptic[w.id].toFloat()).toInt().coerceIn(-1, 5)
+        game.autoTake = prefs.getFloat("top_acik", 1f) > 0.5f
+        for (i in game.limits.indices) game.limits[i] = prefs.getFloat(Hayatta.LIMIT_KEYS[i], Hayatta.LIMIT_START[i].toFloat()).toInt().coerceIn(0, Hayatta.LIMIT_TOP[i])
         game.onOptic = { id, k -> prefs.edit().putFloat("durbun_$id", k.toFloat()).apply() }
     }
     private val roles = HashMap<Int, Int>()
@@ -208,6 +210,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private var dragDX = 0f
     private var dragDY = 0f
     private val bEdit = RectF()
+    private val bAuto = RectF()
+    private var autoOpen = false
     private val bEditOk = RectF()
     private val bEditReset = RectF()
     private var scoreOpen = false
@@ -248,7 +252,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         bNext.set(vw / 2f + 20f, 790f, vw / 2f + 330f, 866f)
         bBuzz.set(vw / 2f + 212f, 152f, vw / 2f + 434f, 214f)
         bMusic.set(vw / 2f - 434f, 152f, vw / 2f - 212f, 214f)
-        bEdit.set(vw / 2f - 240f, 548f, vw / 2f + 240f, 618f)
+        bEdit.set(vw / 2f - 434f, 548f, vw / 2f - 8f, 618f)
+        bAuto.set(vw / 2f + 8f, 548f, vw / 2f + 434f, 618f)
         bEditOk.set(vw / 2f - 310f, 12f, vw / 2f - 10f, 88f)
         bEditReset.set(vw / 2f + 10f, 12f, vw / 2f + 310f, 88f)
         endBtns[0].set(vw / 2f - 330f, 770f, vw / 2f - 20f, 860f)
@@ -482,6 +487,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             return
         }
+        if (settingsOpen && autoOpen) {
+            if (sv.tapAuto(x, y) { i -> prefs.edit().putFloat(if (i < 0) "top_acik" else Hayatta.LIMIT_KEYS[i], if (i < 0) (if (game.autoTake) 1f else 0f) else game.limits[i].toFloat()).apply() }) autoOpen = false
+            return
+        }
         if (settingsOpen) {
             if (bBuzz.contains(x, y)) {
                 game.buzzOn = !game.buzzOn
@@ -496,6 +505,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 return
             }
             if (bEdit.contains(x, y)) { editOpen = true; return }
+            if (bAuto.contains(x, y)) { autoOpen = true; game.uiClick(); return }
             for (k in 0..1) {
                 val r = sliders[k]
                 if (x in r.left - 30f..r.right + 30f && y in r.top - 40f..r.bottom + 40f) {
@@ -709,6 +719,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     /** Geri tuşu: açık pencereyi kapatır; maçtaysa false döner. */
     fun back(): Boolean {
         if (editOpen) { drag = null; savePlaces(); editOpen = false; return true }
+        if (autoOpen) { autoOpen = false; return true }
         if (settingsOpen) { closeSettings(); return true }
         if (mapOpen) { mapOpen = false; return true }
         if (bagOpen) { bagOpen = false; return true }
@@ -750,7 +761,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         small.textAlign = Paint.Align.CENTER
         c.drawText("Düşük değer: daha yavaş ve hassas nişan. 1.00 varsayılan.", vw / 2f, 655f, small)
-        button(c, bEdit, "DÜĞMELERİN YERİNİ DEĞİŞTİR", Color.argb(240, 56, 64, 78), 28f)
+        button(c, bEdit, "DÜĞMELERİN YERİ", Color.argb(240, 56, 64, 78), 28f)
+        button(c, bAuto, "OTOMATİK TOPLAMA", Color.argb(240, 56, 64, 78), 28f)
         button(c, bResume, if (game.phase == Game.MENU) "TAMAM" else "DEVAM", Color.argb(220, 40, 120, 60), 32f)
         if (game.phase != Game.MENU) button(c, bQuit, "MAÇTAN ÇIK", Color.argb(220, 150, 40, 40), 30f)
         if (game.fpsAvg > 0) {
@@ -814,7 +826,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         if (menu.introT < 0f && (game.loading > 0 || !game.mapReady || game.netWait)) menu.drawLoading(c)
         if (game.netQuiet && game.phase != Game.MENU) c.drawText("Odayı kuran telefondan haber yok, bekleniyor...", vw / 2f, 300f, text)
-        if (editOpen) drawEdit(c) else if (settingsOpen) drawSettings(c)
+        if (editOpen) drawEdit(c) else if (settingsOpen && autoOpen) { c.drawColor(Color.argb(150, 6, 8, 12)); sv.drawAuto(c, vw) } else if (settingsOpen) drawSettings(c)
         c.restore()
         postInvalidateOnAnimation()
     }
@@ -1827,6 +1839,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         sprite(c, "yat", bProne.x, bProne.y, 54f) { iconProne(it, 0f, 0f, 32f) }
         roundBtn(c, bJump, false)
         sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
+        if (survive && game.nearGap != null) sv.drawGapHint(c, bJump.x - bJump.r - 8f, bJump.y + 40f)
         if (nade) drawNade(c)
     }
 

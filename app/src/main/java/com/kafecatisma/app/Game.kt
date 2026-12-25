@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -374,6 +375,8 @@ class Input {
         /** Yerdeki eşyayı al (item) ve araca bin / in. */
         const val TAKE = 300
         const val CAR = 301
+        /** Silahı yere bırakır: + yuva (0 yedek, 1 ana). */
+        const val THROW = 302
     }
 }
 
@@ -458,6 +461,8 @@ class Drop(val w: Weapon, var x: Float, var y: Float, var z: Float, var yaw: Flo
     /** Ağdaki numarası ve son bildirilen mermisi. */
     var id = 0
     var told = 0
+    /** Oyuncu kendi eliyle attı: kendiliğinden geri alınmaz. */
+    var shed = false
 }
 /** Açılmış sis bombası: içinden ve arkasından görülmez. */
 class Cloud(val x: Float, val y: Float, val z: Float) {
@@ -558,6 +563,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val TAKE_LEN = 0.5f
         const val TAKE_AT = 0.24f
         const val TAKE_R = 1.9f
+        /** Kendiliğinden toplama uzaklığı, pencereden geçme ve kapıyı açıp binme süresi. */
+        const val AUTO_R = 1.45f
+        const val VAULT = 0.62f
+        const val BOARD = 0.42f
         const val ROUNDS = 10
         const val HALF = 5
         const val BOMB_ROUND = 120f
@@ -1858,7 +1867,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c == Input.READY -> { buyOpen = false; if (phase == BUY) { if (nm == 0) goLive() else ready() } }
             c in Input.BUY_NADE until Input.BUY -> buyNade(c - Input.BUY_NADE)
             c == Input.TAKE -> takeItem()
-            c == Input.CAR -> if (player.alive && phase == LIVE) { if (player.car != null) leaveCar() else nearCar?.let { enterCar(it) } }
+            c == Input.THROW || c == Input.THROW + 1 -> throwGun(c - Input.THROW)
+            c == Input.CAR -> if (player.alive && phase == LIVE) { val a = player.car; if (a != null) { if (abs(a.speed) > 4f) { wantOut = !wantOut; if (wantOut) showMsg("Araç duruyor, inilecek") } else leaveCar() } else if (boardT <= 0f) nearCar?.let { boardCar(it) } }
             c >= Input.OPTIC -> if (player.alive) setOptic((c - Input.OPTIC) / 10, (c - Input.OPTIC) % 10 - 1)
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
@@ -1872,6 +1882,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c == Input.CANCEL_NADE -> cancelNade()
             c == Input.PICK -> if (nearCrate) openCrate(player) else takeDrop()
             c == Input.RELOAD -> if (!nadeOut && player.healT <= 0f) startReload(player)
+            c == Input.JUMP && player.onGround && phase == LIVE && !input.prone && player.prone < 0.1f && vault() -> {}
             c == Input.JUMP -> if (input.prone || player.prone > 0.1f) { input.prone = false; input.crouch = false } else if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false; player.hop = true }
             c == Input.SWAP -> { cancelNade(); swap(player) }
             c == Input.SLOT_PRIMARY -> { cancelNade(); select(player, 1) }
@@ -2393,6 +2404,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         p.car?.let { aimName = ""; drive(p, it, dt); return }
         if (p.air > 0) { aimName = ""; airPlayer(dt); return }
         if (p.landT > 0f) { aimName = ""; landing(p, dt); return }
+        if (vaultT > 0f) { aimName = ""; vaulting(p, dt); return }
+        if (boardT > 0f) { aimName = ""; boarding(p, dt); return }
         tpSight()
         updateAimName()
         if (mode == BOMB && usePlayer(dt)) return
@@ -2646,7 +2659,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (v > 0.03f) sounds.crawl(v)
     }
 
+    /** Basamakta gözün sıçramaması için: ayak bir anda yükselince göz arkadan yetişir. */
+    var stepLag = 0f
+
     private fun moveBody(f: Fighter, dt: Float) {
+        if (f === player) stepLag *= exp(-dt * 11f)
+        val from = f.y
+        val was = f.onGround
         val head = f.y + f.height
         val nx = f.x + f.vx * dt
         if (!world.blocked(nx, f.z, R, f.y, head)) f.x = nx else f.vx = 0f
@@ -2662,6 +2681,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (!f.onGround && f.vy < -3f && f === player) sounds.step(0.4f)
             f.y = g
             f.vy = 0f
+            if (f === player && was && abs(g - from) < 0.5f) stepLag = (stepLag + from - g).coerceIn(-0.4f, 0.4f)
             if (!f.onGround) clearEdge(f)
             f.onGround = true
             f.hop = false
@@ -2927,7 +2947,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Yerdeki kask ya da yelek alınır mı: daha iyisi, ya da aynısının sağlamı. */
     private fun wants(f: Fighter, k: Int): Boolean {
         if (Hayatta.isAmmo(k)) return f.ammo[k - Hayatta.AMMO] < Hayatta.room(k - Hayatta.AMMO, f.bag)
-        if (Hayatta.isNade(k)) return f.nades[k - Hayatta.NADE] < Weapons.NADE_MAX[k - Hayatta.NADE]
+        if (Hayatta.isNade(k)) return f.nades[k - Hayatta.NADE] < (if (f === player) Hayatta.NADE_ROOM else Weapons.NADE_MAX[k - Hayatta.NADE])
         if (k >= Hava.OPTIC) return if (f === player) optics[k - Hava.OPTIC] < 2 else f.net
         if (Hava.bagKind(k)) return Hava.gearLevel(k) > f.bag
         if (k < Hava.GEAR) return f.meds[k] < Hava.medMax(k, f.bag)
@@ -3152,7 +3172,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             it.side = if (Random.nextBoolean()) 88f else -88f
         if (nm == 2) { net.send(Net.pack(Net.DROP_REQ) { o -> putDrop(o, it) }); return }
         drops.add(it)
-        if (drops.size > (if (mode == SURVIVE) 170 else 16)) drops.removeAt(0)
+        if (drops.size > (if (mode == SURVIVE) 420 else 16)) drops.removeAt(0)
     }
 
     /** Yakındaki silahlardan oyuncunun baktığına en yakın olanı bulur. */
@@ -4353,7 +4373,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         repeat(60) {
             val i = Random.nextInt(world.nodes.size)
             val n = world.nodes[i]
-            if ((if (mode == SURVIVE) dist(n[0], n[1], zone.nx, zone.nz) > min(zone.nr * 0.8f, 90f) else dist(n[0], n[1], Hava.CX, Hava.CZ) > 46f) || !world.openSky(n[0], n[1], 1.7f)) return@repeat
+            if ((if (mode == SURVIVE) dist(n[0], n[1], zone.nx, zone.nz) > min(zone.nr * 0.8f, 150f) else dist(n[0], n[1], Hava.CX, Hava.CZ) > 46f) || !world.openSky(n[0], n[1], 1.7f)) return@repeat
             val sc = Random.nextFloat()
             if (sc > bs) { bs = sc; pickN = i }
         }
@@ -4418,7 +4438,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.meds[Hava.KIT] = min(Hava.medMax(Hava.KIT, 3), f.meds[Hava.KIT] + 1)
         f.meds[Hava.BANDAGE] = min(Hava.medMax(Hava.BANDAGE, 3), f.meds[Hava.BANDAGE] + 2)
         f.meds[Hava.PAIN] = min(Hava.medMax(Hava.PAIN, 3), f.meds[Hava.PAIN] + 1)
-        f.grenades = 2
+        f.grenades = max(2, f.grenades)
         wear(f, true, 3)
         wear(f, false, 3)
         if (f === player) {
@@ -4585,7 +4605,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var end = world.nodes[0]
         for (i in 0 until 80) {
             end = world.nodes[Random.nextInt(world.nodes.size)]
-            if (dist(end[0], end[1], world.cx, world.cz) < 112f && world.openSky(end[0], end[1], 1.2f)) break
+            if (dist(end[0], end[1], world.cx, world.cz) < 224f && world.openSky(end[0], end[1], 1.2f)) break
         }
         zone.start(world.cx, world.cz, end[0], end[1])
         pace = 1f
@@ -4598,6 +4618,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         for (a in cars) { a.park(world, false); a.driver = null }
         cars.clear()
         nearCar = null
+        nearGap = null
+        vaultT = 0f
+        boardT = 0f
+        boardCar = null
+        wantOut = false
         around = emptyList()
         taking = null
         input.item = null
@@ -4681,6 +4706,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             peace = now < want - 0.5f && now > 2
         }
         updateDoors(dt)
+        for (a in cars) if (!a.moto) a.swing(dt)
         for (a in cars) if (a.driver == null && !a.parked) {
             a.coast(world, dt)
             if (a.parked) for (f in fighters) if (f.alive && f.air == 0 && f.car == null && dist(f.x, f.z, a.x, a.z) < 4f && world.blocked(f.x, f.z, R, f.y, f.y + f.height)) unstick(f)
@@ -4688,7 +4714,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Yakındaki araç
         val p = player
         var near: Arac? = null
-        if (p.alive && p.air == 0 && p.landT <= 0f && p.car == null) {
+        if (p.alive && p.air == 0 && p.landT <= 0f && p.car == null && vaultT <= 0f) {
             var bd = 1.5f
             for (a in cars) {
                 if (a.driver != null || abs(a.speed) > 1f || abs(a.y - p.y) > 1.3f) continue
@@ -4727,13 +4753,169 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     // ---- Yerden eşya alma ----
 
+    /** Eşyaları kendiliğinden toplama açık mı ve her çeşitten en çok kaç tane (Hayatta.LIMIT_NAMES sırasıyla). */
+    @Volatile var autoTake = true
+    val limits = Hayatta.LIMIT_START.copyOf()
+
+    /**
+     * Yanından geçerken toplar: elindeki silahların mermisi, sağlık malzemesi, bomba, daha iyi kask, yelek ve çanta.
+     * Hiç silahı yoksa ilk bulduğu silahı alır; kendi attığını geri almaz.
+     */
+    private fun autoPick(p: Fighter): Boolean {
+        if (!autoTake || nadeOut || p.healT > 0f || p.takeT > 0f || phase != LIVE) return false
+        val bare = p.primary == null && p.sidearm == null
+        for (d in drops) {
+            if (!d.rest || d.shed || abs(d.x - p.x) > AUTO_R || abs(d.z - p.z) > AUTO_R || abs(d.y - p.y) > 1.1f) continue
+            val l = dist(d.x, d.z, p.x, p.z)
+            if (l > AUTO_R || l > 0.7f && !world.clear(p.x, p.eyeY, p.z, d.x, d.y + 0.2f, d.z)) continue
+            if (bare) { grab(d); return true }
+            val c = Hayatta.cal(d.w)
+            if (c >= 0 && d.mag > 0 && owns(p, c) && p.ammo[c] < min(limits[c], Hayatta.room(c, p.bag))) { emptyMag(p, d, limits[c]); return true }
+        }
+        for (m in meds) {
+            if (m.wait > 0f || abs(m.x - p.x) > AUTO_R || abs(m.z - p.z) > AUTO_R || abs(m.y - p.y) > 1.1f || !autoWants(p, m.kind)) continue
+            val l = dist(m.x, m.z, p.x, p.z)
+            if (l > AUTO_R || l > 0.7f && !world.clear(p.x, p.eyeY, p.z, m.x, m.y + 0.2f, m.z)) continue
+            gather(p, m, if (Hayatta.isAmmo(m.kind)) limits[m.kind - Hayatta.AMMO] else 9999)
+            buzz(12, 60)
+            return true
+        }
+        return false
+    }
+
+    /** Bu mermiyi yakan bir silahı var mı? */
+    fun owns(p: Fighter, cal: Int) = p.primary?.let { Hayatta.cal(it) } == cal || p.sidearm?.let { Hayatta.cal(it) } == cal
+
+    private fun autoWants(p: Fighter, k: Int): Boolean {
+        if (!wants(p, k)) return false
+        if (Hayatta.isAmmo(k)) { val c = k - Hayatta.AMMO; return owns(p, c) && p.ammo[c] < limits[c] }
+        if (Hayatta.isNade(k)) return p.nades[k - Hayatta.NADE] < limits[7 + k - Hayatta.NADE]
+        if (k >= Hava.OPTIC) return optics[k - Hava.OPTIC] < 1 && p.fit[0] != k - Hava.OPTIC && p.fit[1] != k - Hava.OPTIC
+        if (k < Hava.GEAR) return p.meds[k] < limits[4 + k]
+        return true
+    }
+
+    /** Yerdeki silahın şarjöründeki mermiyi alır. */
+    private fun emptyMag(p: Fighter, o: Drop, most: Int) {
+        val c = Hayatta.cal(o.w)
+        val n = min(o.mag, min(most, Hayatta.room(c, p.bag)) - p.ammo[c])
+        if (n <= 0) { noteMed("Çantada yer yok"); return }
+        p.ammo[c] += n
+        o.mag -= n
+        p.sync()
+        sounds.pickup(0, 0.9f)
+        noteMed("+$n  ${Hayatta.CAL_NAMES[c]} mermi")
+    }
+
+    /** Çantadan silah atma: mermisi çantada kalır. */
+    private fun throwGun(s: Int) {
+        val p = player
+        if (mode != SURVIVE || phase != LIVE || !p.alive || p.air > 0 || p.car != null || p.takeT > 0f || (if (s == 1) p.primary else p.sidearm) == null) return
+        cancelNade()
+        stopHeal(p)
+        dropGun(p, 0f, 0f, s)
+        drops.lastOrNull()?.shed = true
+        if (s == 1) p.primary = null else p.sidearm = null
+        p.mag[s] = 0
+        p.reloadT = 0f
+        p.pumping = false
+        p.shellPend = false
+        aiming = false
+        input.aim = false
+        p.sync()
+        if (p.slot == s) { p.slot = if (s == 1 && p.sidearm != null) 0 else if (s == 0 && p.primary != null) 1 else 3; tickDraw(p, 0f) }
+        aroundT = 0f
+        buzz(25, 100)
+    }
+
+    // ---- Pencereden geçme ----
+
+    /** Önünde zıplayınca geçilecek pencere (düğmenin üstünde yazar). */
+    @Volatile var nearGap: Gap? = null
+    var vaultT = 0f
+    private val va = FloatArray(3)
+    private val vb = FloatArray(3)
+    private var vaultTop = 0f
+
+    /** Oyuncunun önündeki ve baktığı pencere. */
+    private fun gapAhead(p: Fighter): Gap? {
+        for (g in world.gaps) {
+            if (abs(g.x - p.x) > 1.6f || abs(g.z - p.z) > 1.6f || g.y - p.y !in 0.3f..1.35f) continue
+            val off = if (g.alongZ) p.x - g.x else p.z - g.z
+            val side = if (g.alongZ) p.z - g.z else p.x - g.x
+            if (abs(off) > 1.05f || abs(side) > g.w / 2f + 0.15f) continue
+            val look = (if (g.alongZ) sin(p.yaw) else -cos(p.yaw)) * (if (off > 0f) -1f else 1f)
+            if (look > 0.4f) return g
+        }
+        return null
+    }
+
+    /** Pencereye tırmanıp öbür yana atlar; öbür yan kapalıysa olmaz. */
+    private fun vault(): Boolean {
+        val p = player
+        val g = gapAhead(p) ?: return false
+        val off = if (g.alongZ) p.x - g.x else p.z - g.z
+        val dir = if (off > 0f) -1f else 1f
+        val lim = max(0f, g.w / 2f - R - 0.03f)
+        val side = (if (g.alongZ) p.z - g.z else p.x - g.x).coerceIn(-lim, lim)
+        for (d in floatArrayOf(0.62f, 0.8f, 1f, 1.25f, 1.5f)) {
+            val x = if (g.alongZ) g.x + dir * d else g.x + side
+            val z = if (g.alongZ) g.z + side else g.z + dir * d
+            val floor = world.groundAt(x, z, R * 0.9f, g.y)
+            val y = if (g.y - floor < 1.4f) floor else g.y - 0.15f
+            if (world.blocked(x, z, R + 0.01f, y, y + 1.32f)) continue
+            va[0] = p.x; va[1] = p.y; va[2] = p.z
+            vb[0] = x; vb[1] = y; vb[2] = z
+            vaultTop = g.y + 0.06f
+            vaultT = VAULT
+            cancelNade()
+            stopHeal(p)
+            p.reloadT = 0f
+            aiming = false
+            input.aim = false
+            sounds.step(0.35f)
+            buzz(25, 90)
+            return true
+        }
+        return false
+    }
+
+    private fun vaulting(p: Fighter, dt: Float) {
+        vaultT = max(0f, vaultT - dt)
+        val t = 1f - vaultT / VAULT
+        val k = t * t * (3f - 2f * t)
+        val x = va[0] + (vb[0] - va[0]) * k
+        val z = va[2] + (vb[2] - va[2]) * k
+        p.vx = (x - p.x) / max(dt, 0.004f)
+        p.vz = (z - p.z) / max(dt, 0.004f)
+        p.x = x
+        p.z = z
+        // Önce pervaza yükselir, ortada üstündedir, sonra iner
+        val up = min(1f, t / 0.4f)
+        val down = ((t - 0.62f) / 0.38f).coerceIn(0f, 1f)
+        p.y = if (t < 0.62f) va[1] + (vaultTop - va[1]) * up * (2f - up) else vaultTop + (vb[1] - vaultTop) * down * down
+        p.vy = 0f
+        p.onGround = false
+        p.crouch += (1f - p.crouch) * min(1f, dt * 16f)
+        p.crouchWanted = true
+        triggerHeld = true
+        tpSwitch()
+        tpSight()
+        if (vaultT > 0f) return
+        p.vx = p.vx.coerceIn(-2f, 2f)
+        p.vz = p.vz.coerceIn(-2f, 2f)
+        sounds.step(0.4f)
+    }
+
     private fun lookAround() {
         pick = null
         aroundT -= 0.016f
         if (aroundT > 0f) return
         aroundT = 0.12f
         val p = player
-        if (!p.alive || p.air > 0 || p.landT > 0f || p.car != null) { if (around.isNotEmpty()) around = emptyList(); return }
+        if (!p.alive || p.air > 0 || p.landT > 0f || p.car != null) { if (around.isNotEmpty()) around = emptyList(); nearGap = null; return }
+        nearGap = if (p.onGround && !input.prone && p.prone < 0.1f) gapAhead(p) else null
+        if (autoPick(p)) aroundT = 0.09f
         val out = ArrayList<Near>()
         fun seen(x: Float, y: Float, z: Float, d: Float) = d < 0.7f || world.clear(p.x, p.eyeY, p.z, x, y + 0.2f, z)
         for (d in drops) {
@@ -4783,14 +4965,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (o !in drops || dist(o.x, o.z, p.x, p.z) > 2.6f) return
             if (has(o.w)) {
                 // Aynı silah: yalnız şarjöründeki mermi alınır
-                val c = Hayatta.cal(o.w)
-                val n = min(o.mag, Hayatta.room(c, p.bag) - p.ammo[c])
-                if (n <= 0) { noteMed("Çantada yer yok"); return }
-                p.ammo[c] += n
-                o.mag -= n
-                p.sync()
-                sounds.pickup(0, 0.9f)
-                noteMed("+$n  ${Hayatta.CAL_NAMES[c]} mermi")
+                emptyMag(p, o, 9999)
             } else {
                 drops.remove(o)
                 takeGun(o.w, o.mag, 0, o.optic)
@@ -4809,14 +4984,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     /** Malzemeyi üstüne alır; değiştirdiği kask, yelek ya da çanta yerde kalır. */
-    private fun gather(f: Fighter, m: Med) {
+    private fun gather(f: Fighter, m: Med, most: Int = 9999) {
         val k = m.kind
         val me = f === player
         var note = "+1 " + Hayatta.label(k, 1)
         var snd = 1
         if (Hayatta.isAmmo(k)) {
             val c = k - Hayatta.AMMO
-            val n = min(m.n, Hayatta.room(c, f.bag) - f.ammo[c])
+            val n = min(m.n, min(most, Hayatta.room(c, f.bag)) - f.ammo[c])
             f.ammo[c] += n
             m.n -= n
             if (m.n <= 0) meds.remove(m)
@@ -4843,6 +5018,37 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     // ---- Araç ----
 
+    /** Binme: kapı açılır, sonra oturur. İnme isteği: araç kendiliğinden durur, sonra iner. */
+    private var boardT = 0f
+    private var boardCar: Arac? = null
+    private var wantOut = false
+
+    private fun boardCar(a: Arac) {
+        val p = player
+        if (a.moto) { enterCar(a); return }
+        cancelNade()
+        stopHeal(p)
+        aiming = false
+        input.aim = false
+        boardCar = a
+        boardT = BOARD
+        a.openDoor(if (-(p.x - a.x) * a.fz + (p.z - a.z) * a.fx > 0f) 1 else 0, BOARD + 0.12f)
+        sounds.carDoor(1f)
+    }
+
+    private fun boarding(p: Fighter, dt: Float) {
+        boardT -= dt
+        triggerHeld = true
+        tpSwitch()
+        tpSight()
+        move(p, 0f, 0f, dt, 1f)
+        if (boardT > 0f) return
+        boardT = 0f
+        val a = boardCar
+        boardCar = null
+        if (a != null && a.driver == null && a.gap(p.x, p.z) < 2.2f) enterCar(a)
+    }
+
     private fun enterCar(a: Arac) {
         val p = player
         if (a.driver != null || p.air > 0 || p.landT > 0f) return
@@ -4853,6 +5059,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         a.park(world, false)
         a.driver = p
         p.car = a
+        wantOut = false
+        nearGap = null
         input.prone = false
         input.crouch = false
         input.aim = false
@@ -4867,7 +5075,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         carStart = if (a.moto) 0.75f else 1.05f
         camLook = 0f
         p.yaw = a.yaw + angDiff(p.yaw, a.yaw)
-        if (!a.moto) sounds.carDoor(1f)
+        if (!a.moto) sounds.carDoor(0.8f)
         sounds.starter(a.moto)
         nearCar = null
         buzz(40, 120)
@@ -4876,7 +5084,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun leaveCar() {
         val p = player
         val a = p.car ?: return
-        if (abs(a.speed) > 6.5f) { showMsg("İnmek için önce yavaşla"); return }
+        wantOut = false
         // Önce sürücü tarafı (sol), olmazsa sağ, arka, ön
         val rx = -a.fz
         val rz = a.fx
@@ -4891,6 +5099,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             p.x = x
             p.z = z
             ok = true
+            if (o[0] != 0f) a.openDoor(if (o[0] > 0f) 1 else 0, 0.75f)
             break
         }
         if (!ok) { p.x = a.x; p.z = a.z }
@@ -4915,7 +5124,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         fun cut(v: Float) = if (abs(v) < 0.12f) 0f else ((abs(v) - 0.12f) / 0.62f).coerceAtMost(1f) * (if (v < 0f) -1f else 1f)
         if (carStart > 0f) carStart -= dt
         val on = carStart <= 0.15f
-        a.update(world, dt, if (on) cut(-input.moveY) else 0f, cut(input.moveX), input.use)
+        val side = cut(input.moveX)
+        var push = cut(-input.moveY)
+        // Çubuk yana itilince de araç yavaşça ilerler: dönmek için ayrıca gaz aramak gerekmez
+        if (input.moveY < 0.25f) push = max(push, 0.45f * abs(side))
+        a.update(world, dt, if (on && !wantOut) push else 0f, side, input.use || wantOut)
+        if (wantOut && abs(a.speed) < 2.5f) { leaveCar(); return }
         val seat = if (a.moto) 0f else -0.36f
         p.x = a.x - a.fz * seat
         p.z = a.z + a.fx * seat

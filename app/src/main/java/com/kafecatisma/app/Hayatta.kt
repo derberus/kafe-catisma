@@ -50,7 +50,7 @@ class Zone {
         if (done) return
         val r2 = RADII[stage]
         // İlk alanın çevresi haritadan büyüktür: daire adanın içinde kalsın diye merkeze yakın seçilir
-        val room = min(max(0f, r - r2), if (stage == 0) 52f else 1e9f)
+        val room = min(max(0f, r - r2), if (stage == 0) 104f else 1e9f)
         nr = r2
         for (i in 0 until 60) {
             val a = Random.nextFloat() * 6.2832f
@@ -93,10 +93,10 @@ class Zone {
     private fun len(a: Float, b: Float) = sqrt(a * a + b * b)
 
     companion object {
-        const val START = 236f
-        val RADII = floatArrayOf(108f, 64f, 36f, 18f, 7f, 0f)
-        val WAIT = floatArrayOf(120f, 85f, 70f, 55f, 40f, 25f)
-        val SHRINK = floatArrayOf(80f, 55f, 45f, 35f, 28f, 25f)
+        const val START = 470f
+        val RADII = floatArrayOf(215f, 125f, 68f, 34f, 14f, 0f)
+        val WAIT = floatArrayOf(150f, 100f, 75f, 60f, 45f, 30f)
+        val SHRINK = floatArrayOf(110f, 75f, 55f, 40f, 30f, 25f)
         /** Aşamaya göre saniyede giden can: başta hafif, sonda acımasız. */
         val HURT = floatArrayOf(1f, 1.6f, 3f, 5f, 8f, 12f, 16f)
         /** Bütün aşamaların toplam süresi. */
@@ -117,8 +117,17 @@ object Hayatta {
     fun cal(w: Weapon) = when (w.id) { 0, 1, 6, 7 -> MM9; 2, 8 -> MM556; 4, 9 -> MM762; 3 -> CAL12; else -> -1 }
     /** Yerdeki mermi yığını kaç mermi, çantanın seviyesine göre bir çeşitten en çok kaç mermi taşınır. */
     val PILE = intArrayOf(30, 30, 20, 10)
-    private val ROOM = arrayOf(intArrayOf(120, 180, 240, 320), intArrayOf(120, 180, 240, 320), intArrayOf(60, 90, 130, 180), intArrayOf(25, 40, 55, 75))
+    private val ROOM = arrayOf(intArrayOf(180, 240, 300, 360), intArrayOf(180, 240, 300, 360), intArrayOf(150, 200, 250, 300), intArrayOf(50, 70, 90, 120))
     fun room(cal: Int, bag: Int) = ROOM[cal][bag.coerceIn(0, 3)]
+
+    /** Kendiliğinden toplamanın en çokları: dört mermi çeşidi, üç sağlık malzemesi, üç bomba (Ayarlar'dan değişir). */
+    val LIMIT_NAMES get() = CAL_NAMES.map { "$it mermi" } + Hava.MED_NAMES + Weapons.NADE_NAMES
+    val LIMIT_KEYS = arrayOf("top_9mm", "top_556", "top_762", "top_12", "top_agri", "top_sargi", "top_kit", "top_el", "top_sis", "top_flas")
+    val LIMIT_START = intArrayOf(180, 180, 150, 50, 4, 6, 2, 2, 3, 2)
+    val LIMIT_TOP = intArrayOf(360, 360, 300, 120, 8, 12, 4, NADE_ROOM, NADE_ROOM, NADE_ROOM)
+    val LIMIT_STEP = intArrayOf(30, 30, 30, 10, 1, 1, 1, 1, 1, 1)
+    /** Oyuncunun bir bomba çeşidinden taşıyabildiği. */
+    const val NADE_ROOM = 5
 
     // Yerdeki malzeme numaraları (Med.kind) Hava'dakilerin devamıdır
     const val AMMO = 15

@@ -476,7 +476,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı",
             "ARKADAŞLA" to "Aynı Wi-Fi'de biriniz oda kurar, ötekiler listeden, kodla ya da adla katılır",
             "PARAŞÜT" to "Haritaya dokunup yer işaretle, ATLA, süzül; gazdan kaç, dumanlı sandığı aç",
-            "HAYATTA KALMA" to "50 kişi, eşyasız inilir: evlerde ara, listeden al; çantada dürbünü silaha sürükle; araca yaklaş, BİN"
+            "HAYATTA KALMA" to "50 kişi, eşyasız inilir: eşyalar kendiliğinden toplanır (sınırı AYARLAR'da); pencere önünde ZIPLA: içeri gir; araca yaklaş, BİN"
         )
         for ((i, q) in t.withIndex()) {
             val y = 110f + i * 66.5f

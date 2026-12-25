@@ -25,7 +25,9 @@ class TexModel(val parts: List<Part>, val bitmap: Bitmap) {
 }
 
 /** Sokak parçası. flag: 0 düz, 1 yaprak (delikli), 2 ışıklı. */
-class CityPart(val tex: String, val flag: Int, var data: java.nio.Buffer?, val count: Int, var index: java.nio.Buffer? = null, val box: FloatArray? = null, val org: Float = 0f) {
+class CityPart(val tex: String, val flag: Int, var data: java.nio.Buffer?, val count: Int, var index: java.nio.Buffer? = null, val box: FloatArray? = null, val ox: Float = 0f, val oz: Float = 0f) {
+    /** Aynı biçimin başka yerdeki kopyası: verisi asıl parçanındır. */
+    var twin: CityPart? = null
     var vbo = 0
     /** Sıralı üçgen listesi (büyük harita); yoksa 0. */
     var ibo = 0
@@ -544,19 +546,30 @@ object ModelLoader {
                 b.position(0)
                 return b
             }
-            // CTY3: konumlar haritanın ortasına göre saklanır
-            val org = if (i32() == 0x33595443) f32() else 0f
-            return List(i32()) {
+            // CTY4: her parçanın kendi başlangıç noktası vardır; kopyalar yalnız yerini ve asıl parçanın numarasını taşır
+            val far = i32() == 0x34595443
+            val n = i32()
+            val out = ArrayList<CityPart>(n)
+            repeat(n) {
                 val name = ByteArray(i32())
                 s.readFully(name)
                 val flag = i32()
                 val bounds = FloatArray(6) { f32() }
-                val nv = i32()
-                val ni = i32()
-                val v = direct(nv * 24)
-                val x = direct((ni + ni % 2) * 2)
-                CityPart(String(name), flag, v, ni, x, bounds, if (flag in 5..7) 0f else org).also { up(it); it.data = null; it.index = null }
+                val ox = if (far) f32() else 0f
+                val oz = if (far) f32() else 0f
+                val twin = if (far) i32() else -1
+                if (twin >= 0) {
+                    val a = out[twin]
+                    out.add(CityPart(a.tex, flag, null, a.count, null, bounds, ox, oz).also { it.twin = a; up(it) })
+                } else {
+                    val nv = i32()
+                    val ni = i32()
+                    val v = direct(nv * 24)
+                    val x = direct((ni + ni % 2) * 2)
+                    out.add(CityPart(String(name), flag, v, ni, x, bounds, ox, oz).also { up(it); it.data = null; it.index = null })
+                }
             }
+            return out
         }
     }
 

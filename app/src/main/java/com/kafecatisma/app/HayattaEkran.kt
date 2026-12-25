@@ -90,8 +90,8 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
     val mini = RectF(20f, 95f, 310f, 385f)
     private val isle: Bitmap by lazy { files.open("harita/karayel_ust.jpg").use { BitmapFactory.decodeStream(it)!! } }
     private val sea by lazy { isle.getPixel(6, 6) }
-    private var span = 320f
-    val PLACES = arrayOf("KASABA" to floatArrayOf(160f, 158f), "MARKET" to floatArrayOf(188f, 178f), "BENZİNLİK" to floatArrayOf(130f, 178f), "FABRİKA" to floatArrayOf(241f, 44f), "LİMAN" to floatArrayOf(284f, 160f), "KIŞLA" to floatArrayOf(165f, 279f), "ÇİFTLİK" to floatArrayOf(90f, 226f), "VERİCİ" to floatArrayOf(229f, 118f), "HARABE" to floatArrayOf(112f, 118f), "ESKİ KALE" to floatArrayOf(272f, 266f))
+    private var span = 640f
+    val PLACES = arrayOf("KASABA" to floatArrayOf(320f, 306f), "MARKET" to floatArrayOf(350f, 342f), "BENZİNLİK" to floatArrayOf(284f, 346f), "FABRİKA" to floatArrayOf(492f, 92f), "DEPOLAR" to floatArrayOf(70f, 222f), "LİMAN" to floatArrayOf(594f, 312f), "KIŞLA" to floatArrayOf(327f, 566f), "KARAKOL" to floatArrayOf(580f, 212f), "ÇİFTLİK" to floatArrayOf(170f, 446f), "AHIRLAR" to floatArrayOf(541f, 482f), "VERİCİ" to floatArrayOf(458f, 230f), "HARABE" to floatArrayOf(246f, 248f), "KUZEY KÖY" to floatArrayOf(130f, 84f), "GÜNEY KÖY" to floatArrayOf(120f, 552f), "SAHİL KÖYÜ" to floatArrayOf(574f, 548f), "ORMAN" to floatArrayOf(228f, 412f))
 
     /** Haritanın kendisi, alan daireleri, uçak, sandık, araçlar ve oyuncu; (ox, oy) dünyanın sol üst köşesi, k metre başına birim. */
     fun drawMap(c: Canvas, area: RectF, ox: Float, oy: Float, k: Float, big: Boolean) {
@@ -132,7 +132,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         if (l.on && big) {
             line.color = Color.argb(200, 255, 255, 255)
             line.strokeWidth = 3f
-            c.drawLine(ox + (l.x - l.dx * 400f) * k, oy + (l.z - l.dz * 400f) * k, ox + (l.x + l.dx * 400f) * k, oy + (l.z + l.dz * 400f) * k, line)
+            c.drawLine(ox + (l.x - l.dx * 800f) * k, oy + (l.z - l.dz * 800f) * k, ox + (l.x + l.dx * 800f) * k, oy + (l.z + l.dz * 800f) * k, line)
         }
         for (a in game.cars) {
             c.save()
@@ -172,7 +172,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         val w = game.world
         val p = game.player
         // Yerdeyken yakın çevre, araçta biraz daha geniş, havadayken adanın tamamı görünür
-        val want = if (p.air > 0) 320f else if (p.car != null) 170f else 120f
+        val want = if (p.air > 0) 640f else if (p.car != null) 220f else 130f
         span += (want - span) * 0.08f
         val k = mini.width() / span
         val half = span / 2f
@@ -230,21 +230,24 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         val l = game.around
         shown = if (l.size > rows.size) l.subList(0, rows.size) else l
         if (shown.isEmpty()) return
-        val x0 = vw - 748f
+        // Nişangâhın sağından düğmelere kadar
+        val x0 = max(vw / 2f + 60f, vw - 900f)
+        val w = vw - 452f - x0
         for ((i, n) in shown.withIndex()) {
             val r = rows[i]
-            r.set(x0, 232f + i * 62f, x0 + 300f, 288f + i * 62f)
-            fill.color = if (n.useful) Color.argb(178, 16, 20, 27) else Color.argb(110, 16, 20, 27)
-            c.drawRoundRect(r, 9f, 9f, fill)
+            r.set(x0, 176f + i * 94f, x0 + w, 262f + i * 94f)
+            fill.color = if (n.useful) Color.argb(196, 16, 20, 27) else Color.argb(120, 16, 20, 27)
+            c.drawRoundRect(r, 11f, 11f, fill)
             fill.color = if (n.icon >= 100) Color.rgb(240, 160, 40) else if (Hayatta.isAmmo(n.icon)) Color.rgb(214, 178, 90) else if (n.icon < Hava.GEAR) Color.rgb(120, 220, 130) else Color.rgb(110, 185, 250)
-            c.drawRect(r.left, r.top + 6f, r.left + 5f, r.bottom - 6f, fill)
+            c.drawRect(r.left, r.top + 8f, r.left + 7f, r.bottom - 8f, fill)
             val a = if (n.useful) 255 else 110
-            pic(c, if (n.icon >= 100) gunPic(Weapons.byId(n.icon - 100)!!) else itemPic(n.icon), r.left + 50f, r.centerY(), 78f, 50f, a)
+            pic(c, if (n.icon >= 100) gunPic(Weapons.byId(n.icon - 100)!!) else itemPic(n.icon), r.left + 72f, r.centerY(), 118f, 76f, a)
             val col = Color.argb(a, 255, 255, 255)
-            if (n.sub.isEmpty()) say(c, n.name, r.left + 96f, r.centerY() + 8f, 23f, col, w = 196f)
-            else { say(c, n.name, r.left + 96f, r.top + 26f, 23f, col, w = 196f); say(c, n.sub, r.left + 96f, r.top + 48f, 18f, Color.argb(a * 200 / 255, 255, 255, 255), bold = false, w = 196f) }
+            val tw = w - 152f
+            if (n.sub.isEmpty()) say(c, n.name, r.left + 140f, r.centerY() + 12f, 36f, col, w = tw)
+            else { say(c, n.name, r.left + 140f, r.top + 42f, 36f, col, w = tw); say(c, n.sub, r.left + 140f, r.top + 73f, 26f, Color.argb(a * 215 / 255, 255, 255, 255), bold = false, w = tw) }
         }
-        say(c, "AL: dokun", x0 + 4f, 222f, 20f, Color.argb(220, 255, 210, 130), bold = false)
+        say(c, "Almak için dokun", x0 + 6f, 164f, 25f, Color.argb(230, 255, 210, 130), bold = false)
     }
 
     fun tapList(x: Float, y: Float): Boolean {
@@ -262,6 +265,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
     val bag = RectF()
     private val guns = Array(2) { RectF() }
     private val fits = Array(2) { RectF() }
+    private val outs = Array(2) { RectF() }
     private val scopes = Array(6) { RectF() }
     private val meds = Array(3) { RectF() }
     private val close = RectF()
@@ -282,6 +286,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         for (k in 0..1) {
             guns[k].set(l, 88f + k * 126f, l + w, 206f + k * 126f)
             fits[k].set(l + w - 116f, guns[k].top + 8f, l + w - 8f, guns[k].bottom - 8f)
+            outs[k].set(l + 8f, guns[k].bottom - 46f, l + 76f, guns[k].bottom - 8f)
         }
         val sw = (w - 5f * 8f) / 6f
         for (k in 0..5) scopes[k].set(l + k * (sw + 8f), 374f, l + k * (sw + 8f) + sw, 470f)
@@ -304,6 +309,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
             val s = 1 - k
             if (gun(s) == null) continue
             val on = game.optic(game.player, s)
+            if (outs[k].contains(x, y)) { input.commands.add(Input.THROW + s); game.uiClick(); hint("${gun(s)?.name} yere bırakıldı"); return 1 }
             if (fits[k].contains(x, y)) { if (on >= 0) { grab(id, on, s, x, y); return 3 }; hint("Aşağıdan bir dürbünü buraya sürükle"); return 1 }
             if (guns[k].contains(x, y)) { input.commands.add(if (s == 1) Input.SLOT_PRIMARY else Input.SLOT_PISTOL); game.uiClick(); return 1 }
         }
@@ -377,11 +383,15 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
                 c.drawRoundRect(r, 9f, 9f, line)
             }
             say(c, "${k + 1}", r.left + 12f, r.top + 30f, 25f, Color.rgb(255, 178, 90))
-            pic(c, gunPic(w), r.left + 158f, r.centerY() - 6f, 250f, 84f)
+            pic(c, gunPic(w), r.left + 176f, r.centerY() - 10f, 230f, 80f)
             val cal = Hayatta.cal(w)
             say(c, w.name, r.left + 300f, r.top + 36f, 28f, if (w.gold) Color.rgb(255, 214, 96) else Color.WHITE, w = 186f)
             say(c, if (cal >= 0) Hayatta.CAL_NAMES[cal] else "", r.left + 300f, r.top + 64f, 21f, Color.rgb(222, 196, 130), bold = false)
             say(c, "${p.mag[s]} / ${if (cal >= 0) p.ammo[cal] else 0}", r.left + 300f, r.top + 98f, 28f, if (p.mag[s] == 0) Color.rgb(255, 110, 100) else Color.WHITE)
+            val o = outs[k]
+            fill.color = Color.argb(235, 132, 46, 38)
+            c.drawRoundRect(o, 8f, 8f, fill)
+            say(c, "AT", o.centerX(), o.centerY() + 9f, 25f, at = Paint.Align.CENTER)
             val q = fits[k]
             val on = if (held >= 0 && from == s) -1 else game.optic(p, s)
             fill.color = if (over && good) Color.argb(255, 40, 110, 62) else Color.argb(255, 15, 18, 24)
@@ -403,7 +413,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
             say(c, "${Weapons.ZOOM[k]}x" + (if (n > 1) " ×$n" else ""), r.centerX(), r.bottom - 8f, 21f, Color.argb(if (n > 0) 255 else 110, 255, 255, 255), Paint.Align.CENTER)
         }
         // Mermiler: elindeki silahların yaktığı çeşitler parlak yazılır
-        title(c, "MERMİLER", 504f, "toplam ${p.ammo.sum()}")
+        title(c, "MERMİLER", 504f, if ((0..3).any { p.ammo[it] > 0 && !game.owns(p, it) }) "çarpı: bu mermiye uygun silahın yok" else "toplam ${p.ammo.sum()}")
         val l = bag.left + 16f
         val aw = (bag.width() - 32f - 3f * 8f) / 4f
         val c1 = gun(1)?.let { Hayatta.cal(it) } ?: -1
@@ -415,6 +425,17 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
             card(c, cell, n > 0)
             if (mine) { line.color = Color.rgb(222, 170, 80); line.strokeWidth = 2.5f; c.drawRoundRect(cell, 9f, 9f, line) }
             pic(c, bagPic("mermi$k"), cell.left + 38f, cell.top + 36f, 68f, 62f, if (n > 0) 255 else 60)
+            // Çarpı: bu mermiyi yakan silah çantada yok
+            if (n > 0 && !mine) {
+                val x = cell.left + 60f
+                val y = cell.top + 18f
+                fill.color = Color.rgb(196, 44, 36)
+                c.drawCircle(x, y, 13f, fill)
+                line.color = Color.WHITE
+                line.strokeWidth = 3.5f
+                c.drawLine(x - 5f, y - 5f, x + 5f, y + 5f, line)
+                c.drawLine(x - 5f, y + 5f, x + 5f, y - 5f, line)
+            }
             say(c, "$n", cell.right - 10f, cell.top + 40f, 32f, Color.argb(if (n > 0) 255 else 110, 255, 255, 255), Paint.Align.RIGHT)
             say(c, "/${Hayatta.room(k, p.bag)}", cell.right - 10f, cell.top + 60f, 16f, Color.argb(150, 255, 255, 255), Paint.Align.RIGHT, false)
             say(c, Hayatta.CAL_NAMES[k], cell.centerX(), cell.bottom - 7f, 19f, if (mine) Color.rgb(255, 214, 140) else Color.argb(190, 255, 255, 255), Paint.Align.CENTER, false)
@@ -457,6 +478,85 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
             c.drawCircle(fx, fy - 34f, 58f, fill)
             pic(c, bagPic("durbun$held"), fx, fy - 34f, 112f, 104f)
         }
+    }
+
+    // ================= Kendiliğinden toplama ayarları =================
+
+    private val less = Array(10) { RectF() }
+    private val more = Array(10) { RectF() }
+    private val bAuto = RectF()
+    private val bAutoOk = RectF()
+
+    /** Mermiler solda, sağlık malzemeleri ve bombalar sağda. */
+    private fun autoRow(vw: Float, i: Int, out: RectF) {
+        val left = i < 4
+        val x = vw / 2f + (if (left) -590f else 10f)
+        val y = 196f + (if (left) i else i - 4) * 92f
+        out.set(x, y, x + 580f, y + 82f)
+    }
+
+    /** true: sayfa kapanır. */
+    fun tapAuto(x: Float, y: Float, save: (Int) -> Unit): Boolean {
+        if (bAutoOk.contains(x, y)) { game.uiClick(); return true }
+        if (bAuto.contains(x, y)) { game.autoTake = !game.autoTake; game.uiClick(); save(-1); return false }
+        for (i in 0..9) {
+            val s = if (less[i].contains(x, y)) -1 else if (more[i].contains(x, y)) 1 else continue
+            game.limits[i] = (game.limits[i] + s * Hayatta.LIMIT_STEP[i]).coerceIn(0, Hayatta.LIMIT_TOP[i])
+            game.uiClick()
+            save(i)
+        }
+        return false
+    }
+
+    fun drawAuto(c: Canvas, vw: Float) {
+        val m = vw / 2f
+        fill.color = Color.argb(250, 16, 20, 27)
+        c.drawRect(m - 620f, 40f, m + 620f, 872f, fill)
+        fill.color = Color.rgb(255, 132, 24)
+        c.drawRect(m - 620f, 34f, m + 620f, 41f, fill)
+        say(c, "OTOMATİK TOPLAMA", m - 590f, 104f, 46f)
+        say(c, "Yanından geçerken en çok bu kadar toplanır. Yalnız elindeki silahların mermisi alınır.", m - 590f, 150f, 25f, Color.argb(215, 255, 255, 255), bold = false, w = 900f)
+        bAuto.set(m + 330f, 60f, m + 590f, 136f)
+        fill.color = if (game.autoTake) Color.rgb(40, 128, 64) else Color.rgb(96, 60, 56)
+        c.drawRoundRect(bAuto, 12f, 12f, fill)
+        say(c, if (game.autoTake) "AÇIK" else "KAPALI", bAuto.centerX(), bAuto.centerY() + 12f, 34f, at = Paint.Align.CENTER)
+        val names = Hayatta.LIMIT_NAMES
+        val dim = if (game.autoTake) 255 else 120
+        for (i in 0..9) {
+            autoRow(vw, i, cell)
+            fill.color = DARK
+            c.drawRoundRect(cell, 10f, 10f, fill)
+            pic(c, itemPic(if (i < 4) Hayatta.AMMO + i else if (i < 7) i - 4 else Hayatta.NADE + i - 7), cell.left + 48f, cell.centerY(), 78f, 66f, dim)
+            say(c, names[i], cell.left + 96f, cell.centerY() + 10f, 29f, Color.argb(dim, 255, 255, 255), w = 214f)
+            less[i].set(cell.right - 258f, cell.top + 8f, cell.right - 182f, cell.bottom - 8f)
+            more[i].set(cell.right - 84f, cell.top + 8f, cell.right - 8f, cell.bottom - 8f)
+            for ((k, q) in arrayOf(less[i], more[i]).withIndex()) {
+                val ok = if (k == 0) game.limits[i] > 0 else game.limits[i] < Hayatta.LIMIT_TOP[i]
+                fill.color = if (ok) LIT else Color.argb(120, 40, 44, 52)
+                c.drawRoundRect(q, 10f, 10f, fill)
+                fill.color = Color.argb(if (ok) 255 else 80, 255, 178, 90)
+                c.drawRect(q.centerX() - 15f, q.centerY() - 3f, q.centerX() + 15f, q.centerY() + 3f, fill)
+                if (k == 1) c.drawRect(q.centerX() - 3f, q.centerY() - 15f, q.centerX() + 3f, q.centerY() + 15f, fill)
+            }
+            say(c, if (game.limits[i] == 0) "alma" else game.limits[i].toString(), (less[i].right + more[i].left) / 2f, cell.centerY() + 13f, 36f, Color.argb(dim, 255, 255, 255), Paint.Align.CENTER, w = 92f)
+        }
+        say(c, "Hiç silahın yoksa ilk bulduğun silah alınır.", m - 590f, 604f, 25f, Color.argb(200, 255, 255, 255), bold = false)
+        say(c, "Attığın silahın mermisi çantada kalır, yenisi toplanmaz.", m - 590f, 640f, 25f, Color.argb(200, 255, 255, 255), bold = false, w = 560f)
+        say(c, "Daha iyi kask, yelek ve çanta da kendiliğinden giyilir.", m - 590f, 676f, 25f, Color.argb(200, 255, 255, 255), bold = false, w = 560f)
+        bAutoOk.set(m - 180f, 772f, m + 180f, 852f)
+        fill.color = Color.rgb(40, 128, 64)
+        c.drawRoundRect(bAutoOk, 12f, 12f, fill)
+        say(c, "TAMAM", m, 824f, 36f, at = Paint.Align.CENTER)
+    }
+
+    /** Zıpla düğmesinin yanında: önünde girilebilecek pencere var. */
+    fun drawGapHint(c: Canvas, x: Float, y: Float) {
+        font.textSize = 24f
+        val s = "PENCEREDEN GEÇ"
+        val w = font.measureText(s) + 24f
+        fill.color = Color.argb(225, 34, 112, 60)
+        c.drawRoundRect(x - w, y - 24f, x, y + 24f, 12f, 12f, fill)
+        say(c, s, x - w / 2f, y + 9f, 24f, at = Paint.Align.CENTER)
     }
 
     // ================= Araç =================

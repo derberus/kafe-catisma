@@ -1049,12 +1049,50 @@ private fun hayatKurallari() {
         if (ac) acan++
         val o = if (d.alongZ) p.x - d.x else p.z - d.z
         if (o * yon < -0.5f) gecti++ else kaldi.add("$i:$yon (%.1f,%.1f) %.2f".format(d.x, d.z, o * yon))
-        g.input.moveY = 0f; p.x = 160f; p.z = 160f; hold(1)
+        g.input.moveY = 0f; p.x = w.cx; p.z = w.cz; hold(1)
     }
     g.input.run = false; hold(60)
     ok(kaldi.size <= 2 && acan >= gecti - 2, "kapi gecisi $gecti/${w.doors.size * 2} acilan=$acan ses=${snd.said[90]}/${snd.said[91]} kalan=$kaldi")
     ok(w.doors.all { it.k == 0f }, "kapilar kapandi")
-    // Yerden silah, mermi, canta ve durbun alma
+    // Pencereler: disaridan iceri, iceriden disari
+    run {
+        var gecen = 0; var deneme = 0; val takilan = ArrayList<String>()
+        for ((i, q) in w.gaps.withIndex()) for (yon in intArrayOf(-1, 1)) {
+            if (i % 3 != 0) continue
+            p.x = q.x + (if (q.alongZ) yon * 0.62f else 0f); p.z = q.z + (if (q.alongZ) 0f else yon * 0.62f); p.y = w.groundAt(p.x, p.z, 0.28f, q.y); p.vx = 0f; p.vz = 0f; p.vy = 0f; p.crouch = 0f; g.input.crouch = false; g.input.moveY = 0f
+            // Ust katin disinda durulmaz; onunde esya olan yerden de baslanmaz
+            if (q.y - p.y > 1.3f || q.y - p.y < 0.3f || w.blocked(p.x, p.z, 0.28f, p.y, p.y + 1.76f)) continue
+            deneme++; p.yaw = if (q.alongZ) (if (yon < 0) 1.5708f else -1.5708f) else (if (yon < 0) 3.1416f else 0f)
+            hold(8); g.input.commands.add(Input.JUMP); hold(70)
+            val o = (if (q.alongZ) p.x - q.x else p.z - q.z) * yon
+            if (o < -0.4f && !w.blocked(p.x, p.z, 0.25f, p.y + 0.02f, p.y + 1.25f)) gecen++ else takilan.add("$i:$yon (%.1f,%.1f,%.1f) %.2f".format(q.x, q.y, q.z, o))
+        }
+        g.input.crouch = false
+        ok(gecen > deneme * 0.93f, "pencere $gecen/$deneme (toplam ${w.gaps.size}) takilan=${takilan.size} ${takilan.take(12)}")
+    }
+    // Merdivenler: cik ve in
+    run {
+        val ust = w.solids.filter { kotlin.math.abs(it.y1 - 3.65f) < 0.02f && it.y0 < 0.1f && minOf(it.x1 - it.x0, it.z1 - it.z0) < 0.2f }
+        val alt = w.solids.filter { it.y1 in 0.1f..0.2f && it.y0 in 0.02f..0.1f && minOf(it.x1 - it.x0, it.z1 - it.z0) < 0.2f }
+        var cikan = 0; var inen = 0; val kalan = ArrayList<String>(); var ensure = 0f
+        for (u in ust) {
+            val ux = (u.x0 + u.x1) / 2; val uz = (u.z0 + u.z1) / 2
+            val a = alt.minByOrNull { hypot((it.x0 + it.x1) / 2 - ux, (it.z0 + it.z1) / 2 - uz) } ?: continue
+            val ax = (a.x0 + a.x1) / 2; val az = (a.z0 + a.z1) / 2; val l = hypot(ux - ax, uz - az); val dx = (ux - ax) / l; val dz = (uz - az) / l
+            for (o in floatArrayOf(-0.25f, 0f, 0.25f)) {
+                p.x = ax - dx * 0.6f - dz * o; p.z = az - dz * 0.6f + dx * o; p.y = 0.05f; p.vx = 0f; p.vz = 0f; p.vy = 0f; p.crouch = 0f; p.yaw = kotlin.math.atan2(dx, -dz); g.input.run = true; g.input.moveY = -1f; var t = 0f
+                while (t < 5f && p.y < 3.6f) { hold(1); t += dt }
+                if (p.y >= 3.6f) cikan++ else kalan.add("cik (%.1f,%.1f) o=%.2f y=%.2f".format(ux, uz, o, p.y)); ensure = maxOf(ensure, t)
+                p.x = ux + dx * 0.25f - dz * o; p.z = uz + dz * 0.25f + dx * o; p.y = 3.65f; p.vx = 0f; p.vz = 0f; p.vy = 0f; p.yaw = kotlin.math.atan2(-dx, dz); t = 0f
+                while (t < 5f && p.y > 0.3f) { hold(1); t += dt }
+                if (p.y <= 0.3f) inen++ else kalan.add("in (%.1f,%.1f) o=%.2f y=%.2f".format(ux, uz, o, p.y))
+            }
+        }
+        g.input.moveY = 0f; g.input.run = false; p.x = w.cx; p.z = w.cz; p.y = 0f; hold(5)
+        ok(ust.isNotEmpty() && cikan == ust.size * 3 && inen == ust.size * 3, "merdiven ${ust.size}: cikan=$cikan inen=$inen enuzun=%.1fsn kalan=${kalan.size} ${kalan.take(8)}".format(ensure))
+    }
+    // Kendiliginden toplama: once kapali, elle alma denenir
+    g.autoTake = false
     fun al(o: Any): Boolean { g.input.item = o; g.input.commands.add(Input.TAKE); hold(45); return true }
     val d = g.drops.first { it.w.id == 2 || it.w.id == 8 || it.w.id == 4 }
     fun yanina(x: Float, y: Float, z: Float) { p.x = x; p.z = z; p.y = y; p.vx = 0f; p.vz = 0f; p.vy = 0f; hold(20) }
@@ -1070,6 +1108,22 @@ private fun hayatKurallari() {
         val say = { p.meds.sum() + p.helmet * 10 + p.vest * 10 + p.bag * 10 + g.optics.sum() + p.nades.sum() }
         val o = say(); yanina(q.x, q.y, q.z); al(q); ok(say() > o, "alindi: ${Hayatta.label(k, 1)} ($o -> ${say()})")
     }
+    // Kendiliginden toplama
+    run {
+        fun koy(k: Int, n: Int) { g.meds.add(Med(k, p.x + 0.4f, p.y, p.z).also { it.n = n }) }
+        fun bos() { p.primary = null; p.sidearm = null; p.ammo.fill(0); p.meds.fill(0); p.nades.fill(0); p.sync(); p.slot = 3; g.optics.fill(0); p.bag = 1 }
+        p.x = w.cx; p.z = w.cz + 0.5f; p.y = w.groundAt(p.x, p.z, 0.3f, 0.5f); hold(5); g.meds.removeAll { hypot(it.x - p.x, it.z - p.z) < 4f }; g.drops.removeAll { hypot(it.x - p.x, it.z - p.z) < 4f }
+        bos(); g.autoTake = true; hold(5)
+        koy(Hayatta.AMMO + 1, 30); hold(30); ok(p.ammo[1] == 0, "silahsizken mermi toplanmadi")
+        val yer = Drop(Weapons.byId(2)!!, p.x + 0.3f, p.y, p.z + 0.3f, 0f, 12, 0).also { it.rest = true }; g.drops.add(yer); hold(40)
+        ok(p.primary?.id == 2 && p.ammo[1] == 30, "ilk silah ve mermisi alindi: ${p.primary?.name} ${p.ammo[1]}")
+        g.limits[1] = 90; repeat(4) { koy(Hayatta.AMMO + 1, 30) }; hold(60); ok(p.ammo[1] == 90, "mermi sinirda durdu: ${p.ammo[1]}")
+        koy(Hayatta.AMMO + 2, 20); hold(30); ok(p.ammo[2] == 0, "baska silahin mermisi alinmadi")
+        repeat(4) { koy(Hayatta.NADE + 1, 1); koy(Hayatta.NADE, 1); koy(Hava.KIT, 1) }; hold(150); ok(p.nades[1] == 3 && p.nades[0] == 2 && p.meds[Hava.KIT] == 2, "sis=${p.nades[1]} el=${p.nades[0]} kit=${p.meds[Hava.KIT]}")
+        g.input.commands.add(Input.THROW + 1); hold(60); ok(p.primary == null && p.ammo[1] == 90 && g.drops.any { it.shed }, "silah atildi, mermisi kaldi: ${p.ammo[1]}")
+        g.limits[1] = 180; hold(30); ok(p.ammo[1] == 90 && p.primary == null, "atilan silah ve mermisi geri alinmadi"); g.autoTake = false
+        g.meds.removeAll { hypot(it.x - p.x, it.z - p.z) < 4f }
+    }
     // Araclar
     g.zone.fixed(w.cx, w.cz, 400f)
     for (a in g.cars) {
@@ -1077,13 +1131,13 @@ private fun hayatKurallari() {
         p.x = a.x + kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z + kotlin.math.sin(a.yaw) * (a.half + 0.75f); p.y = w.groundAt(p.x, p.z, 0.3f, a.y + 0.5f); hold(4)
         if (g.nearCar !== a) { p.x = a.x - kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z - kotlin.math.sin(a.yaw) * (a.half + 0.75f); hold(4) }
         if (g.nearCar == null) { ok(false, "${p.car != null} " + "araca yaklasildi $kind (%.0f,%.0f)".format(a.x, a.z)); continue }
-        g.input.commands.add(Input.CAR); hold(4); val bindi = p.car != null; val c = p.car ?: a
+        g.input.commands.add(Input.CAR); hold(45); val bindi = p.car != null; val c = p.car ?: a
         val x0 = c.x; val z0 = c.z; var hiz = 0f; var yol = 0f; var lx = c.x; var lz = c.z; var dur = 0; var geri = 0
         // Takilinca geri alip donen acemi bir surucu
         hold(60 * 24) {
             // Onune bakar: bes yonden en uzaga acik olani secer
             var iyi = 0f; var ui = -1f
-            for (q in intArrayOf(0, -1, 1, -2, 2)) { val e = c.yaw + q * 0.32f; var m = 1f; while (m < 16f && !w.blocked(c.x + kotlin.math.sin(e) * (m + c.len / 2 - 1f), c.z - kotlin.math.cos(e) * (m + c.len / 2 - 1f), c.half + 0.25f, c.y + 0.3f, c.y + 1.2f) && hypot(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) < 128f) m += 0.7f; if (m > ui + 0.8f) { ui = m; iyi = q.toFloat() } }
+            for (q in intArrayOf(0, -1, 1, -2, 2)) { val e = c.yaw + q * 0.32f; var m = 1f; while (m < 16f && !w.blocked(c.x + kotlin.math.sin(e) * (m + c.len / 2 - 1f), c.z - kotlin.math.cos(e) * (m + c.len / 2 - 1f), c.half + 0.25f, c.y + 0.3f, c.y + 1.2f) && hypot(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) < 268f) m += 0.7f; if (m > ui + 0.8f) { ui = m; iyi = q.toFloat() } }
             if (geri > 0) { geri--; g.input.moveY = 0.9f; g.input.moveX = if (geri > 0 && dur == 0) -0.8f else 0f } else { g.input.moveY = if (kotlin.math.abs(c.speed) > ui * 0.9f + 2f) 0.6f else -0.95f; g.input.moveX = iyi * 0.45f }
             hiz = maxOf(hiz, kotlin.math.abs(c.speed)); val s = hypot(c.x - lx, c.z - lz); yol += s; lx = c.x; lz = c.z
             if (kotlin.math.abs(c.speed) < 0.3f) dur++ else if (dur > 0) dur--; if (dur > 50) { geri = 80; dur = 0 }
@@ -1109,6 +1163,6 @@ private fun hayatMaclari() {
             if (t >= next) { val a = g.fighters.filter { it.alive && it.ai != null }; egri.add("${(t / 60).toInt()}dk:${a.size} silahli=${a.count { it.primary != null || it.sidearm != null }} uzun=${a.count { it.primary?.slot == 1 }} zirh=${a.count { it.helmet > 0 || it.vest > 0 }} r=${g.zone.r.toInt()}"); next += 60f }
         }
         println("DBG hayatmac no=$no zorluk=${no % 3} sure=%.0f ilkolum=%.0f kalan=${g.fighters.count { it.alive }} kazanan=${g.champion?.name} enCok=${g.fighters.maxOf { it.kills }} gazolum=$gaz disarida=%%%.1f takilma=$stuck/$samples kapi=${snd.said[90]} kare=%.2fms enuzun=%.0fms".format(t, ilk, dis / maxOf(1f, top) * 100, ns / 1e6 / guard, enUzun / 1e6) + " | " + egri.joinToString(" | ") + " | " + still.entries.sortedByDescending { it.value }.take(8).map { "${it.key}=${it.value}" })
-        if (t < 300f || t > 760f || egri.getOrNull(3)?.contains(":[0-9] ".toRegex()) == true || g.fighters.count { it.alive } > 1 || stuck > samples / 10) println("DBG hayatmac HATA no=$no")
+        if (t < 300f || t > 860f || egri.getOrNull(3)?.contains(":[0-9] ".toRegex()) == true || g.fighters.count { it.alive } > 1 || stuck > samples / 10) println("DBG hayatmac HATA no=$no")
     }
 }

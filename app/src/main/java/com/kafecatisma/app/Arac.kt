@@ -41,6 +41,11 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     /** Bu karede çarptığı hız (0: çarpmadı) ve lastiğin kayması (0..1). */
     var hit = 0f
     var skid = 0f
+    /** Ön kapıların açıklığı (0 sol, 1 sağ; 0..1) ve açık kalacağı süre. */
+    val door = FloatArray(2)
+    val doorT = FloatArray(2)
+    fun openDoor(s: Int, t: Float) { if (!moto) doorT[s] = max(doorT[s], t) }
+    fun swing(dt: Float) { for (s in 0..1) { if (doorT[s] > 0f) { doorT[s] -= dt; door[s] = min(1f, door[s] + dt * 4f) } else if (door[s] > 0f) door[s] = max(0f, door[s] - dt * 3.4f) } }
     /** Dururken yolu kapatan kutular. */
     private val boxes = ArrayList<Box>()
     var parked = false
@@ -108,32 +113,43 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
             else acc = PULL[kind] * throttle * (1f - (vf / (top * (0.35f + 0.65f * throttle))).coerceIn(0f, 1.2f).let { it * it }) * (if (shiftT > 0f) 0.35f else 1f)
         } else if (throttle < -0.05f) {
             if (vf > 0.6f) { acc = BRAKE * throttle; braking = true }
-            else { gas = -throttle * 0.7f; acc = PULL[kind] * 0.55f * throttle * (1f - (-vf / 6.5f).coerceIn(0f, 1f)) }
+            else { gas = -throttle * 0.7f; acc = PULL[kind] * 0.8f * throttle * (1f - (-vf / 8f).coerceIn(0f, 1f)) }
         }
         if (brakeHard) acc = -sign(vf) * BRAKE * 0.8f
         val was = vf
         vf += acc * dt
         if (brakeHard && was * vf < 0f) vf = 0f
         // Motor freni, yuvarlanma ve hava direnci
-        val drag = (if (abs(throttle) < 0.05f) 1.5f else 0.15f) + 0.0022f * vf * vf
+        val drag = (if (abs(throttle) < 0.05f) 2.4f else 0.12f) + 0.0022f * vf * vf
         vf = if (abs(vf) < drag * dt) 0f else vf - sign(vf) * drag * dt
-        // Direksiyon: hız arttıkça daha az kırılır, ağır ağır döner
-        val most = (if (moto) 0.62f else 0.58f) / (1f + Math.pow((abs(vf) / 9.0), 1.45).toFloat())
-        steer += (wheelIn * most - steer) * min(1f, dt * (if (moto) 7f else 5.5f))
+        // Direksiyon parmağı hemen izler; hız arttıkça yalnız biraz daha az kırılır
+        val most = (if (moto) 0.66f else 0.64f) / (1f + Math.pow((abs(vf) / 13.0), 1.3).toFloat())
+        steer += (wheelIn * most - steer) * min(1f, dt * (if (abs(wheelIn) < 0.05f) 14f else 10f))
         var turn = vf * tan(steer) / BASE[kind]
-        val grip = (if (moto) 8.2f else 7.4f) * (if (braking && abs(vf) > 6f) 0.72f else 1f)
+        val grip = if (moto) 13f else 12f
         val side = abs(vf * turn)
         var slide = 0f
-        if (side > grip) { slide = (side / grip - 1f).coerceAtMost(1f); turn *= grip / side * (1f + 0.35f * slide) }
+        // Lastik tutunur, araç savrulmaz; yalnız el freniyle kıçını kaydırarak daha keskin döner
+        if (side > grip) turn *= grip / side
+        if (brakeHard && abs(vf) > 4f) { slide = min(1f, abs(steer) * 3f); turn *= 1f + 0.55f * slide }
         // Dönerken araç bir süre eski yönünde kaymayı sürdürür
         val na = yaw + turn * dt
-        if (!stuck(w, x, z, na)) yaw = wrap(na) else { vf *= max(0f, 1f - 5f * dt); if (abs(vf) > 5f) hit = max(hit, abs(vf) * 0.4f) }
+        var room = !stuck(w, x, z, na)
+        // Duvara sürtünürken de dönebilsin: gövde yana doğru birkaç santim itilir
+        if (!room && turn != 0f) for (o in NUDGE) {
+            val qx = x - fz * o
+            val qz = z + fx * o
+            if (stuck(w, qx, qz, na)) continue
+            x = qx; z = qz; room = true
+            break
+        }
+        if (room) yaw = wrap(na) else { vf *= max(0f, 1f - 5f * dt); if (abs(vf) > 5f) hit = max(hit, abs(vf) * 0.4f) }
         val gx = vx; val gz = vz
-        vl = (-gx * fz + gz * fx) * exp(-dt * (if (slide > 0f || brakeHard) 2.6f else 8f))
+        vl = (-gx * fz + gz * fx) * exp(-dt * (if (brakeHard) 3f else 16f))
         slip = vl
         vx = fx * vf - fz * vl
         vz = fz * vf + fx * vl
-        skid = max(((abs(vl) - 0.9f) / 3f).coerceIn(0f, 1f), if (braking && abs(vf) > 5f) 0.75f else slide * 0.6f)
+        skid = max(((abs(vl) - 0.9f) / 3f).coerceIn(0f, 1f), if (brakeHard && abs(vf) > 5f || braking && abs(vf) > 12f) 0.7f else slide * 0.5f)
         if (gas > 0.8f && vf in 0f..3.5f && !moto) skid = max(skid, 0.3f)
         // Bir şeyin içinde kalmışsa ağır ağır çıkabilsin
         val trapped = stuck(w, x, z, yaw)
@@ -168,7 +184,7 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
             roll += (want - roll) * min(1f, dt * 7f)
             tiltV += ((-pull * 0.010f - tilt) * 90f - 9f * tiltV) * h
         } else {
-            rollV += ((vf * turn * 0.0095f - roll) * 85f - 8f * rollV) * h
+            rollV += ((vf * turn * 0.0060f - roll) * 85f - 8f * rollV) * h
             roll += rollV * h
             tiltV += ((-pull * 0.0062f - tilt) * 80f - 7.5f * tiltV) * h
         }
@@ -220,8 +236,9 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         val WHEEL = floatArrayOf(0.367f, 0.446f, 0.307f, 0.37f, 0.315f)
         val BASE = floatArrayOf(2.8f, 2.72f, 2.43f, 3.16f, 1.43f)
         val TOP = floatArrayOf(24f, 21f, 20f, 18f, 27f)
-        val PULL = floatArrayOf(5.6f, 5.0f, 4.8f, 3.7f, 7.6f)
-        const val BRAKE = 11f
+        val PULL = floatArrayOf(6.6f, 6.0f, 5.8f, 4.8f, 8.2f)
+        const val BRAKE = 15f
+        private val NUDGE = floatArrayOf(0.1f, -0.1f, 0.22f, -0.22f)
         private val GEARS = floatArrayOf(0f, 0.20f, 0.38f, 0.58f, 0.79f, 1.02f)
     }
 }
