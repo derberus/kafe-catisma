@@ -4,7 +4,7 @@
 import os, sys, struct, math, numpy as np
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from comelme import REST, nrm, rot, swing, mix, ap, yer
-REST = np.array(REST, float); STRIDE = .72; HIZ = .95
+REST = np.array(REST, float); STRIDE = .80; HIZ = .95
 X = (1, 0, 0); Y = (0, 1, 0); Z = (0, 0, 1); I3 = np.eye(3)
 UST = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 3, 10, 11, 12, 0, 14, 15, 16, 0, 18, 19, 20]
 sm = lambda t: (lambda u: u * u * (3 - 2 * u))(min(1., max(0., t)))
@@ -17,18 +17,23 @@ def uzuv(S, u, d, h, w, pole, H=None):
     Rp = p[:3, :3]; Ru = swing(Rp @ (REST[d] - REST[u]), E - A) @ Rp; Rd = swing(Ru @ (REST[h] - REST[d]), w - E) @ Ru
     if H is not None: Rh = swing(H @ (REST[h] - REST[d]), w - E) @ H; Rd = mix(Rd, Rh, .5); Rd = swing(Rd @ (REST[h] - REST[d]), w - E) @ Rd
     S[u] = yer(Ru, u, A); S[d] = yer(Rd, d, E); S[h] = yer(Rd if H is None else H, h, w); return E
+def diz_yonu(S, k, w, sg, yer_y=.085):
+    """Dizin yere değdiği (yer_y) ve dışa baktığı yön: bacak yana en az açılır, diz havada kalmaz, yere de gömülmez."""
+    A = ap(S[UST[k]], REST[k]); l1 = np.linalg.norm(REST[k + 1] - REST[k]); l2 = np.linalg.norm(REST[k + 2] - REST[k + 1]); V = w - A; n = min(np.linalg.norm(V), (l1 + l2) * .998); t = nrm(V); ca = max(-1, min(1, (l1 * l1 + n * n - l2 * l2) / (2 * l1 * n)))
+    u = nrm(np.array([sg, 0, 0.]) - t * (t[0] * sg)); v = np.cross(t, u); v = v if v[1] < 0 else -v; h = l1 * math.sqrt(1 - ca * ca); y0 = (A + t * l1 * ca)[1]
+    return min((u * math.cos(a) + v * math.sin(a) for a in np.linspace(0, 1.45, 60)), key=lambda q: abs(y0 + h * q[1] - yer_y))
 def yatis(f0, faz=None, nefes=0.):
     """Yüzükoyun duruş. f0: tutuşun ayakta durduğu kare (eller silahta). faz: sürünme döngüsü (0..1), None ise nişan duruşu."""
     M, G = f0; S = [None] * 22; sur = faz is not None; a = 2 * math.pi * (faz or 0.); s = math.sin(a) if sur else 0.; c = math.cos(a) if sur else 0.
     # Gövde: kalça yerde, göğüs dirseklerin üstünde kalkık
-    kal = rot(Y, 5 * s) @ rot(Z, 0) @ rot(X, -88 if sur else -87); S[0] = yer(kal, 0, np.array([.02 * s if sur else -.08, 0.125 + .008 * abs(c), .50]))
-    bel = rot(Y, 1 * s if sur else -5) @ rot(X, -80 if sur else -76); S[1] = yer(bel, 1, ap(S[0], REST[1]))
-    ort = rot(Y, -4 * s if sur else -12) @ rot(X, -74 if sur else -70 - nefes); S[2] = yer(ort, 2, ap(S[1], REST[2]))
-    gog = rot(Y, -11 * s if sur else -20) @ rot(Z, 7 * s) @ rot(X, -70 if sur else -64 - 1.4 * nefes); S[3] = yer(gog, 3, ap(S[2], REST[3]))
+    kal = rot(Y, 5 * s) @ rot(Z, 6 * s) @ rot(X, -86 if sur else -87); S[0] = yer(kal, 0, np.array([.018 * s if sur else -.08, (.135 if sur else .125) + .008 * abs(c), .50]))
+    bel = rot(Y, 1 * s if sur else -5) @ rot(X, -83 if sur else -76); S[1] = yer(bel, 1, ap(S[0], REST[1]))
+    ort = rot(Y, -4 * s if sur else -12) @ rot(X, -78 if sur else -70 - nefes); S[2] = yer(ort, 2, ap(S[1], REST[2]))
+    gog = rot(Y, -11 * s if sur else -20) @ rot(Z, 7 * s) @ rot(X, -74 if sur else -64 - 1.4 * nefes); S[3] = yer(gog, 3, ap(S[2], REST[3]))
     bas = rot(Y, -3 * s) @ rot(X, 2 if sur else 4); S[4] = yer(mix(gog, bas, .55), 4, ap(S[3], REST[4])); S[5] = yer(bas, 5, ap(S[4], REST[5]))
     # Silah: ayaktaki göz-silah aralığı korunur (nişan); sürünürken iki elde, öne ve sola çapraz taşınır
     g0 = np.vstack([G, [0, 0, 0, 1]]).astype(float); goz = ap(M[5], REST[5]); ara = g0[:3, 3] - goz; g = np.eye(4); b = ap(S[5], REST[5])
-    if sur: g[:3, :3] = rot(Y, 38 + 13 * s) @ rot(X, 3) @ rot(Z, -22); g[:3, 3] = b + np.array([.13 + .03 * s, -.225, -.17 - .055 * s])
+    if sur: g[:3, :3] = rot(Y, 24 + 9 * s) @ rot(X, 3) @ rot(Z, -14); g[:3, 3] = b + np.array([.13 + .03 * s, -.245, -.17 - .055 * s])
     else: g[:3, 3] = b + ara + np.array([.01, -.03, .0])
     el = {j: np.linalg.inv(g0) @ np.vstack([M[j], [0, 0, 0, 1]]) for j in (9, 13)}
     # Yatarken sol el kundağın gerisinden tutar: dirsek yere iner
@@ -39,14 +44,14 @@ def yatis(f0, faz=None, nefes=0.):
         uzuv(S, k + 1, k + 2, k + 3, w, (sg * (.75 if sur else .30), -1., -.35 * ileri), H[:3, :3])
     # Bacaklar: bir ayak iterken öbür diz yandan öne çekilir
     for k, sg in ((14, -1), (18, 1)):
-        q = ((faz or 0.) + (.5 if sg > 0 else 0.)) % 1.; kalca = ap(S[0], REST[k])
+        q = ((faz or 0.) + (.5 if sg < 0 else 0.)) % 1.; kalca = ap(S[0], REST[k])
         if sur:
-            # 0-.55 iter (ayak yerde, gövde ilerler), .55-1 çeker
-            it = q / .55 if q < .55 else 1 - sm((q - .55) / .45); cek = 0. if q < .55 else math.sin(math.pi * (q - .55) / .45); uz = .47 + .36 * it; yan = .20 + .13 * (1 - it); yuk = .075 + .035 * cek
+            # 0-.5 bacak düz, yerde sürüklenir; .5-.72 diz öne çekilir; .72-1 ayak yere basıp gövdeyi iter (öbür bacak o sırada düzdür)
+            it = 0. if q < .5 else sm((q - .5) / .22) if q < .72 else 1 - sm((q - .72) / .28); uz = .885 - .21 * it; yan = .09 + .05 * it; yuk = .075 + .02 * it
         else: uz, yan, yuk = .815, .24, .075
-        w = np.array([kalca[0] + sg * (yan - .02), yuk, kalca[2] + uz]); E = uzuv(S, k, k + 1, k + 2, w, (sg * 1., -.10 if sur else -.6, -.35))
+        w = np.array([kalca[0] + sg * (yan - .02), yuk, kalca[2] + uz]); E = uzuv(S, k, k + 1, k + 2, w, diz_yonu(S, k, w, sg) if sur else (sg * 1., -.6, -.35))
         # Ayak: taban arkaya bakar, burun dışa düşer
-        y = nrm(w - E); ayak = rot(Y, math.degrees(math.atan2(y[0], y[2]))) @ rot(Z, -sg * (38 if not sur else 55)) @ rot(X, -146); S[k + 2] = yer(ayak, k + 2, w); S[k + 3] = yer(ayak, k + 3, ap(S[k + 2], REST[k + 3]))
+        y = nrm(w - E); ayak = rot(Y, math.degrees(math.atan2(y[0], y[2]))) @ rot(Z, -sg * (38 if not sur else 24)) @ rot(X, -146); S[k + 2] = yer(ayak, k + 2, w); S[k + 3] = yer(ayak, k + 3, ap(S[k + 2], REST[k + 3]))
     return np.array(S), g
 def gecis(A, B, u):
     """Çömelme (A) ile yatış (B) arası: dizler yere iner, gövde öne uzanır, ayaklar geriye kayar."""

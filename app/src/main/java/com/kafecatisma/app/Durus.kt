@@ -497,12 +497,13 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         }
 
         /** Elde olmayan silahın yeri; çanta büyüdükçe silahlar yanlara açılır. bag 0: çanta yok. */
-        fun place(side: Int, bag: Int, o: FloatArray) {
+        fun place(side: Int, bag: Int, o: FloatArray, lie: Float = 0f) {
             val a = PLACE[side]
             val sg = if (side == RIGHT) 1f else if (side == LEFT) -1f else 0f
             val out = if (side == HIP) 0f else if (bag >= 3) 0.045f else if (bag == 2) 0f else -0.03f
             val z = if (side == HIP) 0f else if (bag >= 2) 0f else if (bag == 1) -0.015f else -0.03f
-            turned(a[0] + sg * out, a[1], a[2] + z, a[3], a[4], a[5], o)
+            // Yatarken silah sırta yapışık ve gövdeyle aynı doğrultuda durur
+            turned(a[0] + sg * out, a[1], a[2] + z - (if (side == HIP) 0f else 0.045f * lie), a[3], a[4], a[5] * (1f - lie), o)
         }
 
         /** Elde görünen silah: değiştirirken ilk anda hâlâ eskisidir. */

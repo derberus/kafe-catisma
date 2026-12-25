@@ -41,5 +41,14 @@ pp = np.argmax(np.abs(P[int(2.2 * SR):int(2.6 * SR)])) / SR + 2.2; m = np.zeros(
 m = np.zeros(int(1.25 * SR)); a = bir(suz(hiz(kes(H, 6.12, 6.88, .03, .12), .78), 700)); koy(m, .02, a * np.linspace(.75, 1.1, len(a)), .8); s = bir(suz(kes(C, 1.12, 1.72, .05, .2), 900, 9000)); koy(m, .10, hiz(s, .72), .55)
 koy(m, 1.0, bir(suz(kes(P, pp - .002, pp + .05, .001, .04), 500)), .42); yaz('s_igne_bas', m, .85, 1.5)
 m = np.zeros(int(.26 * SR)); koy(m, 0, bir(suz(kes(P, 2.03, 2.17, .02, .04), 500)), .8); koy(m, .11, bir(suz(kes(C, 1.55, 1.68, .005, .1), 1500)), .35); yaz('s_igne_cek', m, .55)
-# Sürünme: üniformanın yere sürtünmesi (branda kaydının kısık, boğuk parçaları)
-for i, a in enumerate((2.55, 5.5, 8.05), 1): u = kes(B, a, a + .42, .09, .22); yaz(f's_surun_{i}', suz(hiz(u, .85), 160, 3200), .6, 1.2)
+# Sürünme: dirsek yere basar ("pat"), sonra gövde ve üniforma otu, toprağı sürtüp çekilir ("hışşrt"). Kaynak: kaynaklar/steps (adım sesleriyle aynı paket)
+def tane(parca, sure, boy=.055, sik=2.6):   # kısa parçalar üst üste binerek kesintisiz sürtünmeye dönüşür
+    m = np.zeros(int((sure + boy) * SR)); k = int(boy * SR); pen = np.hanning(k)
+    for at in np.arange(0, sure, boy / sik): a = parca[r.integers(len(parca))]; i = r.integers(0, len(a) - k); u = a[i:i + k]; koy(m, max(0, at + r.uniform(-.006, .006)), u / (np.sqrt((u ** 2).mean()) + .02) * pen, r.uniform(.5, 1.))
+    return m[:int(sure * SR)]
+ADIM = lambda a: bir(np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', f'{SRC}/../steps/x/{a}.ogg', '-ac', '1', '-ar', str(SR), '-f', 's16le', '-'], capture_output=True, check=True).stdout, '<i2') / 32768.)
+YAP = [suz(ADIM(a), 250) for a in ('leaves01', 'leaves02')]; TOP = [suz(ADIM('gravel'), 200, 3000), suz(ADIM('mud02'), 150, 2500)]; CAM = ADIM('mud02')
+for i in range(3):
+    n = .46 + .03 * i; m = np.zeros(int((n + .1) * SR)); t = T(n); zarf = np.clip(t / .13, 0, 1) ** 1.3 * np.clip((n - t) / .20, 0, 1) ** 1.2 * (.8 + .2 * np.sin(2 * np.pi * (3.1 + i) * t + i))
+    koy(m, 0, bir(suz(hiz(CAM, .62), 60, 420)), .55); koy(m, .05, bir(tane(YAP, n)) * zarf, .75); koy(m, .05, bir(tane(TOP, n, .07)) * zarf, .55); koy(m, .06, bir(suz(tane([B[int(2 * SR):int(12 * SR)]], n, .09), 200, 1800)) * zarf, .3)
+    yaz(f's_surun_{i + 1}', suz(m, 70, 7500), .7, 1.3)

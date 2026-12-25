@@ -258,6 +258,31 @@ private fun yerDene() {
     ok(deneme > 3 && kotu <= deneme / 8, "duvar dibi $kotu/$deneme")
     println("DBG yerde ${if (gid.isEmpty()) "tamam" else "HATA " + gid} yol=%.2f sekme %.3f -> %.3f duvar %d/%d".format(yol, a, b, kotu, deneme))
 }
+/** Çatılarda her yöne koşulur: takılma, yerden kesilme ve ani yükselme olmamalı. */
+private fun catiDene() {
+    val g = Game(Sounds()); g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); repeat(4) { g.update(0.016f) }
+    val p = g.player; val w = g.world; var yol = 0; var takil = 0; var hava = 0; var kare = 0; var enDik = 0f; val yer = ArrayList<String>()
+    for (r in w.roofs) for (q in 0 until 5) for (y in 0 until 8) {
+        val a = r.a0 + (r.a1 - r.a0) * (0.15f + 0.7f * ((q * 37 + y * 11) % 50) / 50f); val b = r.b0 + (r.b1 - r.b0) * (0.12f + 0.19f * q)
+        val x = if (r.alongZ) b else a; val z = if (r.alongZ) a else b
+        if (w.blocked(x, z, 0.4f, r.at(x, z), r.at(x, z) + 1.8f)) continue
+        p.x = x; p.z = z; p.y = r.at(x, z); p.vx = 0f; p.vz = 0f; p.vy = 0f; p.yaw = y * 0.7854f; p.air = 0; p.landT = 0f; p.onGround = true; p.hp = 100f
+        g.input.moveY = -1f; g.input.run = true; yol++; var dur = 0
+        for (i in 0 until 90) {
+            for (f in g.fighters) if (f !== p) { f.x = 3f; f.z = 3f; f.air = 1 }
+            val y0 = p.y; g.update(0.016f)
+            val aa = if (r.alongZ) p.z else p.x; val bb = if (r.alongZ) p.x else p.z
+            if (aa < r.a0 + 0.1f || aa > r.a1 - 0.1f || bb < r.b0 + 0.1f || bb > r.b1 - 0.1f) break
+            kare++; if (!p.onGround) hava++; enDik = maxOf(enDik, kotlin.math.abs(p.y - y0)); if (i > 15 && p.speedNow < 0.5f) dur++
+            // Bacaya yaslanmak takılma sayılmaz
+            if (dur > 12) { val sx = kotlin.math.sin(p.yaw); val sz = -kotlin.math.cos(p.yaw); if (!w.blocked(p.x + sx * 0.12f, p.z + sz * 0.12f, 0.33f, p.y + 0.2f, p.y + 1.7f)) { takil++; if (yer.size < 6) yer.add("%.1f,%.1f,%.1f y%d".format(p.x, p.y, p.z, y)) }; break }
+        }
+    }
+    g.input.moveY = 0f; g.input.run = false
+    println("DBG cati ${if (w.roofs.size > 8 && takil == 0 && hava == 0 && enDik < 0.12f) "tamam" else "HATA"} cati=${w.roofs.size} yuruyus=$yol takilma=$takil havada=$hava/$kare enDik=%.3f $yer".format(enDik))
+    val alcak = g.meds.count { kotlin.math.abs(it.y - w.groundAt(it.x, it.z, 0.1f, it.y + 0.05f)) > 0.03f }
+    println("DBG esya ${if (alcak == 0) "tamam" else "HATA"} yerde=${g.meds.size - alcak}/${g.meds.size}")
+}
 private fun durusDump() {
     val sk = ModelLoader.loadSkn(Context(), "soldier"); val g = Game(Sounds()); val p = g.player; val d = Durus(sk, g)
     g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); g.thirdPerson = false; repeat(4) { g.update(0.016f) }; p.air = 0; p.landT = 0f
@@ -308,6 +333,7 @@ private fun durusDump() {
     for (i in 0 until 60) { val a = r.nextFloat() * 6.283f; dus("", listOf("idle_r", "run_r", "crouch_r", "jog_s", "idle", "walk_g")[i % 6], if (i % 6 == 1) -4.6f else 0f, kotlin.math.sin(a), kotlin.math.cos(a), 1.5f + r.nextFloat() * 2f, if (i % 5 == 0) 2.6f else 0f, 1 + i % 3, 0.05f + r.nextFloat() * 0.4f) }
     for (i in 0 until 12) { val a = i * 0.5236f; dus("", if (i % 2 == 0) "prone_r" else "crawl_s", 0f, kotlin.math.sin(a), kotlin.math.cos(a), if (i % 3 == 0) 3.4f else 1.8f, if (i % 3 == 0) 2.6f else 0f, 1 + i % 3, 0.2f) }
     yerDene()
+    catiDene()
     println("DBG beden ${if (kotu == 0) "tamam" else "HATA $kotu"} 78 dusus, en yuksek nokta %.2f, en gec duran %.1f sn, kare basina %.3f ms".format(enUst, gec, ms / 1e6 / adim))
     for (k in 0..2) for ((i, q) in listOf(0.15f, 0.30f, 0.50f, 0.66f, 0.85f).withIndex()) { p.healKind = k; p.healT = Hava.MED_TIME[k] * (1f - q); save("ilk$k$i", "idle_r") }; p.healT = 0f; p.healKind = -1
 }

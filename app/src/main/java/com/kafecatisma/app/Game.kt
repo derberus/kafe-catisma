@@ -2572,9 +2572,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun crawlSound(f: Fighter, dt: Float) {
         if (f.prone < 0.9f || f.speedNow < 0.3f) return
         f.stepDist += f.speedNow * dt
-        if (f.stepDist < 0.36f) return
+        if (f.stepDist < 0.40f) return
         f.stepDist = 0f
-        val v = if (f === player) 0.42f else 0.4f * (1f - earDist(f.x, f.z) / 9f)
+        val v = if (f === player) 0.5f else 0.4f * (1f - earDist(f.x, f.z) / 9f)
         if (v > 0.03f) sounds.crawl(v)
     }
 
@@ -2589,7 +2589,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val g = world.groundAt(f.x, f.z, R * 0.9f, f.y)
         f.vy -= 13f * dt
         f.y += f.vy * dt
-        if (f.y <= g) {
+        // Eğimden ve alçak basamaktan inerken ayak yerden kesilmez
+        if (f.y <= g || f.onGround && f.vy <= 0f && f.y - g < 0.22f) {
             if (!f.onGround && f.vy < -3f && f === player) sounds.step(0.4f)
             f.y = g
             f.vy = 0f

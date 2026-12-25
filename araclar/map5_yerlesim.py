@@ -84,6 +84,7 @@ def dq(tex, a, b, c, d, n, col=(1, 1, 1), uv=None, flag=0):   # köşe sırası 
     a, b, c, d, n = map(f3, (a, b, c, d, n)); n = n / np.linalg.norm(n)
     if np.dot(np.cross(b - a, d - a), n) < 0: b, d = d, b; uv = [uv[0], uv[3], uv[2], uv[1]] if uv else None
     quad(tex, a, b, c, d, n=n, col=col, uv=uv, flag=flag)
+CATI = []
 def cati5(x0, z0, x1, z1, h, yon='x', g=.5, c=(.62, .28, .22), duvar=GP, dc=(1, 1, 1), ov=.45, ust=SA):
     """Beşik çatı: üstü boyalı sac, altı tahta; üstünde yürünür (basamaklı görünmez kutular)."""
     P = (lambda a, y, b: (a, y, b)) if yon == 'x' else (lambda a, y, b: (b, y, a)); a0, a1, b0, b1 = (x0, x1, z0, z1) if yon == 'x' else (z0, z1, x0, x1); m = (b0 + b1) / 2; yr = (b1 - b0) / 2; t = h + yr * g; q = yr + ov; ye = h - ov * g; A0, A1 = a0 - ov, a1 + ov; k = .09
@@ -95,8 +96,7 @@ def cati5(x0, z0, x1, z1, h, yon='x', g=.5, c=(.62, .28, .22), duvar=GP, dc=(1, 
     if ust == KR: tube(KR, [P(A0, t + k + .02, m), P(A1, t + k + .02, m)], .11, [v * .92 for v in c], 6)
     for a, d in ((a0, -1), (a1, 1)):
         for dd in (0, 1): aa = a - d * .22 * dd; pts = [P(aa, h, b0), P(aa, h, b1), P(aa, t, m)]; nn = f3(P(d if dd == 0 else -d, 0, 0)); add(duvar, 0, pts, nn, [(0, yr * g / 3), (yr * 2 / 3, yr * g / 3), (yr / 3, 0)], dc, [0, 1, 2] if np.dot(np.cross(f3(pts[1]) - pts[0], f3(pts[2]) - pts[0]), nn) > 0 else [0, 2, 1])
-    n = max(1, round((t - h) / .4))
-    for i in range(n): y0, y1 = h + (t - h) * i / n, h + (t - h) * (i + 1) / n; w = yr * (1 - (i + .5) / n); a, b = P(a0, y0, m - w), P(a1, y1, m + w); solid(a[0], y0, a[2], b[0], y1, b[2])
+    CATI.append((a0, b0, a1, b1, h, t, 0 if yon == 'x' else 1))   # yürünen eğim: World.kt ROOFS
     return t
 def duvar5(face, x0, z0, x1, z1, h, tex, c, ac, th=.24, etek=None):
     """Bir duvar: ac = [(konum, en, alt, üst, tür)], tür k kapı, p pencere, a açıklık."""
@@ -218,7 +218,7 @@ ev(63.2, 88.6, 71.2, 97.6, [('n', 65.6), ('e', 94.8)], [('n', 69.), ('e', 91.2),
 ev(88.6, 88.8, 98.0, 96.4, [('n', 91.), ('w', 93.6)], [('n', 95.), ('e', 92.4), ('s', 91.4), ('s', 95.2)], (226, 220, 204), (.34, .42, .32)); masa(94.4, 92.4, True); dolap(96.4, 95.4, 97.6, 96.1); lab('BAKKAL', 94.9, 2.28, 88.8, 'n', 2., (.7, .2, .14), .05)
 lathe(PK, 80, 80, [(0, 1.5), (.85, 1.5), (.95, 1.42), (.95, 1.1), (.3, 1.05)], (.95, .92, .86), n=22); lathe('esya', 80, 80, [(.55, 1.1), (.56, 0)], n=14, uv=SWU['su']); solid(78.7, 0, 78.7, 81.3, .95, 81.3)   # taş kuyu
 for s in (-1.25, 1.25): cbox('tahta', 80 + s - .08, .9, 79.92, 80 + s + .08, 2.7, 80.08, skip='b')
-tube('esya', [(78.7, 2.2, 80), (81.3, 2.2, 80)], .07, uv=SWU['tahta'], n=8); cati5(78.7, 79.2, 81.3, 80.8, 2.65, 'x', .6, (.5, .26, .2), TH, (.7, .6, .5), .25); SOL[-1:] = []
+tube('esya', [(78.7, 2.2, 80), (81.3, 2.2, 80)], .07, uv=SWU['tahta'], n=8); cati5(78.7, 79.2, 81.3, 80.8, 2.65, 'x', .6, (.5, .26, .2), TH, (.7, .6, .5), .25); CATI[-1:] = []
 wall(74.4, 72.4, 74.4, 76.2, h=1.05, tex=PK, col=(200, 192, 180)); wall(85.6, 84., 85.6, 87.4, h=1.05, tex=PK, col=(200, 192, 180)); wall(85.8, 73.4, 89.6, 73.4, h=1.05, tex=PK, col=(200, 192, 180)); wall(70.6, 86.2, 74.6, 86.2, h=1.05, tex=PK, col=(200, 192, 180))
 car(0, 84.8, 77.2 - 1.4, False); car(1, 74.6, 91.6, True, True); bench(76.4, 75.2, y=0.); SD(76.6, 65.8, 1, 2, 1); SD(98.6, 74.4, 1, 2, 1, True); barrel((73.7, 69.4), (86.6, 71.), (98.7, 90.2)); trash(87.8, 87.9, 0.); odun(60.4, 91.8, 6, 3, 1.9); SD(60.4, 71.2, 1, 1, 1)
 for x, z in ((75.6, 60.4), (60.6, 66.4), (99.6, 68.6), (74.8, 100.4), (100.6, 94.6), (60., 86.4)): agac5(x, z, Y5(5.4, 7.), Y5(1.7, 2.3))

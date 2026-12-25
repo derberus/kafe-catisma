@@ -1,6 +1,7 @@
 package com.kafecatisma.app
 
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -38,6 +39,7 @@ interface MapData {
     val TEX_SCALE: FloatArray
     val BOXES: String
     val SOLIDS: String
+    val ROOFS: String get() = ""
     val PROPS: String
     val ATTACK: String
     val DEFEND: String
@@ -58,8 +60,18 @@ class Prop(val model: Int, val x: Float, val z: Float, val yaw: Float)
 class Box(
     val x0: Float, val y0: Float, val z0: Float,
     val x1: Float, val y1: Float, val z1: Float,
-    val color: Int, val mat: Float, val solid: Boolean = true
+    val color: Int, val mat: Float, val solid: Boolean = true, val roof: Roof? = null
 )
+
+/** Beşik çatı: uzunluğu a0..a1, genişliği b0..b1 (alongZ: uzunluk z boyunca), saçak h, mahya t. Üstünde eğimli yüzey boyunca yürünür. */
+class Roof(val a0: Float, val b0: Float, val a1: Float, val b1: Float, val h: Float, val t: Float, val alongZ: Boolean) {
+    /** Yüzeyin bu noktadaki yüksekliği (kaplama 9 cm kalın). */
+    fun at(x: Float, z: Float): Float {
+        val half = (b1 - b0) / 2f
+        val d = abs((if (alongZ) x else z) - (b0 + b1) / 2f)
+        return h + 0.09f + (t - h) * (1f - min(1f, d / half))
+    }
+}
 
 /** Işın çarpışma sonucu. nx/ny/nz: yüzeyin normali. */
 class RayHit {
@@ -617,7 +629,7 @@ class World(val id: Int = 0) {
         for (j in cellZ(z - r)..cellZ(z + r)) for (i in cellX(x - r)..cellX(x + r)) for (b in cells[j * gw + i]) {
             if (b.y1 > feetY + 0.45f || b.x1 - b.x0 < 0.9f && b.z1 - b.z0 < 0.9f) continue
             if (x + r <= b.x0 || x - r >= b.x1 || z + r <= b.z0 || z - r >= b.z1) continue
-            g = max(g, b.y1)
+            g = max(g, b.roof?.at(x, z) ?: b.y1)
         }
         return g
     }
@@ -740,7 +752,7 @@ class World(val id: Int = 0) {
         for (j in cellZ(z - r)..cellZ(z + r)) for (i in cellX(x - r)..cellX(x + r)) for (b in cells[j * gw + i]) {
             if (b.y1 > feetY + 0.45f) continue
             if (x + r <= b.x0 || x - r >= b.x1 || z + r <= b.z0 || z - r >= b.z1) continue
-            g = max(g, b.y1)
+            g = max(g, b.roof?.at(x, z) ?: b.y1)
         }
         return g
     }
@@ -760,6 +772,25 @@ class World(val id: Int = 0) {
 
     // ---------------- Bot yolları ----------------
 
+    val roofs = ArrayList<Roof>()
+
+    /** Çatının çarpışması: eğim boyunca 10 cm'lik ince şeritler. Yürürken yükseklik şeritten değil Roof.at'ten alınır. */
+    private fun roof(r: Roof) {
+        roofs.add(r)
+        val n = max(1, ceil((r.t - r.h) / 0.1f).toInt())
+        val m = (r.b0 + r.b1) / 2f
+        val half = (r.b1 - r.b0) / 2f
+        fun strip(p: Float, q: Float, y: Float) {
+            solids.add(if (r.alongZ) Box(p, r.h, r.a0, q, y, r.a1, 0, Mat.PLAIN, true, r) else Box(r.a0, r.h, p, r.a1, y, q, 0, Mat.PLAIN, true, r))
+        }
+        for (i in 0 until n) {
+            val w0 = half * (1f - i / n.toFloat())
+            val w1 = half * (1f - (i + 1) / n.toFloat())
+            val y = r.h + 0.09f + (r.t - r.h) * (i + 0.5f) / n
+            if (i == n - 1) strip(m - w0, m + w0, y) else { strip(m - w0, m - w1, y); strip(m + w1, m + w0, y) }
+        }
+    }
+
     private fun loadBig() {
         val m = data!!
         for (r in m.BOXES.split(';')) {
@@ -767,6 +798,7 @@ class World(val id: Int = 0) {
             box(v[0].toFloat(), v[1].toFloat(), v[2].toFloat(), v[3].toFloat(), v[4].toFloat(), v[5].toFloat(), v[6].toInt(), v[7].toFloat(), v[8] == "1")
         }
         for (r in rows(m.SOLIDS)) ghost(r[0], r[1], r[2], r[3], r[4], r[5])
+        if (m.ROOFS.isNotEmpty()) for (r in rows(m.ROOFS)) roof(Roof(r[0], r[1], r[2], r[3], r[4], r[5], r[6] > 0.5f))
         for (r in rows(m.PROPS)) props.add(Prop(r[0].toInt(), r[1], r[2], r[3]))
         for (r in rows(m.LIGHTS)) lights.add(r)
     }

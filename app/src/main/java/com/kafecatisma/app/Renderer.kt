@@ -56,6 +56,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** Göz dayayınca görünen hâlleri (araclar/build_goz.py): 2x 3x 4x 6x 8x. */
     private val gozModels = Array(5) { ModelLoader.loadMdl(ctx, "goz${it + 1}") }
     /** 0-2 sağlık malzemesi, 3-4 kask, 5-6 yelek, 7-8 çanta (Hava.GEAR). */
+    /** Yerdeki malzemenin duruşu: x çevresinde dönüş, sonra dibi ve ortası (kalıbın kendi ölçüsünde y, z). */
+    private val medRest = arrayOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0.03f, 0f),
+        floatArrayOf(0f, 1.583f, 0f), floatArrayOf(0f, 1.578f, 0f), floatArrayOf(90f, 1.41f, 0.229f), floatArrayOf(90f, 1.41f, 0.229f), floatArrayOf(-90f, 1.35f, 0.178f), floatArrayOf(-90f, 1.32f, 0.178f))
     private val medModels = arrayOf("saglik0", "saglik1", "saglik2", "kask2", "kask3", "yelek2", "yelek3", "canta2", "canta3").map { ModelLoader.loadMdl(ctx, it) }
     /** Kullanırken eldeki sağlık eşyaları (araclar/build_tedavi.py). */
     private val pillTool = ModelLoader.loadMdl(ctx, "sise")
@@ -2247,7 +2250,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val gm = gunModels[w.id] ?: continue
             val side = Durus.sideOf(f, w)
             soldier.boneMat(if (side == Durus.HIP) 18 else 3, slungBone)
-            Durus.place(side, f.bagSeen, slungRest)
+            Durus.place(side, f.bagSeen, slungRest, if (f.alive) f.prone else 0f)
             Matrix.multiplyMM(tmp2, 0, slungBody, 0, slungBone, 0)
             Matrix.multiplyMM(model, 0, tmp2, 0, slungRest, 0)
             // Sırttaki silah adımla hafifçe sallanır
@@ -2578,12 +2581,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val dx = m.x - eye[0]
             val dz = m.z - eye[2]
             if (dx * dx + dz * dz > 45f * 45f || eye[1] > 25f) continue
-            drawDisc(m.x, m.y + 0.012f, m.z, 0.28f, 0.45f)
+            // Yerde durur: yelek ve çanta sırtüstü yatar, kask, kutu ve dürbün dibinin üstüne oturur (kalıplar asker üstündeki yüksekliğinde)
+            val gear = m.kind >= Hava.GEAR && m.kind < Hava.OPTIC
+            val s = if (m.kind >= Hava.OPTIC) 2.2f else if (gear) 1.1f else 1.15f
+            drawDisc(m.x, m.y + 0.012f, m.z, if (gear) 0.34f else 0.24f, 0.55f)
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, m.x, m.y + 0.10f + 0.04f * sin(t * 2.2f + m.x), m.z)
-            Matrix.rotateM(model, 0, t * 50f + m.z * 40f, 0f, 1f, 0f)
-            val s = if (m.kind >= Hava.OPTIC) 2.6f else if (m.kind >= Hava.GEAR) 1.1f else 1.45f
+            Matrix.translateM(model, 0, m.x, m.y + 0.005f, m.z)
+            Matrix.rotateM(model, 0, m.x * 70f + m.z * 40f, 0f, 1f, 0f)
             Matrix.scaleM(model, 0, s, s, s)
+            val o = medRest[if (m.kind >= Hava.OPTIC) 0 else m.kind]
+            if (o[0] != 0f) Matrix.rotateM(model, 0, o[0], 1f, 0f, 0f)
+            Matrix.translateM(model, 0, 0f, -o[1], -o[2])
             drawGun(if (m.kind >= Hava.OPTIC) opticModels[m.kind - Hava.OPTIC] else medModels[m.kind], vp, 0.92f + 0.12f * sin(t * 3f), bodyMat = 14f)
         }
     }
