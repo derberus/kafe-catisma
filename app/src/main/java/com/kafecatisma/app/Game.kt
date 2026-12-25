@@ -583,8 +583,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Pencereden geçişin yolu (araclar/tirmanma.py): ayakların pervaza uzaklığı; başın ayaklardan yüksekliği ve önde oluşu; bakış
         val VAULT_Z = floatArrayOf(0.528f, 0.506f, 0.463f, 0.433f, 0.402f, 0.355f, 0.296f, 0.218f, 0.124f, 0.030f, -0.069f, -0.174f, -0.282f, -0.393f, -0.496f, -0.579f, -0.642f, -0.695f, -0.720f)
         val VAULT_H = floatArrayOf(1.630f, 1.595f, 1.520f, 1.454f, 1.403f, 1.470f, 1.585f, 1.644f, 1.681f, 1.700f, 1.711f, 1.718f, 1.713f, 1.638f, 1.496f, 1.313f, 1.224f, 1.269f, 1.300f)
-        val VAULT_F = floatArrayOf(0.139f, 0.192f, 0.292f, 0.375f, 0.440f, 0.461f, 0.466f, 0.479f, 0.486f, 0.498f, 0.515f, 0.510f, 0.478f, 0.448f, 0.420f, 0.405f, 0.380f, 0.288f, 0.219f)
-        val VAULT_P = floatArrayOf(0f, -0.35f, -0.75f, -0.98f, -1.05f, -1.05f, -1.04f, -1.02f, -0.99f, -0.95f, -0.90f, -0.84f, -0.76f, -0.66f, -0.52f, -0.36f, -0.20f, -0.07f, 0f)
+        val VAULT_F = floatArrayOf(0.14f, 0.10f, 0.06f, 0.04f, 0.04f, 0.05f, 0.08f, 0.13f, 0.20f, 0.28f, 0.36f, 0.42f, 0.45f, 0.45f, 0.42f, 0.40f, 0.38f, 0.29f, 0.22f)
+        val VAULT_P = floatArrayOf(0f, -0.35f, -0.72f, -0.92f, -1.00f, -1.00f, -1.00f, -0.98f, -0.94f, -0.86f, -0.74f, -0.60f, -0.46f, -0.34f, -0.24f, -0.16f, -0.10f, -0.04f, 0f)
         /** Pervazın kliple aynı olan yüksekliği. */
         const val VAULT_S = 0.883f
         fun along(a: FloatArray, t: Float): Float { val q = t.coerceIn(0f, 1f) * (a.size - 1); val i = min(a.size - 2, q.toInt()); return a[i] + (a[i + 1] - a[i]) * (q - i) }
@@ -4270,19 +4270,24 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val close = if (down && !thirdPerson) (1f - p.landT / 0.38f).coerceIn(0f, 1f) else 0f
         val want = if (down) 3.6f * (1f - close) else if (p.air == Hava.IN_PLANE) 25f else if (p.air == Hava.CHUTE) 9.5f else 5.5f
         camR = if (camR == 0f) want else camR + (want - camR) * min(1f, dt * (if (down) 5f + 12f * close else 2.6f))
-        val cp = cos(p.pitch)
+        // Göğe bakarken kamera askerin altına inmez: arkasında ve biraz üstünde kalır, ileri uçuşu görünür
+        val up = if (p.air == Hava.FALLING) max(0f, p.pitch + 0.16f) else 0f
+        val view = p.pitch - up * 0.55f
+        val cp = cos(view)
         val dx = sin(p.yaw) * cp
-        val dy = sin(p.pitch)
+        val dy = sin(view)
         val dz = -cos(p.yaw) * cp
         val wy = if (p.air == Hava.IN_PLANE) -4f else if (p.air == Hava.CHUTE) 2.3f else if (down) 1.15f + 0.4f * close else 0.9f
         camUp = if (camUp == 0f || p.air == Hava.IN_PLANE) wy else camUp + (wy - camUp) * min(1f, dt * 5f)
         val ty = p.y + camUp
-        world.raycast(p.x, ty, p.z, -dx, -dy, -dz, camR + 0.3f, camHit)
+        val bp = p.pitch - up
+        val bx = sin(p.yaw) * cos(bp); val by = sin(bp); val bz = -cos(p.yaw) * cos(bp)
+        world.raycast(p.x, ty, p.z, -bx, -by, -bz, camR + 0.3f, camHit)
         val d = max(if (down) 0.02f else 0.5f, (if (camHit.hit) camHit.t else camR + 0.3f) - 0.3f)
         specInside = down && d < 0.9f
-        camX = p.x - dx * d
-        camY = max(0.35f, ty - dy * d)
-        camZ = p.z - dz * d
+        camX = p.x - bx * d
+        camY = max(0.35f, ty - by * d)
+        camZ = p.z - bz * d
         camDX = dx
         camDY = dy
         camDZ = dz

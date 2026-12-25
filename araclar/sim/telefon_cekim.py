@@ -6,7 +6,7 @@ t = t.replace(a, '''    private var cek = -1
     private var cekB = 0L
     private var cekG: Gap? = null
     /** [tür, bakış ya da an, 3. şahıs] */
-    private val cekL = arrayOf(floatArrayOf(0f, 0.3f, 0f), floatArrayOf(0f, -0.6f, 0f), floatArrayOf(0f, -1.35f, 0f), floatArrayOf(1f, 0.20f, 0f), floatArrayOf(1f, 0.40f, 0f), floatArrayOf(1f, 0.58f, 0f), floatArrayOf(1f, 0.80f, 0f), floatArrayOf(1f, 0.24f, 1f), floatArrayOf(1f, 0.44f, 1f), floatArrayOf(1f, 0.60f, 1f), floatArrayOf(1f, 0.80f, 1f))
+    private val cekL = arrayOf(floatArrayOf(1f, 0.16f, 0f), floatArrayOf(1f, 0.28f, 0f), floatArrayOf(1f, 0.42f, 0f), floatArrayOf(1f, 0.56f, 0f), floatArrayOf(1f, 0.72f, 0f), floatArrayOf(0f, 0.3f, 0f), floatArrayOf(1f, 0.44f, 1f), floatArrayOf(1f, 0.62f, 1f), floatArrayOf(1f, 0.82f, 1f))
     private fun cekim(dt: Float): Float {
         val p = player
         if (phase == MENU) { if (cekT == 0f) { cekT = 1f; input.commands.add(Input.MODE + SURVIVE); input.commands.add(Input.START_MED) }; return dt }

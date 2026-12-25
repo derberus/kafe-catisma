@@ -1397,7 +1397,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Dev haritada sisin içinde seçilmeyen yapılar çizilmez; havadayken daha uzağı görünür
         val see = if (wideMap) (300f + 5f * max(0f, eye[1] - 6f)).coerceAtMost(470f) else 1e4f
         val see2 = see * see
-        val tall = if (wideMap && eye[1] > 60f) max(0.68f, 1f - (eye[1] - 60f) * 0.0012f) else 1f
+        val tall = if (wideMap && eye[1] > 60f) min(1f, 324f / eye[1]) else 1f
         val tree2 = if (wideMap) see2 * 0.62f else 1e9f
         for (c in cityParts) {
             val b = c.box!!
@@ -1690,7 +1690,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var fz = -cos(p.yaw) * cp
         var ex = p.x
         var ez = p.z
-        // Pencereden geçerken göz başın gerçek yolunu izler, eller ve bacaklar görünsün diye aşağı bakar
+        // Pencereden geçerken göz başın gerçek yolunu izler, eller görünsün diye aşağı bakar
         if (game.vaultT > 0f && p.alive && game.phase != Game.MENU) {
             val q = game.vaultQ
             val k = smooth((q / 0.14f).coerceIn(0f, 1f)) * (1f - smooth(((q - 0.86f) / 0.14f).coerceIn(0f, 1f)))
@@ -1756,7 +1756,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
             Matrix.invertM(camWorld, 0, view, 0)
             if (p.healT > 0f) { game.gunDrawn = false; drawHealView() }
-            else if (game.vaultT > 0f) game.gunDrawn = false
+            else if (game.vaultT > 0f) { game.gunDrawn = false; drawVaultHands() }
             else if (game.nadeOut || game.throwT > 0f) { game.gunDrawn = false; drawNadeView() }
             else if (Durus.gun(p).slot == 2) { game.gunDrawn = false; drawKnifeView() }
             else if (Durus.gun(p).slot == 3) { game.gunDrawn = false; drawFists() }
@@ -1834,7 +1834,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (f.goneT > 22f || game.mode == Game.SURVIVE && f !== p && tooFar(f.x, f.z, 170f)) continue
                 // Kendi bedenin yalnızca dışarıdan bakarken görünür
                 if (f.open > 0f && f.air != Hava.IN_PLANE && inView(f.x, f.y + 3f, f.z, 6f)) drawChute(f)
-                if (f === p && spec == null && game.vaultT <= 0f) continue
+                if (f === p && spec == null) continue
                 if (f === spec && game.specInside) continue
                 if (f.air == Hava.IN_PLANE) continue
                 val b = f.doll
@@ -2319,11 +2319,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         System.arraycopy(bones, 0, keep, 0, bones.size)
         f.lastYaw = f.yaw + f.bodyOff
         f.lastAge = 0f
-        // Kendi gözünden bakarken baş çizilmez: bütün köşeleri boynun içinde toplanır
-        if (own && game.spec == null && game.phase != Game.MENU) {
-            val o = 5 * 12
-            for (i in 0..2) { val q = o + i * 4; bones[q + 3] += bones[q + 1] * 1.609f + bones[q + 2] * 0.017f - (if (i == 1) 0.02f else 0f); bones[q] = 0f; bones[q + 1] = 0f; bones[q + 2] = 0f }
-        }
         // Zıplarken bacaklar toplanır: çömelme duruşunda gövde yerinde kalır
         f.tuck += ((if (f.hop && busy && !over) 1f else 0f) - f.tuck) * min(1f, dt * 11f)
 
@@ -3569,6 +3564,27 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         System.arraycopy(camWorld, 0, armModel, 0, 16)
         Matrix.translateM(armModel, 0, sin(game.bob) * 0.016f * mv, -abs(cos(game.bob)) * 0.016f * mv - dip + 0.003f * sin(System.nanoTime() / 1000000L % 100000L * 0.002f), 0f)
         drawArms(clip, null, if (game.stabT > 0f) Game.PUNCH - game.stabT else 0f)
+    }
+
+    /** Pencereden geçerken iki el pervaza dayanır: gövde ellerin üstünden aşar, eller geride kalır. */
+    private fun drawVaultHands() {
+        arms.fadeK = 0f
+        val clip = arms.clips["fp_fistr"] ?: return
+        lastGun = -1
+        adsK = 0f
+        val s = game.vaultSill
+        ptIn[0] = s[0]; ptIn[1] = s[1]; ptIn[2] = s[2]; ptIn[3] = 1f
+        Matrix.multiplyMV(ptOut, 0, view, 0, ptIn, 0)
+        // Eller önce aşağıdan pervaza uzanır; gövde geçince görüşten çıkar
+        val q = game.vaultQ
+        val up = 1f - smooth((q / 0.20f).coerceIn(0f, 1f))
+        val z = min(-0.30f, ptOut[2])
+        if (ptOut[2] > 0.25f) return
+        val gone = ((ptOut[2] + 0.30f) / 0.5f).coerceIn(0f, 1f)
+        Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
+        System.arraycopy(camWorld, 0, armModel, 0, 16)
+        Matrix.translateM(armModel, 0, ptOut[0].coerceIn(-0.2f, 0.2f), max(-0.75f, ptOut[1]) + 0.131f - 0.25f * up - 0.5f * gone, max(z, -0.72f) + 0.367f)
+        drawArms(clip, null, 0f)
     }
 
     private var cookK = 0f
