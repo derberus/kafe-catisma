@@ -1,7 +1,7 @@
 package com.kafecatisma.app
 
 /** Sırada bekleyen ses. */
-class SoundCmd(val id: Int, val vol: Float, val prio: Int, val rate: Float, val voice: Boolean, val at: Long)
+class SoundCmd(val id: Int, val vol: Float, val prio: Int, val rate: Float, val voice: Boolean, val at: Long, /** -1 sol, 1 sağ kulak. */ val pan: Float = 0f)
 
 /**
  * Çalınacak seslerin sırası. Taramada saniyede onlarca ses istenir; telefon hepsini aynı anda açamaz.

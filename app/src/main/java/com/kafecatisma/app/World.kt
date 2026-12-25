@@ -121,6 +121,8 @@ class World(val id: Int = 0) {
         /** Yalnız paraşüt türünde oynanır. */
         const val ADA = 4
         /** Yalnız hayatta kalma türünde oynanır. */
+        /** KARAYEL'deki akan şelaleler. */
+        val FALLS = arrayOf(floatArrayOf(436f, 822f), floatArrayOf(752f, 168f))
         const val KARAYEL = 5
         const val COUNT = 6
         val NAMES = arrayOf("ESKİ ÇARŞI", "TAŞ MEYDAN", "DEMİR LİMAN", "KARLI ÜS", "ZEHİRLİ ADA", "KARAYEL ADASI")
@@ -142,10 +144,10 @@ class World(val id: Int = 0) {
     val isle = id == ADA || id == KARAYEL
     val cx = W / 2f
     val cz = D / 2f
-    val edge = if (id == KARAYEL) 284f else Hava.GAS_R
-    val jumpR = if (id == KARAYEL) 278f else Hava.JUMP_R
-    val ejectR = if (id == KARAYEL) 262f else Hava.EJECT_R
-    val planeV = if (id == KARAYEL) 27f else Hava.PLANE_V
+    val edge = if (id == KARAYEL) 604f else Hava.GAS_R
+    val jumpR = if (id == KARAYEL) 596f else Hava.JUMP_R
+    val ejectR = if (id == KARAYEL) 574f else Hava.EJECT_R
+    val planeV = if (id == KARAYEL) 46f else Hava.PLANE_V
     val doors = ArrayList<Door>()
     val gaps: Array<Gap> by lazy { data?.WINDOWS.let { if (it.isNullOrEmpty()) emptyArray() else rows(it).map { r -> Gap(r[0], r[1], r[2] > 0.5f, r[3], r[4]) }.toTypedArray() } }
     val loot: Array<FloatArray> by lazy { data?.LOOT.let { if (it.isNullOrEmpty()) emptyArray() else rows(it) } }
@@ -155,17 +157,17 @@ class World(val id: Int = 0) {
     fun shoreR(dx: Float, dz: Float): Float {
         if (id != KARAYEL) return Hava.SHORE
         val r = sqrt(dx * dx + dz * dz)
-        // Kıyıya en yakın yer bile 290 metreden uzakta: içeride hesap yapılmaz
-        if (r < 285f) return 298f
+        // Kıyıya en yakın yer bile 610 metreden uzakta: içeride hesap yapılmaz
+        if (r < 604f) return 618f
         val c = abs(dx) / r
         val s = abs(dz) / r
-        val kare = 300f / Math.pow((c * c * c * c * c + s * s * s * s * s).toDouble(), 0.2).toFloat()
+        val kare = 620f / Math.pow((c * c * c * c * c + s * s * s * s * s).toDouble(), 0.2).toFloat()
         // Kumsalın dalgalı kenarı, su çizgisinin iki metre içi
         val a = kotlin.math.atan2(dz, dx)
         fun w(n: Float, f: Float, k: Float) = k * kotlin.math.sin(n * a + f)
-        val e = Math.exp(-(a / 0.075) * (a / 0.075)).toFloat()
-        val k = kare + 6.5f + w(4f, 0.7f, 2.6f) + w(7f, 2.3f, 2.2f) + w(11f, 0.4f, 1.4f) + w(19f, 1.3f, 0.9f) + w(37f, 2f, 0.5f)
-        return max(k * (1f - e) + 302.2f * e, kare + 2.2f) - 2.2f
+        val e = Math.exp(-((a + 0.47) / 0.09) * ((a + 0.47) / 0.09)).toFloat()
+        val k = kare + 9.5f + w(4f, 0.7f, 4f) + w(7f, 2.3f, 3.4f) + w(11f, 0.4f, 2.4f) + w(19f, 1.3f, 1.6f) + w(37f, 2f, 0.9f)
+        return max(k * (1f - e) + (kare + 2.2f) * e, kare + 2.2f) - 2.2f
     }
     // Kafenin haritadaki yeri ve iç ölçüleri
     val cafeX = 20f
@@ -198,7 +200,33 @@ class World(val id: Int = 0) {
     val defendSpawns: Array<FloatArray> = data?.let { rows(it.DEFEND) } ?: emptyArray()
     val sites: Array<FloatArray> = data?.let { rows(it.SITES) } ?: emptyArray()
 
-    private fun rows(s: String): Array<FloatArray> = if (s.isBlank()) emptyArray() else s.split(';').map { r -> r.split(' ').map { it.toFloat() }.toFloatArray() }.toTypedArray()
+    /** "a b c;d e f" biçimli sayı listesi. Dev haritada yüz binlerce sayı var: metin parçalanmadan, tek geçişte okunur. */
+    private fun rows(s: String): Array<FloatArray> {
+        if (s.isBlank()) return emptyArray()
+        val out = ArrayList<FloatArray>(s.length / 24 + 1)
+        val row = FloatArray(64)
+        var n = 0
+        var i = 0
+        while (i < s.length) {
+            var c = s[i]
+            if (c == ' ') { i++; continue }
+            if (c == ';') { out.add(row.copyOf(n)); n = 0; i++; continue }
+            val from = i
+            val neg = c == '-'
+            if (neg) i++
+            var v = 0L
+            var ten = 0
+            var odd = false
+            while (i < s.length) {
+                c = s[i]
+                if (c in '0'..'9') { v = v * 10 + (c - '0'); if (ten > 0) ten *= 10 } else if (c == '.') ten = 1 else if (c == ' ' || c == ';') break else odd = true
+                i++
+            }
+            row[n++] = if (odd) s.substring(from, i).toFloat() else ((if (neg) -v else v).toDouble() / max(1, ten)).toFloat()
+        }
+        out.add(row.copyOf(n))
+        return out.toTypedArray()
+    }
 
     private fun c(r: Int, g: Int, b: Int) = (r shl 16) or (g shl 8) or b
 
@@ -650,6 +678,14 @@ class World(val id: Int = 0) {
     private val gw = W.toInt()
     private val gd = D.toInt()
     private var cells: Array<Array<Box>> = emptyArray()
+    private var dense = BooleanArray(0)
+    private fun open(x: Float, z: Float) = dense.isNotEmpty() && !dense[cellZ(z) * gw + cellX(x)]
+    /** İki nokta arasındaki dikdörtgende hiçbir engel yok mu? */
+    private fun openBetween(ax: Float, az: Float, bx: Float, bz: Float): Boolean {
+        if (dense.isEmpty()) return false
+        for (j in cellZ(min(az, bz))..cellZ(max(az, bz))) for (i in cellX(min(ax, bx))..cellX(max(ax, bx))) if (dense[j * gw + i]) return false
+        return true
+    }
     /** Haritanın dışına taşan kutular (ışın haritadan çıkarsa denenir). */
     private var outer: Array<Box> = emptyArray()
 
@@ -658,12 +694,20 @@ class World(val id: Int = 0) {
 
     private fun buildGrid() {
         // Dev haritada karelerin çoğu boştur: hepsi aynı boş diziyi kullanır
-        val none = emptyArray<Box>()
+        // Bütün haritayı kaplayan zemin kutusu her karede vardır: tek tek değil, ortak dizide durur
+        val wide = solids.filter { (it.x1 - it.x0) * (it.z1 - it.z0) > W * D * 0.5f }
+        val none = wide.toTypedArray()
         val l = arrayOfNulls<ArrayList<Box>>(gw * gd)
         for (b in solids) {
+            if (b in wide) continue
             for (j in cellZ(b.z0 - 0.06f)..cellZ(b.z1 + 0.06f)) for (i in cellX(b.x0 - 0.06f)..cellX(b.x1 + 0.06f)) (l[j * gw + i] ?: ArrayList<Box>(4).also { l[j * gw + i] = it }).add(b)
         }
-        cells = Array(l.size) { l[it]?.toTypedArray() ?: none }
+        cells = Array(l.size) { k -> l[k]?.let { (wide + it).toTypedArray() } ?: none }
+        if (W > 1000f) {
+            // Çevresinde gövdeye değecek bir şey olan kareler (3 metre payla)
+            dense = BooleanArray(gw * gd)
+            for (b in solids) if (b !in wide && b.y1 > 0.1f && b.y0 < 1.8f) for (j in cellZ(b.z0 - 3f)..cellZ(b.z1 + 3f)) java.util.Arrays.fill(dense, j * gw + cellX(b.x0 - 3f), j * gw + cellX(b.x1 + 3f) + 1, true)
+        }
         outer = solids.filter { it.x0 < 0f || it.z0 < 0f || it.x1 > W || it.z1 > D }.toTypedArray()
     }
 
@@ -917,18 +961,26 @@ class World(val id: Int = 0) {
         val doors = data!!.NODES
         if (doors.isNotEmpty()) for (d in rows(doors)) if (!blocked(d[0], d[1], 0.34f, 0f, 1.7f)) nodes.add(d)
         // Dev haritada ızgara biraz seyrek
+        // Kırın ortasında, çevresi bomboş yerde her ikinci nokta yeter
+        var row = 0
         val step = if (W > 500f) 3.6f else if (W > 200f) 3f else 2.4f
         var gz = 7.4f
         while (gz < D - 6.4f) {
             var gx = 7.4f
+            var col = 0
             while (gx < W - 6.4f) {
+                val bare = open(gx, gz)
+                if (bare && (row % 2 != 0 || col % 2 != 0)) { gx += step; col++; continue }
                 // Adada botlar gazın içinde dolaşmaz
                 val far = if (!isle) 0f else sqrt((gx - cx) * (gx - cx) + (gz - cz) * (gz - cz))
                 val safe = !isle || far < (if (id == ADA) Hava.GAS_R - 3f else shoreR(gx - cx, gz - cz) - 6f)
-                if (safe && !blocked(gx, gz, 0.55f, 0f, 1.7f) && !blocked(gx, gz, 0.55f, 0.15f, 1.7f) && groundAt(gx, gz, 0.3f, 0.2f) < 0.3f) nodes.add(floatArrayOf(gx, gz))
+                if (safe && bare) nodes.add(floatArrayOf(gx, gz))
+                else if (safe && !blocked(gx, gz, 0.55f, 0f, 1.7f) && !blocked(gx, gz, 0.55f, 0.15f, 1.7f) && groundAt(gx, gz, 0.3f, 0.2f) < 0.3f) nodes.add(floatArrayOf(gx, gz))
                 gx += step
+                col++
             }
             gz += step
+            row++
         }
         prune()
     }
@@ -959,8 +1011,15 @@ class World(val id: Int = 0) {
         val l = Array(nodes.size) { ArrayList<Int>() }
         val far = if (W > 200f) 4.4f else if (big) 3.6f else 8f
         hashNodes()
-        for (a in nodes.indices) nodesIn(nodes[a][0], nodes[a][1], far) { b ->
-            if (b > a && abs(nodes[a][0] - nodes[b][0]) <= far && abs(nodes[a][1] - nodes[b][1]) <= far && walkable(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1])) { l[a].add(b); l[b].add(a) }
+        val bare = BooleanArray(nodes.size) { open(nodes[it][0], nodes[it][1]) }
+        for (a in nodes.indices) {
+            val p = nodes[a]
+            nodesIn(p[0], p[1], if (bare[a]) 7.4f else far) { b ->
+                val q = nodes[b]
+                // Seyrek nokta kendinden sık bölgedekilere de bağlanır; her çift bir kez denenir
+                val r = if (bare[a]) 7.4f else far
+                if ((b > a || bare[a] && !bare[b]) && (bare[a] || !bare[b]) && abs(p[0] - q[0]) <= r && abs(p[1] - q[1]) <= r && (openBetween(p[0], p[1], q[0], q[1]) || walkable(p[0], p[1], q[0], q[1]))) { l[a].add(b); l[b].add(a) }
+            }
         }
         links = Array(nodes.size) { l[it].toIntArray() }
     }

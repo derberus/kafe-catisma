@@ -340,31 +340,68 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 base = t.rgb * vC * uTint.rgb * (uGer > 0.5 ? 1.0 : 1.25);
                 leaf = 1.0;
             }
+            // Şelale: aşağı akan köpüklü su telleri; kenarları parça parça
+            else if (m == 23.0) {
+                vec2 q = vC.rg * uTint.rg;
+                float a1 = texture2D(uTex, vec2(vUV.x * 1.3, vUV.y - uBlob.x * 60.0)).r;
+                float a2 = texture2D(uTex, vec2(vUV.x * 3.1 + 0.4, vUV.y * 1.7 - uBlob.x * 90.0)).g;
+                float tel = a1 * 0.6 + a2 * 0.55 - 0.575;
+                if (q.g + tel * 2.2 < 0.22) discard;
+                base = mix(vec3(0.16, 0.30, 0.36), vec3(0.74, 0.80, 0.83), clamp(q.r * 0.75 + tel * 2.6, 0.0, 1.0));
+                spec = 0.25;
+            }
             #endif
             else if (m == 20.0) {
                 // Ada zemini: çimen, toprak ve kum fotoğrafları; köşe rengi (toprak, kum, parlaklık). İkinci büyük örnek tekrarı gizler
+                // Bölgeli adada uv kar (1..2: buz) ve çöl ağırlığını 1000 fazlasıyla taşır; doku yeri dünya konumundandır
                 vec3 q = vC * uTint.rgb;
-                vec3 c1 = texture2D(uTex, vUV * 1.37, -0.4).rgb;
-                vec3 c2 = texture2D(uTex, vUV * 0.173 + 0.37).rgb;
+                vec2 zu = vUV;
+                float kar = 0.0;
+                float col6 = 0.0;
+                if (vUV.x > 500.0) { zu = vW.xz * 0.25; kar = vUV.x - 1000.0; col6 = vUV.y - 1000.0; }
+                vec3 c1 = texture2D(uTex, zu * 1.37, -0.4).rgb;
+                vec3 c2 = texture2D(uTex, zu * 0.173 + 0.37).rgb;
                 float buyuk = c2.g * 1.9 + 0.36;
                 float cl = c1.g;
                 float kuru = smoothstep(0.30, 0.42, c2.r);
                 vec3 cim = mix(c1, c1 * vec3(1.14, 1.00, 0.92), kuru) * buyuk * 0.90;
                 base = cim;
+                if (col6 > 0.03) {
+                    vec3 k1 = texture2D(uKum, zu * 0.71, -0.4).rgb;
+                    float k2 = texture2D(uKum, zu * 0.093 + 0.21).g;
+                    float dalga = sin((vW.x * 0.8 + vW.z * 0.45) * 5.0 + k2 * 60.0 + k1.g * 3.0) * 0.045;
+                    base = mix(base, k1 * vec3(0.98, 0.80, 0.56) * (0.42 + 1.02 * k2 + dalga), smoothstep(0.34, 0.66, col6 + (k1.g - 0.585) * 0.8));
+                }
                 // Toprak ve kum yalnız bulundukları yerde okunur
                 if (q.r > 0.06) {
-                    vec3 t1 = texture2D(uTop, vUV * 1.21, -0.4).rgb;
+                    vec3 t1 = texture2D(uTop, zu * 1.21, -0.4).rgb;
                     base = mix(base, t1 * (0.62 + 1.05 * c2.g), smoothstep(0.38, 0.62, q.r + (t1.g - cl) * 0.8));
                 }
                 if (q.g > 0.06) {
-                    vec3 k1 = texture2D(uKum, vUV * 1.13).rgb;
+                    vec3 k1 = texture2D(uKum, zu * 1.13).rgb;
                     base = mix(base, k1 * (0.80 + 0.55 * c2.g), smoothstep(0.36, 0.64, q.g + (k1.g - cl - 0.2) * 0.7));
+                }
+                if (kar > 0.03) {
+                    float k1 = texture2D(uKum, zu * 0.83).g;
+                    float k2 = texture2D(uKum, zu * 0.107 + 0.4).g;
+                    vec3 ak = vec3(0.565, 0.615, 0.690) * (0.40 + 0.55 * k1 + 0.47 * k2);
+                    base = mix(base, ak, smoothstep(0.34, 0.66, min(kar, 1.0) + (k1 - 0.585) * 0.7 - q.r * 0.42 - q.g * 0.5));
+                    // Donmuş göl: koyu mavi buz, beyaz çatlaklar, üstünde savrulmuş kar
+                    float bz = smoothstep(0.35, 0.65, kar - 1.0 + (k2 - 0.585) * 1.4);
+                    if (bz > 0.0) {
+                        float ct = texture2D(uTop, zu * 0.31).g;
+                        float ince = 1.0 - smoothstep(0.0, 0.022, abs(ct - 0.335));
+                        vec3 buz = mix(vec3(0.115, 0.240, 0.320) * (0.55 + 0.8 * k2), vec3(0.50, 0.60, 0.68), ince * 0.55);
+                        base = mix(base, buz, bz);
+                        spec = 0.7 * bz;
+                        refl = 0.10 * bz;
+                    }
                 }
                 base *= q.b;
                 // Suyun kıyıda bıraktığı ıslak kum
                 float islak = 1.0 - smoothstep(-1.05, -0.55, vW.y);
                 base *= mix(1.0, 0.62, islak);
-                spec = 0.25 * islak;
+                spec = max(spec, 0.25 * islak);
             } else if (m == 13.0) {
                 // Harita dokusu: yüzeyin yönüne göre dünya koordinatından doku koordinatı
                 vec3 an = abs(n);
@@ -1043,7 +1080,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** Kuş bakışı köşe karartması: her noktadan çevredeki duvarların göğü ne kadar kapattığı (25 cm aralık). */
     private fun makeAo(world: World): Int {
         // Dev haritada yarım metre aralık
-        val s = if (world.W > 200f) 2f else 4f
+        val s = if (world.W > 1000f) 1.6f else if (world.W > 200f) 2f else 4f
         val w = (world.W * s).toInt()
         val h = (world.D * s).toInt()
         val hg = FloatArray(w * h)
@@ -1178,7 +1215,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private fun shAim(world: World, mx: Float, mz: Float, r: Float, out: FloatArray) {
         val hx = min(r, world.W / 2f)
         val hz = min(r, world.D / 2f)
-        val far = if (r > 200f) 430f else if (world.W > 200f) 170f else if (world.big) 110f else 60f
+        val far = if (r > 500f) 860f else if (r > 200f) 430f else if (world.W > 200f) 170f else if (world.big) 110f else 60f
         val top = if (world.big) 13f else 14.5f
         val lv = FloatArray(16)
         val lp = FloatArray(16)
@@ -1196,7 +1233,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Gölge düşürmeyenler: ince teller, uzak cepheler, eşyaların yakın ve uzak hâli, zemin ve deniz. */
-    private fun casts(c: CityPart) = !(c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22 || c.flag == 12 || c.flag == 24 || c.flag == 25 || c.flag in 5..8)
+    private fun casts(c: CityPart) = !(c.flag == 3 || c.flag == 4 || c.flag == 11 || c.flag == 20 || c.flag == 22 || c.flag == 12 || c.flag == 24 || c.flag == 25 || c.flag in 5..9)
 
     /** list[from..] parçalarını en çok most üçgen çizerek gölge resmine işler; sıradaki parçayı döndürür. */
     private fun shDraw(world: World, tex: Int, mat: FloatArray, list: List<CityPart>, from: Int, most: Int): Int {
@@ -1324,7 +1361,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var shadeList: Array<Shade> = emptyArray()
 
     /** Parça bayrağının yüzey türü. */
-    private fun kindOf(flag: Int) = when (flag) { 1, 8, 12, 13 -> 15; 2 -> 16; 4 -> 19; 6 -> 21; 7, 25 -> 20; else -> 22 }
+    private fun kindOf(flag: Int) = when (flag) { 1, 8, 12, 13 -> 15; 2 -> 16; 4 -> 19; 6 -> 21; 9 -> 23; 7, 25 -> 20; else -> 22 }
 
     private fun makeShades(world: World) {
         for (s in shades.values) GLES20.glDeleteProgram(s.prog)
@@ -1334,7 +1371,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val kinds = java.util.TreeSet<Int>()
         kinds.add(13)
         for (c in cityParts) kinds.add(kindOf(c.flag))
-        for (k in kinds) shades[k] = Shade(link(VS, "$head#define KIND $k.0\n${if (k == 15) "" else "#define DOLU\n"}$FS"))
+        for (k in kinds) shades[k] = Shade(link(VS, "$head#define KIND $k.0\n${if (k == 15 || k == 23) "" else "#define DOLU\n"}$FS"))
         shadeList = (listOf(plain!!, skinShade!!) + shades.values).toTypedArray()
     }
 
@@ -1379,7 +1416,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 else -> d2 * lodK > see2
             }
             // Önce duvar ve eşya, sonra yer, deniz ve dağlar, en son yapraklar
-            val late = when (c.flag) { 1, 8, 12, 13 -> LEAVES; 4, 5, 6, 7, 25 -> GROUND; else -> 0f }
+            val late = when (c.flag) { 1, 8, 12, 13 -> LEAVES; 4, 5, 6, 7, 9, 25 -> GROUND; else -> 0f }
             if (skip || !boxInView(b)) continue
             c.key = d2 + late
             a[n++] = c
@@ -1428,6 +1465,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 atZ = c.oz
                 small200[12] = atX
                 small200[14] = atZ
+                small20[12] = atX
+                small20[14] = atZ
                 val m = if (far) small20 else small200
                 Matrix.multiplyMM(mvp, 0, vp, 0, m, 0)
                 GLES20.glUniformMatrix4fv(sh.mvp, 1, false, mvp, 0)
@@ -1620,7 +1659,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val want = if (scope) game.aimFov() else if (game.aiming) (if (game.optic(p) >= 1) 60f else game.aimFov()) * (1f - tk) + 82f * tk else 72f + 10f * tk + (if (game.running) ((p.speedNow - 4.4f) * 4f).coerceIn(0f, 5f) else 0f) // tam koşuda görüş hafifçe açılır
         fovNow = if (game.phase == Game.MENU) want else fovNow + (want - fovNow) * min(1f, dt * 20f)
         val fov = fovNow
-        val farZ = if (wd.W > 500f) 1700f else if (wd.isle) 1400f else if (wd.id >= World.LIMAN) 320f else 150f
+        val farZ = if (wd.W > 500f) 2000f else if (wd.isle) 1400f else if (wd.id >= World.LIMAN) 320f else 150f
         // Dürbünde bütün görüntü birlikte yakınlaşır: camın içi ile çevresi kesintisiz sürer, büyüteç gibi durmaz
         Matrix.perspectiveM(proj, 0, fov / aspect.coerceAtLeast(1f) * 1.25f, aspect, if (p.air > 0) 0.3f else 0.08f, farZ)
         // 1x takılıyken göz cama yaklaşır

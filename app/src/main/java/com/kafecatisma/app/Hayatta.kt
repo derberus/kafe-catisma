@@ -50,7 +50,7 @@ class Zone {
         if (done) return
         val r2 = RADII[stage]
         // İlk alanın çevresi haritadan büyüktür: daire adanın içinde kalsın diye merkeze yakın seçilir
-        val room = min(max(0f, r - r2), if (stage == 0) 104f else 1e9f)
+        val room = min(max(0f, r - r2), if (stage == 0) 215f else 1e9f)
         nr = r2
         for (i in 0 until 60) {
             val a = Random.nextFloat() * 6.2832f
@@ -93,10 +93,10 @@ class Zone {
     private fun len(a: Float, b: Float) = sqrt(a * a + b * b)
 
     companion object {
-        const val START = 470f
-        val RADII = floatArrayOf(215f, 125f, 68f, 34f, 14f, 0f)
-        val WAIT = floatArrayOf(150f, 100f, 75f, 60f, 45f, 30f)
-        val SHRINK = floatArrayOf(110f, 75f, 55f, 40f, 30f, 25f)
+        const val START = 940f
+        val RADII = floatArrayOf(410f, 220f, 112f, 52f, 20f, 0f)
+        val WAIT = floatArrayOf(165f, 115f, 85f, 60f, 45f, 30f)
+        val SHRINK = floatArrayOf(125f, 85f, 60f, 42f, 30f, 25f)
         /** Aşamaya göre saniyede giden can: başta hafif, sonda acımasız. */
         val HURT = floatArrayOf(1f, 1.6f, 3f, 5f, 8f, 12f, 16f)
         /** Bütün aşamaların toplam süresi. */

@@ -14,16 +14,17 @@ def mat(t, yer=False):
         return x.outputs['Result']
     if t == 'su': b.inputs[0].default_value = (.05, .16, .2, 1); L.new(b.outputs[0], o.inputs[0]); M[t, yer] = m; return m
     i = im(t)
-    if yer: s = N.new('ShaderNodeSeparateColor'); L.new(vc.outputs[0], s.inputs[0]); c = mix('MIX', mix('MIX', i.outputs[0], im('toprak5').outputs[0], s.outputs[0]), im('kum5').outputs[0], s.outputs[1])
+    if yer: s = N.new('ShaderNodeSeparateColor'); L.new(vc.outputs[0], s.inputs[0]); vb = N.new('ShaderNodeVertexColor'); vb.layer_name = 'b'; s2 = N.new('ShaderNodeSeparateColor'); L.new(vb.outputs[0], s2.inputs[0]); bz = N.new('ShaderNodeMath'); bz.operation = 'SUBTRACT'; L.new(s2.outputs[0], bz.inputs[0]); bz.inputs[1].default_value = 1.; rn = lambda q: (lambda x: (setattr(x.outputs[0], 'default_value', (*q, 1)), x.outputs[0])[1])(N.new('ShaderNodeRGB')); c = mix('MIX', mix('MIX', i.outputs[0], rn((.62, .42, .2)), s2.outputs[1]), im('toprak5').outputs[0], s.outputs[0]); c = mix('MIX', mix('MIX', c, rn((.75, .8, .88)), s2.outputs[0]), rn((.25, .5, .62)), bz.outputs[0]); c = mix('MIX', c, im('kum5').outputs[0], s.outputs[1])
     else: c = mix('MULTIPLY', i.outputs[0], vc.outputs[0])
     L.new(c, b.inputs[0])
     if t.startswith(('yaprak', 'isaret')):
         tr = N.new('ShaderNodeBsdfTransparent'); x = N.new('ShaderNodeMixShader'); g = N.new('ShaderNodeMath'); g.operation = 'GREATER_THAN'; g.inputs[1].default_value = .45; L.new(i.outputs[1], g.inputs[0]); L.new(g.outputs[0], x.inputs[0]); L.new(tr.outputs[0], x.inputs[1]); L.new(b.outputs[0], x.inputs[2]); L.new(x.outputs[0], o.inputs[0])
     else: L.new(b.outputs[0], o.inputs[0])
     M[t, yer] = m; return m
-def ag(ad, P, I, U, C, m, Nn=None):
+def ag(ad, P, I, U, C, m, Nn=None, BOL=None):
     me = bpy.data.meshes.new(ad); P = np.stack([P[:, 0], -P[:, 2], P[:, 1]], 1).astype('f4'); I = I.reshape(-1, 3); me.vertices.add(len(P)); me.vertices.foreach_set('co', P.ravel()); me.loops.add(I.size); me.loops.foreach_set('vertex_index', I.ravel().astype('i4')); me.polygons.add(len(I)); me.polygons.foreach_set('loop_start', np.arange(0, I.size, 3, dtype='i4')); me.update(calc_edges=True)
     u = me.uv_layers.new(name='u'); q = U[I.ravel()].astype('f4').copy(); q[:, 1] = 1 - q[:, 1]; u.data.foreach_set('uv', q.ravel()); c = me.color_attributes.new('c', 'FLOAT_COLOR', 'POINT'); c.data.foreach_set('color', np.c_[C, np.ones(len(C))].astype('f4').ravel())
+    if BOL is not None: c = me.color_attributes.new('b', 'FLOAT_COLOR', 'POINT'); c.data.foreach_set('color', np.c_[BOL, np.ones((len(C), 2))].astype('f4').ravel())
     if Nn is not None: me.normals_split_custom_set_from_vertices(np.stack([Nn[:, 0], -Nn[:, 2], Nn[:, 1]], 1).astype('f4'))
     me.materials.append(m); ob = bpy.data.objects.new(ad, me); sc.collection.objects.link(ob); return ob
 b = open(BIN, 'rb').read(); cty = b[:4] == b'CTY4'; o = 4; PR = []; n = struct.unpack_from('<i', b, o)[0]; o += 4; dt = np.dtype([('p', '<i2', 4), ('n', 'i1', 4), ('u', '<f4', 2), ('c', 'u1', 4)])
@@ -36,7 +37,10 @@ for _ in range(n):
     d = min(math.hypot(max(0, bb[0] - k[0], k[0] - bb[3]), max(0, bb[2] - k[2], k[2] - bb[5])) for k in K); hy = min(k[1] for k in K) > 20
     if f == (7 if hy else 25): continue
     if f in (11, 21, 22) and not (f == 22 and hy) or f == 12 and not hy or f == 13 and hy or f in (8, 10, 20, 24) and (d > 45 or hy): continue
-    P = v['p'][:, :3] / 20. if f in (5, 6, 7, 25) else v['p'][:, :3] / 200. + (ox, 0, oz); ag(t, P, I, v['u'], v['c'][:, :3] / 255. * (1.3 if f not in (7, 25) else 1.), mat(t, f in (7, 25)), v['n'][:, :3] / 127. if f in (1, 7, 8, 12, 13, 25) else None)
+    P = v['p'][:, :3] / (20. if f in (5, 6, 7, 25) else 200.) + (ox, 0, oz)
+    if f in (7, 25) and v['u'][0, 0] > 500: BOL = v['u'] - 1000.; v = dict(p=v['p'], n=v['n'], u=P[:, [0, 2]] / 4., c=v['c'])
+    else: BOL = None
+    ag(t, P, I, v['u'], v['c'][:, :3] / 255. * (1.3 if f not in (7, 25) else 1.), mat(t, f in (7, 25)), v['n'][:, :3] / 127. if f in (1, 7, 8, 12, 13, 25) else None, BOL)
 J = json.load(open(JS)); T = {}
 for q in J['boxes']:
     x0, y0, z0, x1, y1, z1, c, m = q[:8]

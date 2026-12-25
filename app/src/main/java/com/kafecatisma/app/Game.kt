@@ -759,6 +759,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     var hitMark = 0f
     var hitHead = false
     var recoilView = 0f
+    /** Henüz namluya yansımamış tepme: yukarı ve yana. */
+    private var kickP = 0f
+    private var kickY = 0f
     var bob = 0f
     var gunKick = 0f
     var menuSpin = 0f
@@ -1143,6 +1146,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         hurtT = 0f
         hitMark = 0f
         recoilView = 0f
+        kickP = 0f
+        kickY = 0f
+        late.clear()
         gunKick = 0f
         shake = 0f
         pendX = 0f
@@ -1385,6 +1391,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (indoorT <= 0f && phase != MENU) { indoorT = 0.3f; feelRoom() }
         painT -= dt
         missT -= dt
+        lateSounds(dt)
         fleshT -= dt
         updateEffects(dt)
         gunKick *= max(0f, 1f - dt * 12f)
@@ -2015,7 +2022,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun applyLook() {
         val sens = 0.0026f * lookSens * (if (aiming) aimSens * aimFov() / 72f else 1f)
         player.yaw += look[0] * sens
-        player.pitch = (player.pitch - look[1] * sens).coerceIn(-1.45f, 1.45f)
+        val down = look[1] * sens
+        if (down > 0f) recoilView = max(0f, recoilView - down)
+        player.pitch = (player.pitch - down).coerceIn(-1.45f, 1.45f)
     }
 
     private fun updateDeath(f: Fighter, dt: Float) {
@@ -2419,7 +2428,17 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         updateAimName()
         if (mode == BOMB && usePlayer(dt)) return
         // Nişandan sonra yavaşça geri gelen tepme
-        val back = min(recoilView, dt * 3f)
+        // Tepme yaydır: namlu bir anda ışınlanmaz, 50 milisaniyede kalkar; parmak aşağı çekerse geri dönüş ona sayılır
+        val rise = 1f - kotlin.math.exp(-dt * 42f)
+        val up = kickP * rise
+        kickP -= up
+        p.pitch = (p.pitch + up).coerceIn(-1.45f, 1.45f)
+        recoilView += up * 0.62f
+        val turn = kickY * rise
+        kickY -= turn
+        p.yaw += turn
+        val rest = p.cooldown <= 0f
+        val back = recoilView * (1f - kotlin.math.exp(-dt * (if (rest) 8.5f else 6f) / (0.8f + 0.12f * p.weapon.kick)))
         p.pitch -= back
         recoilView -= back
 
@@ -2814,21 +2833,28 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (isPlayer) {
             sounds.weapon(w.sound, 1f, true)
             sounds.tail(w.sound, indoorK, 1f)
+            // Açık havada atış karşı tepeden, binadan geri döner (taramada yalnız arada bir)
+            if (indoorK < 0.5f && echoT <= 0f) { echoT = 0.45f; late.add(LateShot(if (mode == SURVIVE) 0.52f else 0.27f, w.sound, 0.34f, Random.nextFloat() - 0.5f, true)) }
             buzz((9f + w.kick * 7f).toInt(), (55f + w.kick * 42f).toInt())
             gunKick = 1f
             kickSide = Random.nextFloat() * 2f - 1f
             val kick = Math.toRadians(w.kick.toDouble()).toFloat() * (0.7f + Random.nextFloat() * 0.5f) * (if (aiming && w.scope) 0.5f else 1f) * (1f - 0.55f * player.prone) // yerde yatan silahı dirseğine dayar: yarıdan az seker
-            player.pitch = (player.pitch + kick).coerceIn(-1.45f, 1.45f)
-            recoilView += kick * 0.6f
+            kickP += kick
             // Taramada namlu hep aynı biçimde gezinir: önce bir yana, sonra öbür yana kayar
-            player.yaw += (sin(player.spreadHeat * 0.75f + w.id * 1.7f) * 0.32f * min(1f, player.spreadHeat / 4f) + (Random.nextFloat() - 0.5f) * 0.35f) * kick
+            kickY += (sin(player.spreadHeat * 0.75f + w.id * 1.7f) * 0.32f * min(1f, player.spreadHeat / 4f) + (Random.nextFloat() - 0.5f) * 0.35f) * kick
             // Kurarken dürbün kapanır; 3. şahısta kamera omuza fırlamasın diye nişan bırakılmaz, kurma bitince dürbün geri açılır
             if (w.scope) { aiming = false; if (!(thirdPerson && hava)) input.aim = false }
             // Silah sesi rakibe yerini belli eder
             botHear(player.x, player.z, player.team)
         } else {
             val hv = hearVol(f)
-            if (hv > 0.015f) sounds.weapon(w.sound, hv)
+            if (hv > 0.015f) {
+                // Ses saniyede 340 metre gider: uzaktaki silahın önce mermisi, sonra patlaması gelir
+                val d = earDist(f.x, f.z)
+                val pan = panOf(f.x, f.z)
+                if (d > 20f && late.size < 24) late.add(LateShot(d / 340f, w.sound, hv, pan, false)) else sounds.weapon(w.sound, hv, false, pan)
+                if (d > 45f && echoT <= 0f) { echoT = 0.4f; late.add(LateShot(d / 340f + 0.45f, w.sound, hv * 0.4f, -pan * 0.6f, true)) }
+            }
             if (hv > 0.05f) sounds.tail(w.sound, indoorK, hv * 0.7f)
             if (f.team != player.team) f.seenT = 2f
             botHear(f.x, f.z, f.team)
@@ -3209,7 +3235,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             it.side = if (Random.nextBoolean()) 88f else -88f
         if (nm == 2) { net.send(Net.pack(Net.DROP_REQ) { o -> putDrop(o, it) }); return }
         drops.add(it)
-        if (drops.size > (if (mode == SURVIVE) 420 else 16)) drops.removeAt(0)
+        if (drops.size > (if (mode == SURVIVE) 900 else 16)) drops.removeAt(0)
     }
 
     /** Yakındaki silahlardan oyuncunun baktığına en yakın olanı bulur. */
@@ -3329,6 +3355,41 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (f === player) return 1f
         val k = 1f - earDist(f.x, f.z) / 9f
         return if (k <= 0f) 0f else 0.7f * k * k
+    }
+
+    /** Yolda olan atış sesi ya da yankısı. */
+    private class LateShot(var t: Float, val kind: Int, val vol: Float, val pan: Float, val echo: Boolean)
+    private val late = ArrayList<LateShot>()
+    private var echoT = 0f
+    private var waterT = 0f
+
+    /** Sesin geldiği yan: -1 sol, 1 sağ; dibindeki ses iki kulaktan duyulur. */
+    private fun panOf(x: Float, z: Float): Float {
+        val e = spec ?: player
+        val dx = x - e.x
+        val dz = z - e.z
+        val d = sqrt(dx * dx + dz * dz)
+        if (d < 0.5f) return 0f
+        return (dx * cos(e.yaw) + dz * sin(e.yaw)) / d * min(1f, d / 8f) * 0.75f
+    }
+
+    private fun lateSounds(dt: Float) {
+        if (echoT > 0f) echoT -= dt
+        var i = late.size
+        while (--i >= 0) {
+            val s = late[i]
+            s.t -= dt
+            if (s.t > 0f) continue
+            late.removeAt(i)
+            if (s.echo) sounds.echo(s.kind, s.vol, s.pan) else sounds.weapon(s.kind, s.vol, false, s.pan)
+        }
+        if (world.id == World.KARAYEL && player.air == 0) {
+            waterT -= dt
+            if (waterT <= 0f) {
+                waterT = 1.35f
+                for (q in World.FALLS) { val v = 1f - earDist(q[0], q[1]) / 75f; if (v > 0.05f) sounds.water(v * v * 0.6f, panOf(q[0], q[1])) }
+            }
+        }
     }
 
     private fun hearVol(f: Fighter): Float {
@@ -4708,7 +4769,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var end = world.nodes[0]
         for (i in 0 until 80) {
             end = world.nodes[Random.nextInt(world.nodes.size)]
-            if (dist(end[0], end[1], world.cx, world.cz) < 224f && world.openSky(end[0], end[1], 1.2f)) break
+            if (dist(end[0], end[1], world.cx, world.cz) < 470f && world.openSky(end[0], end[1], 1.2f)) break
         }
         zone.start(world.cx, world.cz, end[0], end[1])
         pace = 1f

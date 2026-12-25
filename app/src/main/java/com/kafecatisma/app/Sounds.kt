@@ -177,6 +177,7 @@ class Sounds(context: Context) {
         lmgId = load(dir, "lmg.wav", synthShot(61, 1.2f, 200f, 10f, 4.5f, 32.0, 130.0, 5.0, 1.0f, 1.0f, 0.95f, 1.2f, 2.7f))
         planeId = load(dir, "ucak.wav", synthPlane())
         windId = load(dir, "ruzgar.wav", synthWind())
+        waterId = load(dir, "selale.wav", synthWater())
         chuteId = pool.load(context, R.raw.s_parasut, 1)
         killId = load(dir, "oldurdun.wav", synthKill())
         thudId = load(dir, "yere_inis.wav", synthThud())
@@ -324,7 +325,7 @@ class Sounds(context: Context) {
     }
 
     /** Silah sesi, mesafeye göre kısılır: 0 tabanca, 1 makineli, 2 piyade tüfeği, 3 pompalı, 4 keskin nişancı. */
-    fun weapon(kind: Int, volume: Float, own: Boolean = false) {
+    fun weapon(kind: Int, volume: Float, own: Boolean = false, pan: Float = 0f) {
         val v0 = volume.coerceIn(0f, 1f)
         val prio = if (own) 4 else 3
         if (!own && v0 < 0.45f) {
@@ -338,7 +339,7 @@ class Sounds(context: Context) {
             // uzaktaki silah: boğuk uzak kayıt
             val id = if (v0 < 0.45f && realFar[kind] != 0) realFar[kind] else close[Random.nextInt(close.size)]
             val vv = if (v0 < 0.45f) (v0 * 1.8f).coerceAtMost(1f) else v0
-            pool.play(id, vv, vv, prio, 0, 0.97f + Random.nextFloat() * 0.06f)
+            pool.at(id, vv, prio, 0.97f + Random.nextFloat() * 0.06f, pan)
             return
         }
         val id = when (kind) {
@@ -363,6 +364,14 @@ class Sounds(context: Context) {
         val v = volume.coerceAtMost(1f) * (if (indoor > 0.5f) 0.62f else 0.4f)
         pool.play((if (indoor > 0.5f) roomTail else openTail)[heavy], v, v, 1, 0, 0.95f + Random.nextFloat() * 0.1f)
     }
+
+    /** Atışın tepelerden ve binalardan geri dönen yankısı: boğuk, kalın, gecikmeli. */
+    fun echo(kind: Int, volume: Float, pan: Float) {
+        val id = realFar.getOrElse(kind) { 0 }
+        if (id != 0 && volume > 0.02f) pool.at(id, volume.coerceAtMost(1f), 1, 0.80f + Random.nextFloat() * 0.05f, pan)
+    }
+    /** Şelalenin uğultusu: rüzgâr gibi kısa parçalar art arda. */
+    fun water(volume: Float, pan: Float) { pool.at(waterId, volume.coerceIn(0f, 1f), 1, 0.95f + Random.nextFloat() * 0.1f, pan) }
 
     /** Kafadan ve üst üste öldürme (1..3). */
     fun medal(level: Int) { pool.play(medalIds[(level - 1).coerceIn(0, 2)], 0.85f, 0.85f, 4, 0, 1f) }
@@ -883,6 +892,26 @@ class Sounds(context: Context) {
         return out
     }
 
+    private val waterId: Int
+    /** Dökülen su: geniş bantlı hışırtı ile alttan gelen kalın gürleme. */
+    private fun synthWater(): FloatArray {
+        val out = FloatArray((2f * sr).toInt())
+        val rnd = Random(91)
+        var a = 0f
+        var b = 0f
+        var c = 0f
+        for (i in out.indices) {
+            val n = rnd.nextFloat() * 2f - 1f
+            a += (n - a) * 0.42f
+            b += (n - b) * 0.10f
+            c += (n - c) * 0.018f
+            out[i] = a * 0.30f + b * 0.55f + c * 1.6f
+        }
+        normalize(out, 1f)
+        soften(out, 0.6f)
+        return out
+    }
+
     private fun synthWind(): FloatArray {
         val out = FloatArray((1.2f * sr).toInt())
         val rnd = Random(72)
@@ -1038,7 +1067,7 @@ private class Mixer(private val sp: SoundPool) {
             if (turn) { turn = false; turnLoops() }
             if (c == null) continue
             if (c.voice && voiceStream != 0) sp.stop(voiceStream)
-            val s = sp.play(c.id, c.vol, c.vol, c.prio, 0, c.rate)
+            val s = sp.play(c.id, c.vol * min(1f, 1f - c.pan), c.vol * min(1f, 1f + c.pan), c.prio, 0, c.rate)
             if (c.voice) voiceStream = s
         }
     }
@@ -1071,13 +1100,15 @@ private class Mixer(private val sp: SoundPool) {
     }
 
     private fun now() = System.nanoTime() / 1000000L
-    private fun add(id: Int, v: Float, prio: Int, rate: Float, voice: Boolean) = synchronized(lock) {
-        if (!closed) { queue.offer(SoundCmd(id, v, prio, rate, voice, now())); lock.notify() }
+    private fun add(id: Int, v: Float, prio: Int, rate: Float, voice: Boolean, pan: Float = 0f) = synchronized(lock) {
+        if (!closed) { queue.offer(SoundCmd(id, v, prio, rate, voice, now(), pan)); lock.notify() }
     }
 
     fun load(c: Context, id: Int, p: Int) = sp.load(c, id, p)
     fun load(path: String, p: Int) = sp.load(path, p)
     fun play(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = add(id, l, prio, rate, false)
+    /** Yönü belli ses: pan -1 sol, 1 sağ. */
+    fun at(id: Int, v: Float, prio: Int, rate: Float, pan: Float) = add(id, v, prio, rate, false, pan.coerceIn(-0.85f, 0.85f))
     /** Konuşma: aynı anda tek ses. */
     fun voice(id: Int, l: Float, r: Float, prio: Int, loop: Int, rate: Float) = add(id, l, prio, rate, true)
     fun release() {

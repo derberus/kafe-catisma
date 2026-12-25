@@ -90,8 +90,8 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
     val mini = RectF(20f, 95f, 310f, 385f)
     private val isle: Bitmap by lazy { files.open("harita/karayel_ust.jpg").use { BitmapFactory.decodeStream(it)!! } }
     private val sea by lazy { isle.getPixel(6, 6) }
-    private var span = 640f
-    val PLACES = arrayOf("KASABA" to floatArrayOf(320f, 306f), "MARKET" to floatArrayOf(364f, 344f), "BENZİNLİK" to floatArrayOf(272f, 344f), "FABRİKA" to floatArrayOf(492f, 92f), "DEPOLAR" to floatArrayOf(70f, 222f), "LİMAN" to floatArrayOf(594f, 312f), "KIŞLA" to floatArrayOf(327f, 566f), "KARAKOL" to floatArrayOf(580f, 212f), "ÇİFTLİK" to floatArrayOf(170f, 446f), "AHIRLAR" to floatArrayOf(541f, 482f), "VERİCİ" to floatArrayOf(458f, 230f), "HARABE" to floatArrayOf(246f, 248f), "KUZEY KÖY" to floatArrayOf(130f, 84f), "GÜNEY KÖY" to floatArrayOf(120f, 552f), "SAHİL KÖYÜ" to floatArrayOf(574f, 548f), "ORMAN" to floatArrayOf(228f, 412f))
+    private var span = 1280f
+    val PLACES = arrayOf("KASABA" to floatArrayOf(640f, 626f), "FABRİKA" to floatArrayOf(546f, 1138f), "LİMAN" to floatArrayOf(1200f, 316f), "KIŞLA" to floatArrayOf(150f, 500f), "ÇİFTLİK" to floatArrayOf(92f, 900f), "VERİCİ" to floatArrayOf(384f, 112f), "HARABE" to floatArrayOf(400f, 1112f), "ŞEHİR" to floatArrayOf(930f, 214f), "TAPINAK" to floatArrayOf(772f, 1112f), "KARKÖY" to floatArrayOf(222f, 196f), "BUZ GÖLÜ" to floatArrayOf(470f, 398f), "BUZLU KAYALIK" to floatArrayOf(470f, 316f), "KUZEY ŞELALESİ" to floatArrayOf(748f, 160f), "BÜYÜK ŞELALE" to floatArrayOf(440f, 812f), "SIĞ GÖL" to floatArrayOf(344f, 892f), "ORMAN KÖYÜ" to floatArrayOf(340f, 1084f), "ÇÖL KASABASI" to floatArrayOf(920f, 980f), "HAVA ÜSSÜ" to floatArrayOf(1050f, 1150f), "PETROL SAHASI" to floatArrayOf(1180f, 830f), "KARAKOL" to floatArrayOf(1190f, 1054f), "AMBARLAR" to floatArrayOf(520f, 694f), "SAHİL KÖYÜ" to floatArrayOf(1150f, 500f), "DEPOLAR" to floatArrayOf(540f, 130f))
 
     /** Haritanın kendisi, alan daireleri, uçak, sandık, araçlar ve oyuncu; (ox, oy) dünyanın sol üst köşesi, k metre başına birim. */
     fun drawMap(c: Canvas, area: RectF, ox: Float, oy: Float, k: Float, big: Boolean) {
@@ -172,7 +172,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         val w = game.world
         val p = game.player
         // Yerdeyken yakın çevre, araçta biraz daha geniş, havadayken adanın tamamı görünür
-        val want = if (p.air > 0) 640f else if (p.car != null) 220f else 130f
+        val want = if (p.air > 0) w.W else if (p.car != null) 220f else 130f
         span += (want - span) * 0.08f
         val k = mini.width() / span
         val half = span / 2f

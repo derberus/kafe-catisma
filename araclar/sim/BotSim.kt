@@ -15,7 +15,9 @@ class Sounds {
     fun boltOpen(volume: Float) { kurma += "a" }
     fun boltClose(volume: Float) { kurma += "k" }
     fun slideForward(rate: Float, volume: Float = 1f) { mek.add(volume) }
-    fun weapon(kind: Int, volume: Float, own: Boolean = false) {}
+    fun weapon(kind: Int, volume: Float, own: Boolean = false, pan: Float = 0f) { if (!own) said.merge(100, 1, Int::plus) }
+    fun echo(kind: Int, volume: Float, pan: Float) { said.merge(101, 1, Int::plus) }
+    fun water(volume: Float, pan: Float) { said.merge(102, 1, Int::plus) }
     val mek = ArrayList<Float>()
     fun step(volume: Float) {}
     fun tail(kind: Int, indoor: Float, volume: Float) { said.merge(if (indoor > 0.5f) 51 else 50, 1, Int::plus) }
@@ -64,7 +66,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
-    if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); hayatKurallari(); hayatMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); hayatKurallari(); toplanma(); hayatMaclari(); return }
     if (args.isNotEmpty() && args[0] == "ag") { agOyunu(); return }
     if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
@@ -1141,7 +1143,7 @@ private fun hayatKurallari() {
         fun olc(araba: Boolean, k: Int): Float {
             val c = Arac(k, yer[0], yer[1], 0f); if (araba) { g.cars.add(c); c.driver = p; p.car = c }; p.x = yer[0] + (if (araba) (if (k == 5) -0.27f else if (k == 4) 0f else -0.36f) else 0f); p.z = yer[1]; p.y = 0f; p.crouch = if (araba) 0.9f else 0f; p.vx = 0f; p.vz = 0f; p.air = 0; p.helmet = 0; p.vest = 0
             e.x = yer[0] + 13f; e.z = yer[1]; e.y = 0f; e.air = 0; e.primary = Weapons.byId(2); e.slot = 1; var top = 0f; val s = e.ai!!
-            for (i in 0 until 400) { e.mag[1] = 30; p.hp = 100f; p.protT = 0f; s.aimYaw = kotlin.math.atan2(p.x - e.x, -(p.z - e.z)) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; s.aimPitch = kotlin.math.atan2(p.y + p.height * 0.7f - e.eyeY, 13f) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; m.invoke(g, e, false); top += 100f - p.hp; if (!p.alive) break }
+            for (i in 0 until 400) { e.mag[1] = 30; e.spreadHeat = 0f; p.hp = 5000f; p.protT = 0f; s.aimYaw = kotlin.math.atan2(p.x - e.x, -(p.z - e.z)) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; s.aimPitch = kotlin.math.atan2(p.y + p.height * 0.7f - e.eyeY, 13f) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; m.invoke(g, e, false); top += 5000f - p.hp; if (!p.alive) break }
             p.car = null; g.cars.remove(c); p.hp = 100f; return top / 400f
         }
         val yaya = olc(false, 0); val s = (0..6).map { olc(true, it) }
@@ -1171,6 +1173,23 @@ private fun hayatKurallari() {
     }
 }
 
+/** Botlar oyuncunun indiği ve ateş ettiği yere üşüşüyor mu? */
+private fun toplanma() {
+    listOf(floatArrayOf(640f, 690f), floatArrayOf(300f, 700f), floatArrayOf(1000f, 700f)).parallelStream().forEach { q ->
+        val dt = 1f / 30f; val g = Game(Sounds()); g.input.commands.add(Input.MODE + Game.SURVIVE); g.input.commands.add(Input.START_EASY + 1); repeat(4) { g.update(dt) }
+        val p = g.player; val n = g.world.nodes.minByOrNull { hypot(it[0] - q[0], it[1] - q[1]) }!!; var top = 0; var say = 0; var enCok = 0; var kere = 0
+        val m = Game::class.java.getDeclaredMethod("shoot", Fighter::class.java, Boolean::class.javaPrimitiveType); m.isAccessible = true
+        for (i in 0 until 30 * 260) {
+            if (g.phase != Game.LIVE) break
+            p.hp = 5000f; p.air = 0; p.landT = 0f; p.x = n[0]; p.z = n[1]; p.y = 0f; p.vx = 0f; p.vz = 0f; p.vy = 0f; p.primary = Weapons.byId(2); p.slot = 1; p.mag[1] = 30
+            if (i > 1800 && i % 60 == 0) { p.pitch = 0.6f; m.invoke(g, p, true) }
+            g.update(dt)
+            if (i > 2400 && i % 30 == 0) { val k = g.fighters.count { it !== p && it.alive && it.air == 0 && hypot(it.x - p.x, it.z - p.z) < 60f }; top += k; say++; if (k > enCok) enCok = k; if (k >= 8) kere++ }
+        }
+        println("DBG hayat ${if (top > say * 5 || enCok >= 10) "HATA" else "OK"}: 60 m icinde ortalama bot=%.1f en cok=$enCok (8+: $kere/$say) yer=${q[0].toInt()},${q[1].toInt()} kalan=${g.fighters.count { it.alive }}".format(top / maxOf(1f, say.toFloat())))
+    }
+}
+
 /** 50 kişilik turlar: elenme eğrisi, alan, silahlanma ve hız. */
 private fun hayatMaclari() {
     (0..3).toList().parallelStream().forEach { no ->
@@ -1186,6 +1205,6 @@ private fun hayatMaclari() {
             if (t >= next) { val a = g.fighters.filter { it.alive && it.ai != null }; egri.add("${(t / 60).toInt()}dk:${a.size} silahli=${a.count { it.primary != null || it.sidearm != null }} uzun=${a.count { it.primary?.slot == 1 }} zirh=${a.count { it.helmet > 0 || it.vest > 0 }} r=${g.zone.r.toInt()}"); next += 60f }
         }
         println("DBG hayatmac no=$no zorluk=${no % 3} sure=%.0f ilkolum=%.0f kalan=${g.fighters.count { it.alive }} kazanan=${g.champion?.name} enCok=${g.fighters.maxOf { it.kills }} gazolum=$gaz disarida=%%%.1f takilma=$stuck/$samples kapi=${snd.said[90]} kare=%.2fms enuzun=%.0fms".format(t, ilk, dis / maxOf(1f, top) * 100, ns / 1e6 / guard, enUzun / 1e6) + " | " + egri.joinToString(" | ") + " | " + still.entries.sortedByDescending { it.value }.take(8).map { "${it.key}=${it.value}" })
-        if (t < 300f || t > 860f || egri.getOrNull(3)?.contains(":[0-9] ".toRegex()) == true || g.fighters.count { it.alive } > 1 || stuck > samples / 10) println("DBG hayatmac HATA no=$no")
+        if (t < 300f || t > 1120f || egri.getOrNull(3)?.contains(":[0-9] ".toRegex()) == true || g.fighters.count { it.alive } > 1 || stuck > samples / 10) println("DBG hayatmac HATA no=$no")
     }
 }
