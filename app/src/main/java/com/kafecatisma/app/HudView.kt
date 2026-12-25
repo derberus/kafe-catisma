@@ -829,7 +829,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun drawTop(c: Canvas) {
-        if (survive) { sv.drawTop(c, vw); return }
+        if (survive) { if (!mapOpen) sv.drawTop(c, vw); return }
         val w = 500f
         fill.color = Color.argb(150, 0, 0, 0)
         c.drawRoundRect(vw / 2f - w / 2f, 12f, vw / 2f + w / 2f, 110f, 16f, 16f, fill)
@@ -944,7 +944,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (game.flashT > 0f && p.alive) c.drawColor(Color.argb((255 * (game.flashT / 1.4f).coerceIn(0f, 1f)).toInt(), 255, 255, 255))
 
         // Nişan alınca artı kaybolur: hedef arpacıkla alınır
-        if (p.alive && !scoped && !game.aiming && game.useFrac <= 0f && p.air == 0 && p.landT <= 0f && p.healT <= 0f) {
+        if (p.alive && !scoped && !game.aiming && game.useFrac <= 0f && p.air == 0 && p.landT <= 0f && p.healT <= 0f && p.car == null) {
             drawCrosshair(c)
         }
         if (game.hitMark > 0f) {

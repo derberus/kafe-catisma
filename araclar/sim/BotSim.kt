@@ -1079,7 +1079,10 @@ private fun hayatKurallari() {
         val x0 = c.x; val z0 = c.z; var hiz = 0f; var yol = 0f; var lx = c.x; var lz = c.z; var dur = 0; var geri = 0
         // Takilinca geri alip donen acemi bir surucu
         hold(60 * 24) {
-            if (geri > 0) { geri--; g.input.moveY = 0.9f; g.input.moveX = -0.8f } else { g.input.moveY = -0.95f; g.input.moveX = kotlin.math.sin(yol * 0.02f) * 0.35f }
+            // Onune bakar: bes yonden en uzaga acik olani secer
+            var iyi = 0f; var ui = -1f
+            for (q in intArrayOf(0, -1, 1, -2, 2)) { val e = c.yaw + q * 0.32f; var m = 1f; while (m < 16f && !w.blocked(c.x + kotlin.math.sin(e) * (m + c.len / 2 - 1f), c.z - kotlin.math.cos(e) * (m + c.len / 2 - 1f), c.half + 0.25f, c.y + 0.3f, c.y + 1.2f) && hypot(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) < 128f) m += 0.7f; if (m > ui + 0.8f) { ui = m; iyi = q.toFloat() } }
+            if (geri > 0) { geri--; g.input.moveY = 0.9f; g.input.moveX = if (geri > 0 && dur == 0) -0.8f else 0f } else { g.input.moveY = if (kotlin.math.abs(c.speed) > ui * 0.9f + 2f) 0.6f else -0.95f; g.input.moveX = iyi * 0.45f }
             hiz = maxOf(hiz, kotlin.math.abs(c.speed)); val s = hypot(c.x - lx, c.z - lz); yol += s; lx = c.x; lz = c.z
             if (kotlin.math.abs(c.speed) < 0.3f) dur++ else if (dur > 0) dur--; if (dur > 50) { geri = 80; dur = 0 }
         }
@@ -1097,13 +1100,13 @@ private fun hayatMaclari() {
         val p = g.player; var t = 0f; var next = 60f; val egri = ArrayList<String>(); var guard = 0; val dead = HashSet<Fighter>(); var gaz = 0; var araba = 0; var stuck = 0; var samples = 0; val pos = HashMap<Fighter, FloatArray>(); val still = HashMap<String, Int>(); var ns = 0L; var ilk = -1f; var enUzun = 0L; var dis = 0f; var top = 0f
         while (g.phase == Game.LIVE && guard++ < 40000) {
             // Oyuncu olmesin: alanin ortasinda, havada asili durur
-            p.hp = 100f; p.protT = 5f; p.air = 0; p.x = g.zone.x; p.z = g.zone.z; p.y = 60f; p.vy = 0f; p.vx = 0f; p.vz = 0f; p.landT = 0f
+            p.hp = 100f; p.protT = 5f; p.air = 0; p.x = 8f; p.z = 8f; p.y = 60f; p.vy = 0f; p.vx = 0f; p.vz = 0f; p.landT = 0f
             val s0 = System.nanoTime(); g.update(dt); val s1 = System.nanoTime() - s0; ns += s1; enUzun = maxOf(enUzun, s1); t += dt
             for (f in g.fighters) { if (f.ai == null) continue; if (!f.alive) { if (dead.add(f)) { if (ilk < 0f) ilk = t; if (f.gasT > 0f) gaz++ }; continue }; if (f.air == 0) { top += dt; if (f.gasT > 0f) dis += dt } }
             if (guard % 150 == 0) for (f in g.fighters) { val s = f.ai ?: continue; if (!f.alive || f.air > 0) { pos.remove(f); continue }; val o = pos[f]; if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f && f.healT <= 0f && f.takeT <= 0f) { stuck++; still.merge("${(f.x / 4).toInt() * 4},${(f.z / 4).toInt() * 4}", 1, Int::plus) } }; pos[f] = floatArrayOf(f.x, f.z) }
             if (t >= next) { val a = g.fighters.filter { it.alive && it.ai != null }; egri.add("${(t / 60).toInt()}dk:${a.size} silahli=${a.count { it.primary != null || it.sidearm != null }} uzun=${a.count { it.primary?.slot == 1 }} zirh=${a.count { it.helmet > 0 || it.vest > 0 }} r=${g.zone.r.toInt()}"); next += 60f }
         }
         println("DBG hayatmac no=$no zorluk=${no % 3} sure=%.0f ilkolum=%.0f kalan=${g.fighters.count { it.alive }} kazanan=${g.champion?.name} enCok=${g.fighters.maxOf { it.kills }} gazolum=$gaz disarida=%%%.1f takilma=$stuck/$samples kapi=${snd.said[90]} kare=%.2fms enuzun=%.0fms".format(t, ilk, dis / maxOf(1f, top) * 100, ns / 1e6 / guard, enUzun / 1e6) + " | " + egri.joinToString(" | ") + " | " + still.entries.sortedByDescending { it.value }.take(8).map { "${it.key}=${it.value}" })
-        if (t < 300f || t > 760f || g.fighters.count { it.alive } > 1 || stuck > samples / 10) println("DBG hayatmac HATA no=$no")
+        if (t < 300f || t > 760f || egri.getOrNull(3)?.contains(":[0-9] ".toRegex()) == true || g.fighters.count { it.alive } > 1 || stuck > samples / 10) println("DBG hayatmac HATA no=$no")
     }
 }

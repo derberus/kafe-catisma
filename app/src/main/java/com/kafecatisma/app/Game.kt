@@ -4655,7 +4655,6 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             for (q in fighters) { q.vx = 0f; q.vz = 0f }
             buyOpen = false
             matchOver = true
-            showMsg("${fighters.size} kişide ${f.rank}. oldun")
             phase = ROUND_END
             phaseT = max(4f, killT + 0.5f)
             return
@@ -4677,7 +4676,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val k = (1f - (roundTime - phaseT) / (Zone.TOTAL * 0.92f)).coerceIn(0f, 1f)
             val want = 1f + (fighters.size - 1) * Math.pow(k.toDouble(), 1.2).toFloat()
             val now = fighters.count { it.alive }
-            pace = if (now > want + 3f) 1.6f else if (now < want - 2f) 0.28f else 0.85f
+            pace = if (now > want + 3f) 1.6f else if (now < want - 6f) 0.10f else if (now < want - 2f) 0.28f else 0.85f
             hunt = now > want + 2f
             peace = now < want - 0.5f && now > 2
         }
@@ -5329,7 +5328,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (e.team == b.team || !e.alive || e.air > 0 || abs(e.x - b.x) > eyes || abs(e.z - b.z) > eyes) continue
                 val d = dist(b.x, b.z, e.x, e.z)
                 if (d > eyes || d >= bestD) continue
-                if (peace && mode == SURVIVE && e.ai != null && dist(e.x, e.z, player.x, player.z) > 60f) continue
+                if (peace && mode == SURVIVE && e.ai != null && dist(e.x, e.z, player.x, player.z) > 45f) continue
                 // Silahsız olan yalnız dibindeki silahsıza bulaşır
                 if (mode == SURVIVE && b.melee && (d > 5f || !e.melee)) continue
                 val ang = atan2(e.x - b.x, -(e.z - b.z))

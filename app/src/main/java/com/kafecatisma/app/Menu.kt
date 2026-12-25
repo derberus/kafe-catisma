@@ -475,14 +475,15 @@ class Menu(private val context: Context, private val game: Game, private val pre
             "SATIN AL" to "Round başında paranla silah al; rakip vurdukça para kazanırsın",
             "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı",
             "ARKADAŞLA" to "Aynı Wi-Fi'de biriniz oda kurar, ötekiler listeden, kodla ya da adla katılır",
-            "PARAŞÜT" to "Haritaya dokunup yer işaretle, ATLA, süzül; gazdan kaç, dumanlı sandığı aç"
+            "PARAŞÜT" to "Haritaya dokunup yer işaretle, ATLA, süzül; gazdan kaç, dumanlı sandığı aç",
+            "HAYATTA KALMA" to "50 kişi, eşyasız inilir: evlerde ara, listeden al; çantada dürbünü silaha sürükle; araca yaklaş, BİN"
         )
         for ((i, q) in t.withIndex()) {
-            val y = 112f + i * 73f
-            r.set(70f, y, vw - 70f, y + 65f)
+            val y = 110f + i * 66.5f
+            r.set(70f, y, vw - 70f, y + 60f)
             slab(c, r, DARK, ORANGE, (ease((pageT - i * 0.04f) / 0.3f) - 1f) * 300f)
-            say(c, q.first, 104f, y + 44f, 31f, Color.rgb(255, 176, 92))
-            fit(c, q.second, 440f, y + 43f, 28f, vw - 560f, Color.rgb(236, 240, 246))
+            say(c, q.first, 104f, y + 41f, 30f, Color.rgb(255, 176, 92))
+            fit(c, q.second, 440f, y + 40f, 27f, vw - 560f, Color.rgb(236, 240, 246))
         }
         // Kaynak gösterme koşulu (CC BY 4.0)
         fit(c, "Hareket kayıtları: The 100STYLE Dataset - Ian Mason (CC BY 4.0, uyarlandı)  •  CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu  •  Paraşüt sesi: \"tarp flapping\" - Huggy13ear, freesound.org (CC BY 4.0, uyarlandı)", 72f, 876f, 20f, vw - 144f, GREY)

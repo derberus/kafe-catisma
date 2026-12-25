@@ -95,13 +95,13 @@ object HudSim {
 
         // Bomba modu ekranları
         tap(300f, 350f); hud.menu.settle(); shot("20_oyun_kur"); ok(hud.menu.page == Menu.PLAY, "oyun kur sayfasi")
-        tap(541f, 514f); ok(g.wantMode == Game.BOMB && g.nextMap == World.MEYDAN, "bomba modu buyuk haritaya gecer"); shot("20_menu_bomba")
-        tap(513f, 650f); tap(1000f, 200f); ok(g.teamSize == 4 && g.nextMap == World.LIMAN && g.wantMode == Game.BOMB, "liman secildi"); shot("20_menu_liman")
-        for ((i, n) in listOf("takim", "bomba", "tek", "tabanca", "yaris", "parasut").withIndex()) { tap(218f + i * 313f, 514f); ok(g.wantMode == i, "tur $n"); shot("30_menu_$n") }
-        ok(g.nextMap == World.ADA, "parasut adada"); tap(844f, 514f); ok(g.nextMap == World.MEYDAN, "baska turde ada yok"); tap(1377f, 200f); ok(g.wantMap == World.KARLI && g.wantMode == Game.FFA, "karli us secildi"); shot("30_menu_karli")
+        tap(464f, 514f); ok(g.wantMode == Game.BOMB && g.nextMap == World.MEYDAN, "bomba modu buyuk haritaya gecer"); shot("20_menu_bomba")
+        tap(513f, 650f); tap(843f, 200f); ok(g.teamSize == 4 && g.nextMap == World.LIMAN && g.wantMode == Game.BOMB, "liman secildi"); shot("20_menu_liman")
+        for ((i, n) in listOf("takim", "bomba", "tek", "tabanca", "yaris", "parasut").withIndex()) { tap(196f + i * 268f, 514f); ok(g.wantMode == i, "tur $n"); shot("30_menu_$n") }
+        ok(g.nextMap == World.ADA, "parasut adada"); tap(732f, 514f); ok(g.nextMap == World.MEYDAN, "baska turde ada yok"); tap(1157f, 200f); ok(g.wantMap == World.KARLI && g.wantMode == Game.FFA, "karli us secildi"); shot("30_menu_karli")
         HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); shot("20_y", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); shot("30_menu_dar", it, 1600, 900) }
         modlar(g, hud, ::shot, ::tap)
-        tap(300f, 350f); hud.menu.settle(); tap(541f, 514f); tap(1000f, 200f); ok(g.wantMode == Game.BOMB && g.wantMap == World.LIMAN && g.phase == Game.MENU, "bombaya geri donuldu")
+        tap(300f, 350f); hud.menu.settle(); tap(464f, 514f); tap(843f, 200f); ok(g.wantMode == Game.BOMB && g.wantMap == World.LIMAN && g.phase == Game.MENU, "bombaya geri donuldu")
         HudView(Context(), g).also { it.size(1600, 900); it.menu.seek(6f); shot("20_x", it, 1600, 900); it.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 0, 300f, 350f)); it.menu.settle(); g.wantMap = World.LIMAN; g.wantMode = Game.BOMB; g.teamSize = 4; shot("20_dar", it, 1600, 900) }
         tap(1750f, 750f); g.update(dt); shot("21_yukleniyor"); repeat(6) { g.update(dt) }; g.mapReady = true
         shot("22_bomba_satinal"); g.buyOpen = false; g.taskT = 4f; shot("23_gorev")
@@ -187,7 +187,7 @@ object HudSim {
         fun ok(b: Boolean, n: String) = println("DBG hud ${if (b) "tamam" else "HATA"}: hayat $n")
         fun calm(n: Int) = repeat(n) { for (f in g.fighters) if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f }; g.player.hp = maxOf(g.player.hp, 60f); g.update(dt) }
         fun alan(n: String) = HudView::class.java.getDeclaredField(n).also { it.isAccessible = true }
-        tap(1754f, 200f); ok(g.wantMode == Game.SURVIVE && g.nextMap == World.KARAYEL, "harita karti turu secer"); s("40_menu"); tap(1471f, 200f); tap(1754f, 200f)
+        tap(300f, 350f); hud.menu.settle(); tap(1785f, 200f); ok(g.wantMode == Game.SURVIVE && g.nextMap == World.KARAYEL, "harita karti turu secer"); s("40_menu")
         g.input.commands.add(Input.MODE + Game.SURVIVE); g.input.commands.add(Input.START_MED); repeat(6) { g.update(dt) }; g.mapReady = true
         repeat(300) { calm(1) }; s("40_ucak"); tap(150f, 200f); s("40_buyuk_harita_ucak"); ok(alan("mapOpen").getBoolean(hud), "harita acilir"); tap(900f, 500f); val mk = g.marks[4]; g.update(dt); ok(mk.show, "yer isaretlenir"); tap(150f, 200f)
         val p = g.player; val d = g.drops.first { it.w.id == 2 }; p.air = 0; p.landT = 0f; p.y = d.y; p.x = d.x; p.z = d.z; p.vy = 0f; g.messageT = 0f; calm(20); g.messageT = 0f; s("41_liste")
@@ -202,7 +202,7 @@ object HudSim {
         tap(1948f, 48f); ok(!alan("bagOpen").getBoolean(hud), "canta kapandi"); g.messageT = 0f; s("43_oyun")
         g.zone.t = 0.01f; calm(200); g.messageT = 0f; s("43_alan"); p.x = 160f; p.z = 30f; p.y = g.world.groundAt(p.x, p.z, 0.3f, 3f); calm(40); g.messageT = 0f; tap(150f, 200f); s("43_buyuk_harita"); tap(150f, 200f)
         val a = g.cars.first { it.kind == 0 }; p.x = a.x + kotlin.math.cos(a.yaw) * (a.half + 0.7f); p.z = a.z + kotlin.math.sin(a.yaw) * (a.half + 0.7f); p.y = a.y; calm(6); g.messageT = 0f; s("44_araba_yani"); ok(g.nearCar != null, "araba yaninda")
-        tap(1580f, 726f); calm(4); ok(p.car != null, "BIN dugmesi"); g.input.moveY = -1f; calm(260); g.messageT = 0f; s("44_araba"); el(MotionEvent.ACTION_DOWN, 1795f, 615f); ok(g.input.use && !g.input.fire, "el freni"); el(MotionEvent.ACTION_UP, 1795f, 615f); g.input.moveY = 0f; calm(200); tap(1580f, 726f); calm(4); ok(p.car == null, "IN dugmesi")
+        tap(1580f, 726f); calm(4); ok(p.car != null, "BIN dugmesi"); g.input.moveY = -1f; calm(260); g.messageT = 0f; s("44_araba"); el(MotionEvent.ACTION_DOWN, 1600f, 420f); ok(g.input.use && !g.input.fire, "el freni"); el(MotionEvent.ACTION_UP, 1600f, 420f); g.input.moveY = 0f; calm(200); tap(1580f, 726f); calm(4); ok(p.car == null, "IN dugmesi")
         val kill = Game::class.java.declaredMethods.first { it.name == "damage" }.also { it.isAccessible = true }
         for (i in 5..14) kill.invoke(g, g.fighters[i], 500f, g.fighters[1 + i % 3], false, false, 1f, 0f, 2, false); g.feed.add(Feed("Oyuncu", 0, "", "Kurt", 2, Game.I_CAR, false)); calm(2); g.messageT = 0f; tap(300f, 50f); s("45_tablo"); tap(1000f, 300f)
         g.phaseT = 300f; kill.invoke(g, p, 500f, g.fighters[2], false, false, 1f, 0f, 2, false); repeat(20) { g.update(dt) }; s("45_oldun"); var n = 0; while (g.phase != Game.MATCH_END && n++ < 3000) g.update(dt); s("45_kazanc"); g.career!!.last = null; s("45_mac_sonu")
@@ -231,7 +231,7 @@ object HudSim {
         start(Game.PISTOL); g.player.money = 3000; g.messageT = 0f; g.buyOpen = true; s("33_tabanca_magaza"); g.buyOpen = false
         g.input.commands.add(Input.TO_MENU); g.update(dt); ok(g.phase == Game.MENU, "menuye donus")
         // Paraşüt türü
-        tap(300f, 350f); hud.menu.settle(); g.teamSize = 1; tap(1471f, 200f); ok(g.wantMode == Game.DROP && g.wantMap == World.ADA && g.teamSize == 4, "ada karti parasut turunu secer"); s("34_menu"); g.teamSize = 1; tap(1000f, 200f); ok(g.wantMode == Game.NORMAL && g.wantMap == World.LIMAN, "baska harita normale doner"); hud.back(); s("34_ana")
+        tap(300f, 350f); hud.menu.settle(); g.teamSize = 1; tap(1471f, 200f); ok(g.wantMode == Game.DROP && g.wantMap == World.ADA && g.teamSize == 4, "ada karti parasut turunu secer"); s("34_menu"); g.teamSize = 1; tap(843f, 200f); ok(g.wantMode == Game.NORMAL && g.wantMap == World.LIMAN, "baska harita normale doner"); hud.back(); s("34_ana")
         hayatEkran(g, hud, { s(it) }, tap)
         start(Game.DROP); ok(g.player.air == Hava.IN_PLANE, "ucakta"); s("34_ucak"); tap(150f, 200f); s("34_harita"); tap(1100f, 330f); g.update(dt); val mk = g.marks[4]; ok(mk.show && mk.x in 95f..110f && mk.z in 45f..55f, "haritada yer isaretlendi %.0f,%.0f".format(mk.x, mk.z)); s("34_harita_isaret"); tap(1100f, 312f); g.update(dt); ok(!mk.show, "isarete dokununca kalkar"); tap(900f, 500f); g.update(dt); ok(mk.show, "yeniden isaret"); tap(1404f, 142f); mk.on = true; mk.sx = 830f; mk.sy = 420f; mk.dist = 74f; repeat(290) { g.update(dt) }; g.messageT = 0f; s("34_ucak2")
         val y0 = g.player.air; tap(1600f, 420f); g.update(dt); ok(y0 == 1 && g.player.air == Hava.FALLING, "ATLA dugmesi"); repeat(50) { g.update(dt) }; s("34_dusus"); tap(1600f, 420f); g.update(dt); ok(g.player.air == Hava.CHUTE, "PARASUT dugmesi"); g.messageT = 0f; s("34_parasut")
