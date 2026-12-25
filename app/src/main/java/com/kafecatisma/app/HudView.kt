@@ -242,6 +242,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         freeSpot(bProne)
         freeSpot(bPeekL)
         freeSpot(bPeekR)
+        // Boş yer ararken yer değiştirmesinler: sol hep soldadır
+        if (bPeekL.x > bPeekR.x && prefs.getFloat("yer_egilsol_x", -1f) < 0f) { val x = bPeekL.x; val y = bPeekL.y; put(bPeekL, bPeekR.x, bPeekR.y); put(bPeekR, x, y) }
         freeSpot(bUse)
         freeSpot(bKnife)
         freeSpot(bPick)
@@ -2436,12 +2438,13 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (y - last < 7f || y > r * 0.9f) continue
             last = y
             val s = if (q % 2 == 0) 1f else -1f
+            val e = if (q == 4) 52f else 27f
             cross.strokeWidth = 5f; cross.color = Color.argb(190, 0, 0, 0)
-            c.drawLine(cx + s * 7f, cy + y, cx + s * 27f, cy + y, cross)
+            c.drawLine(cx + s * 7f, cy + y, cx + s * e, cy + y, cross)
             cross.strokeWidth = 2.5f; cross.color = Color.rgb(255, 214, 90)
-            c.drawLine(cx + s * 7f, cy + y, cx + s * 27f, cy + y, cross)
+            c.drawLine(cx + s * 7f, cy + y, cx + s * e, cy + y, cross)
             small.color = Color.rgb(255, 214, 90)
-            c.drawText("$q", cx + s * 39f, cy + y + 8f, small)
+            c.drawText("$q", cx + s * (e + 12f), cy + y + (if (q == 2) 2f else 8f), small)
         }
         cross.strokeWidth = 3f
         val d = game.ranged
