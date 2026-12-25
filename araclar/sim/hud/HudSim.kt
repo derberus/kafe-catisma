@@ -260,7 +260,8 @@ private fun durusDump() {
     // Atıştan sonra kurma (pompalı, Kartal), geri tepme ve yaralı yürüyüş
     p.pumping = true
     for ((id, k, ts) in listOf(Triple(3, "idle_g", listOf(0.10f, 0.28f, 0.42f)), Triple(4, "idle_s", listOf(0.30f, 0.56f, 0.75f, 1.0f)))) { p.primary = Weapons.byId(id); for ((i, t) in ts.withIndex()) { p.cooldown = p.weapon.interval - t; save("kur$id$i", k) } }
-    p.pumping = false; p.cooldown = 0f; p.primary = Weapons.byId(2); p.jolt = 1f; save("tepme", "idle_r"); p.jolt = 0f
+    p.pumping = false; p.rack = true; p.primary = Weapons.byId(2); p.drawT = p.inT + 0.40f * Game.rackLen(p.weapon); save("kurma2", "idle_r"); p.drawT = -1f; p.rack = false
+    p.cooldown = 0f; p.primary = Weapons.byId(2); p.jolt = 1f; save("tepme", "idle_r"); p.jolt = 0f
     p.limp = 1f; p.vx = 1.4f; p.clip = "walk_r"; for (i in 0..3) { p.animT = sk.clips["walk_r"]!!.duration * i / 4f; save("topal$i", "walk_r", p.animT) }; p.limp = 0f; p.vx = 0f; p.clip = ""; p.animT = 0f
     // Fizikle yığılma: her yönden, değişik duruşlardan; açık yerde
     val w = g.world; val o = w.nodes.first { n -> (0 until 16).all { a -> !w.blocked(n[0] + kotlin.math.cos(a * 0.393f) * 2.2f, n[1] + kotlin.math.sin(a * 0.393f) * 2.2f, 0.3f, 0f, 1.8f) } }; val yer = w.groundAt(o[0], o[1], 0.2f, 0.5f)

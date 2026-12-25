@@ -2331,6 +2331,285 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    private fun drawTracers() {
+        for (t in game.tracers) {
+            val dx = t.x1 - t.x0
+            val dy = t.y1 - t.y0
+            val dz = t.z1 - t.z0
+            val len = sqrt(dx * dx + dy * dy + dz * dz)
+            if (len < 0.5f) continue
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, (t.x0 + t.x1) / 2f, (t.y0 + t.y1) / 2f, (t.z0 + t.z1) / 2f)
+            Matrix.rotateM(model, 0, Math.toDegrees(atan2(dx, dz).toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, -Math.toDegrees(atan2(dy, sqrt(dx * dx + dz * dz)).toDouble()).toFloat(), 1f, 0f, 0f)
+            part(0f, 0f, 0f, 0.012f, 0.012f, len * 0.8f, rgb(255, 225, 150), 10f)
+        }
+    }
+
+    private val toolBase = FloatArray(16)
+    private val toolBolt = FloatArray(16)
+    private val pA = FloatArray(3)
+    private val pB = FloatArray(3)
+
+    /** toolBase uzayında, y ekseni (dx, dy, dz) yönüne bakan eşyanın yeri: model matrisine yazılır. s: kalınlık, sy: boy ölçeği. */
+    private fun along(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float, s: Float, sy: Float) {
+        val l = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
+        val ux = dx / l; val uy = dy / l; val uz = dz / l
+        // Yan eksen: yön × (yukarı ya da sağ)
+        val side = abs(uy) > 0.95f
+        var ax = if (side) 0f else -uz
+        var ay = if (side) uz else 0f
+        var az = if (side) -uy else ux
+        val n = sqrt(ax * ax + ay * ay + az * az).coerceAtLeast(1e-5f)
+        ax /= n; ay /= n; az /= n
+        val o = toolMat
+        o[0] = ax * s; o[1] = ay * s; o[2] = az * s; o[3] = 0f
+        o[4] = ux * sy; o[5] = uy * sy; o[6] = uz * sy; o[7] = 0f
+        o[8] = (ay * uz - az * uy) * s; o[9] = (az * ux - ax * uz) * s; o[10] = (ax * uy - ay * ux) * s; o[11] = 0f
+        o[12] = x; o[13] = y; o[14] = z; o[15] = 1f
+        Matrix.multiplyMM(model, 0, toolBase, 0, o, 0)
+    }
+    private val toolMat = FloatArray(16)
+
+    private fun plunger(press: Float): FloatArray {
+        Matrix.setIdentityM(toolBolt, 0)
+        toolBolt[13] = 0.036f * press
+        return toolBolt
+    }
+
+    /** Dışarıdan görünen askerin elindeki iğne, hap şişesi ya da sargı (geçerli model matrisi askerin gövdesi). */
+    private fun drawHealTools(kind: Int) {
+        val t = durus.med
+        System.arraycopy(model, 0, toolBase, 0, 16)
+        val a = durus.item
+        along(a[0], a[1], a[2], a[3], a[4], a[5], if (kind == 2) 1.7f else 1.55f, if (kind == 2) 1.7f else 1.55f)
+        when (kind) {
+            2 -> drawGun(needleTool, vp, 1.1f, bolt = plunger(t.press), bodyMat = 14f)
+            0 -> {
+                drawGun(pillTool, vp, 1.1f, bodyMat = 14f)
+                val b = durus.cap
+                if (t.cap < 0.98f) { along(b[0], b[1], b[2], 0f, 1f, 0f, 1.55f, 1.55f); drawGun(capTool, vp, 1.1f, bodyMat = 14f) }
+            }
+            else -> {
+                drawGun(rollTool, vp, 1.1f, bodyMat = 14f)
+                val s = durus.strip
+                along(s[0], s[1], s[2], s[3], s[4], s[5], 0.012f, sqrt(s[3] * s[3] + s[4] * s[4] + s[5] * s[5]))
+                drawGun(wrapTool, vp, 1.1f, bodyMat = 14f)
+                val w = durus.wrap
+                if (t.wrap > 0f) { along(w[0], w[1], w[2], w[3], w[4], w[5], 0.062f, w[6]); drawGun(wrapTool, vp, 1.1f, bodyMat = 14f) }
+            }
+        }
+        System.arraycopy(toolBase, 0, model, 0, 16)
+    }
+
+    /** Birinci şahısta sağlık malzemesi kullanma: eller fp_h klibinden, eşyalar klipteki yerinde. */
+    private fun drawHealView() {
+        val p = game.player
+        val kind = p.healKind.coerceIn(0, 2)
+        val clip = arms.clips["fp_h$kind"] ?: return
+        arms.fadeK = 0f
+        lastGun = -1
+        adsK = 0f
+        val q = (1f - p.healT / Hava.MED_TIME[kind]).coerceIn(0f, 1f)
+        val mv = min(1f, p.speedNow / 3.5f)
+        Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
+        System.arraycopy(camWorld, 0, armModel, 0, 16)
+        Matrix.translateM(armModel, 0, sin(game.bob) * 0.012f * mv, -abs(cos(game.bob)) * 0.012f * mv, 0f)
+        drawArms(clip, null, q)
+        durus.med.set(kind, q)
+        arms.gun(clip, q, false, gunMat)
+        Matrix.multiplyMM(model, 0, armModel, 0, gunMat, 0)
+        when (kind) {
+            2 -> drawGun(needleTool, vpVm, 1.15f, bolt = plunger(durus.med.press), bodyMat = 14f)
+            0 -> {
+                drawGun(pillTool, vpVm, 1.15f, bodyMat = 14f)
+                arms.gunPart(clip, q, 0, gunMat)
+                Matrix.multiplyMM(model, 0, armModel, 0, gunMat, 0)
+                drawGun(capTool, vpVm, 1.15f, bodyMat = 14f)
+                // Avuca dökülen iki hap
+                if (q in 0.45f..0.76f) {
+                    arms.bones(clip, q, false)
+                    arms.point(1, -0.790f, 1.428f, 0.052f, pA)
+                    arms.point(1, -0.812f, 1.430f, 0.040f, pB)
+                    System.arraycopy(armModel, 0, toolBase, 0, 16)
+                    for (n in 0..1) {
+                        val a = if (n == 0) pA else pB
+                        val fall = 1f - ((q - 0.45f - n * 0.03f) / 0.04f).coerceIn(0f, 1f)
+                        if (fall >= 1f) continue
+                        along(a[0], a[1] + 0.05f * fall, a[2], 0.8f - n, 0.1f, 0.5f, 0.42f, 0.62f)
+                        drawGun(capTool, vpVm, 1.9f, bodyMat = 14f)
+                    }
+                }
+            }
+            else -> {
+                drawGun(rollTool, vpVm, 1.15f, bodyMat = 14f)
+                val w = durus.med.wrap
+                arms.bones(clip, q, false)
+                arms.point(0, -0.463f, 1.465f, 0.073f, pA)
+                arms.point(1, -0.706f, 1.465f, 0.065f, pB)
+                var dx = pA[0] - pB[0]; var dy = pA[1] - pB[1]; var dz = pA[2] - pB[2]
+                val l = sqrt(dx * dx + dy * dy + dz * dz)
+                dx /= l; dy /= l; dz /= l
+                System.arraycopy(armModel, 0, toolBase, 0, 16)
+                if (w > 0f) {
+                    along(pB[0] + dx * 0.012f, pB[1] + dy * 0.012f, pB[2] + dz * 0.012f, dx, dy, dz, 0.047f, 0.022f + 0.155f * w)
+                    drawGun(wrapTool, vpVm, 1.15f, bodyMat = 14f)
+                }
+                // Kolla rulo arasındaki açılmış şerit
+                val n = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f)
+                val ax = dy / n; val ay = -dx / n
+                val bx = -dz * ay; val by = dz * ax; val bz = dx * ay - dy * ax
+                val a = w * 25.133f + 0.4f
+                val s = 0.02f + 0.150f * w
+                val ux = bx * cos(a) - ax * sin(a); val uy = by * cos(a) - ay * sin(a); val uz = bz * cos(a)
+                val x = pB[0] + dx * s - ux * 0.040f; val y = pB[1] + dy * s - uy * 0.040f; val z = pB[2] + dz * s - uz * 0.040f
+                val ex = gunMat[12] - x; val ey = gunMat[13] - y; val ez = gunMat[14] - z
+                along(x, y, z, ex, ey, ez, 0.010f, sqrt(ex * ex + ey * ey + ez * ez))
+                drawGun(wrapTool, vpVm, 1.15f, bodyMat = 14f)
+            }
+        }
+    }
+
+    /** Havadaki gövde ve paraşütün ortak duruşu: omuz hizası (h) çevresinde gidilen yöne yatar. */
+    private fun rig(f: Fighter, h: Float) {
+        val sway = if (f.air == Hava.CHUTE) 2.2f * sin(System.nanoTime() / 1000000L % 100000L * 0.0015f + f.team) else 0f
+        Matrix.translateM(model, 0, f.x, f.y + h, f.z)
+        Matrix.rotateM(model, 0, -Math.toDegrees(f.airYaw.toDouble()).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, -f.leanF, 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, -f.leanR + sway, 0f, 0f, 1f)
+    }
+
+    /** Oyuncu paraşütü: önce ince bir şerit gibi çekilir, sonra dolup hafif taşarak açılır; yere inince arkaya yığılır. */
+    private fun drawChute(f: Fighter) {
+        val o = f.open
+        Matrix.setIdentityM(model, 0)
+        if (f.air == 0) {
+            val q = 1f - o
+            Matrix.translateM(model, 0, f.x, f.y + 1.40f * o * o, f.z)
+            Matrix.rotateM(model, 0, -Math.toDegrees(f.airYaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            // Kubbe geriye devrilir, havası kaçtıkça yassılır ve büzülür
+            Matrix.rotateM(model, 0, 84f * smooth(min(1f, q * 1.35f)), 1f, 0f, 0f)
+            Matrix.scaleM(model, 0, 1f - 0.30f * q, 1f - 0.15f * q, max(0.05f, 1f - 1.25f * q))
+        } else {
+            rig(f, 1.40f)
+            val q = ((o - 0.28f) / 0.72f).coerceIn(0f, 1f)
+            val s = smooth(q)
+            val k = 0.10f + 0.90f * s + 0.10f * sin(3.1416f * ((q - 0.55f) / 0.45f).coerceIn(0f, 1f))
+            // Dolana dek arkadan sürüklenip çırpınır; dolunca hafifçe nefes alır
+            val ms = System.nanoTime() / 1000000L % 100000L
+            // Dönüşte kubbe gövdeden önce yatar ve içe döner; çekilen yan aşağı bükülür
+            Matrix.rotateM(model, 0, -f.leanR * 0.28f * s, 0f, 0f, 1f)
+            Matrix.rotateM(model, 0, -f.leanR * 0.30f * s, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, 34f * (1f - s) + 3f * sin(ms * 0.031f) * (1f - s), 1f, 0f, 0f)
+            Matrix.rotateM(model, 0, 5f * sin(ms * 0.043f) * (1f - s), 0f, 0f, 1f)
+            val b = 1f + (0.012f + 0.05f * (1f - s)) * sin(ms * 0.006f + f.team)
+            Matrix.scaleM(model, 0, k * b, 1.30f - 0.30f * s, k / b)
+        }
+        drawGun(chuteModel, vp, 1f, bodyMat = 14f)
+    }
+
+    /** Yardım sandığının paraşütü. o: açıklık. */
+    private fun canopy(m: TexModel, x: Float, y: Float, z: Float, yaw: Float, lean: Float, o: Float, down: Boolean, s: Float) {
+        Matrix.setIdentityM(model, 0)
+        if (down) {
+            // Sönerken arkaya yığılır
+            Matrix.translateM(model, 0, x, y * o - 0.4f * (1f - o), z)
+            Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+            Matrix.translateM(model, 0, 0f, 0f, 2.6f * (1f - o))
+            Matrix.scaleM(model, 0, s, s * (0.06f + 0.94f * o * o), s)
+        } else {
+            Matrix.translateM(model, 0, x, y, z)
+            Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, lean, 0f, 0f, 1f)
+            val k = 0.18f + 0.82f * smooth(o)
+            Matrix.scaleM(model, 0, s * k, s * (0.7f + 0.3f * o), s * k)
+        }
+        drawGun(m, vp, 1f, bodyMat = 14f)
+    }
+
+    private fun drawPlane(a: Plane) {
+        if (!a.on || !inView(a.x, a.y, a.z, 14f)) return
+        val yaw = -Math.toDegrees(a.yaw.toDouble()).toFloat()
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, a.x, a.y, a.z)
+        Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+        drawGun(planeModel, vp, 1f, bodyMat = 18f)
+        for (k in -1..1 step 2) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, a.x, a.y, a.z)
+            Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
+            Matrix.translateM(model, 0, 3.6f * k, 1.35f, -4.3f)
+            Matrix.rotateM(model, 0, a.spin * k, 0f, 0f, 1f)
+            drawGun(propeller, vp, 1f, bodyMat = 14f)
+        }
+    }
+
+    /** Uçaklar, yardım sandığı ve yerdeki sağlık malzemeleri. */
+    private fun drawHava() {
+        drawPlane(game.lift)
+        drawPlane(game.cargo)
+        val c = game.crate
+        if (c != null && inView(c.x, c.y + 2.5f, c.z, 5f)) {
+            if (c.landed || c.y < 25f) drawDisc(c.x, c.floor + 0.012f, c.z, if (c.landed) 1.15f else 0.9f, if (c.landed) 0.55f else 0.4f)
+            val lean = if (c.landed) 0f else 5f * sin(c.sway * 1.3f)
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, c.x, c.y, c.z)
+            Matrix.rotateM(model, 0, lean, 0f, 0f, 1f)
+            // Açılan sandık boşalır, son saniyede yere gömülür
+            if (c.opened && c.life < 1f) Matrix.scaleM(model, 0, 1f, max(0.02f, c.life), 1f)
+            drawGun(crateModel, vp, if (c.opened) 0.6f else 1.05f, bodyMat = 14f)
+            if (c.chute > 0f) canopy(crateChute, c.x, c.y + Crate.TALL, c.z, 0f, lean, c.chute, c.landed, 0.85f)
+        }
+        val t = System.nanoTime() / 1000000L % 100000L * 0.001f
+        for (m in game.meds) {
+            if (m.wait > 0f || !inView(m.x, m.y + 0.2f, m.z, 0.5f)) continue
+            val dx = m.x - eye[0]
+            val dz = m.z - eye[2]
+            if (dx * dx + dz * dz > 45f * 45f || eye[1] > 25f) continue
+            drawDisc(m.x, m.y + 0.012f, m.z, 0.28f, 0.45f)
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, m.x, m.y + 0.10f + 0.04f * sin(t * 2.2f + m.x), m.z)
+            Matrix.rotateM(model, 0, t * 50f + m.z * 40f, 0f, 1f, 0f)
+            val s = if (m.kind >= Hava.OPTIC) 2.6f else if (m.kind >= Hava.GEAR) 1.1f else 1.45f
+            Matrix.scaleM(model, 0, s, s, s)
+            drawGun(if (m.kind >= Hava.OPTIC) opticModels[m.kind - Hava.OPTIC] else medModels[m.kind], vp, 0.92f + 0.12f * sin(t * 3f), bodyMat = 14f)
+        }
+    }
+
+    private fun drawGrenades() {
+        for (g in game.grenades) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, g.x, g.y, g.z)
+            Matrix.rotateM(model, 0, Math.toDegrees(g.spin.toDouble()).toFloat(), 1f, 0f, 0.3f)
+            Matrix.scaleM(model, 0, 1.3f, 1.3f, 1.3f)
+            drawGun(nadeModels[g.kind], vp, 1.2f, hideMag = true)
+        }
+        // Ölenlerin yere düşen silahları: havada döner, yerde yan yatar
+        for (g in game.drops) {
+            if (!inView(g.x, g.y, g.z, 0.6f)) continue
+            val gm = gunModels[g.w.id] ?: continue
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, g.x, g.y + 0.03f, g.z)
+            Matrix.rotateM(model, 0, g.yaw, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, g.pitch, 1f, 0f, 0f)
+            Matrix.rotateM(model, 0, g.roll, 0f, 0f, 1f)
+            Matrix.translateM(model, 0, 0f, -gripY(g.w.id) - 0.04f, -gripZ(g.w.id) * 0.5f)
+            // Alınabilecek silah hafifçe parlar
+            drawGun(gm, vp, if (g === game.pick) 1.7f + 0.5f * sin(System.nanoTime() / 1000000L % 100000L * 0.007f) else 1f, lod = lodAt(g.x, g.z, 3f, 9f), gold = g.w.gold)
+            if (near(g.x, g.z)) drawOptic(g.w.id, g.optic, vp)
+        }
+        // Tüten sis kutusu yerde yatar
+        for (g in game.clouds) {
+            if (!inView(g.x, g.y, g.z, 0.3f)) continue
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, g.x, g.y + 0.035f, g.z)
+            Matrix.rotateM(model, 0, 90f, 1f, 0f, 0.4f)
+            Matrix.scaleM(model, 0, 1.2f, 1.2f, 1.2f)
+            drawGun(nadeModels[1], vp, 1.1f, hideMag = true, lod = 1)
+        }
+    }
+
+    /** Patlamanın yerde bıraktığı is lekesi. */
     private fun drawScorches() {
         for (s in game.scorches) drawDisc(s.x, s.y + 0.010f, s.z, 1.5f, 0.8f * min(1f, s.life / 4f))
     }

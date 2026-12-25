@@ -85,7 +85,7 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             val k = smooth((q / 0.18f).coerceIn(0f, 1f)) * (1f - smooth(((q - 0.72f) / 0.28f).coerceIn(0f, 1f)))
             val pull = 0.13f * (ramp(q, ev[0] - 0.13f, ev[0]) - ramp(q, ev[1], ev[1] + 0.05f))
             boltZ = min(pull, 0.09f)
-            if (w.id == 2 || w.id == 9 || w.scope) aimAt(r, 0.13f, 0.02f, -0.32f + pull, k) else aimAt(l, 0.03f, 0.03f, -0.36f + pull, k)
+            if (w.id == 2 || w.id == 9 || w.scope) aimAt(soldier.grabR, 0.06f, 0.06f, (if (w.scope) 0.03f else -0.04f) + boltZ, k) else aimAt(soldier.grabL, -0.05f, 0.05f, -0.10f + boltZ, k)
             fast = 30f
         } else if (f.pumping && f.reloadT <= 0f && f.slot < 2) {
             // Atıştan sonra kurma: pompada sol el kundağı çeker, Kartal'da sağ el kolu geri alıp iter (anlar: Game.tickWeapon)
@@ -95,9 +95,8 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
                 val k = ramp(t, 0.16f, 0.36f) * (1f - ramp(t, 0.88f, 1.12f))
                 val pull = ramp(t, 0.38f, 0.52f) - ramp(t, 0.64f, 0.79f)
                 boltZ = 0.075f * pull
-                aimAt(r, 0.13f, 0.03f, -0.33f + 0.10f * pull, k)
+                aimAt(soldier.grabR, 0.06f, 0.06f, 0.03f + boltZ, k)
                 soldier.bendD -= 0.05f * k
-                fast = 30f
             } else {
                 boltZ = 0.085f * (ramp(t, 0.15f, 0.27f) - ramp(t, 0.36f, 0.47f))
                 soldier.slideL = boltZ
