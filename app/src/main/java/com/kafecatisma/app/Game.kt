@@ -272,6 +272,10 @@ class Brain {
     var state = 0
     var path = IntArray(0)
     var pathI = 0
+    /** Yerinde dönüp durmayı anlamak için son bakılan yer. */
+    var orbX = 0f
+    var orbZ = 0f
+    var orbT = 0f
     var goalX = 0f
     var goalZ = 0f
     var react = 0f
@@ -5947,6 +5951,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (s.state == B_FIGHT && moved < 0.2f * dt * sp && (mx != 0f || mz != 0f)) s.strafe = -s.strafe
         if (s.state != B_FIGHT && (mx != 0f || mz != 0f)) {
             s.stuckT = if (moved < 0.3f * dt) s.stuckT + dt else 0f
+            // Yürüyor ama bir yere varmıyorsa (köşede, noktanın çevresinde dönüyorsa) sıyrılıp yolunu yeniden çizer
+            s.orbT += dt
+            if (s.orbT > 2f) { if (dist(b.x, b.z, s.orbX, s.orbZ) < 0.9f) s.stuckT = 9f; s.orbT = 0f; s.orbX = b.x; s.orbZ = b.z }
             if (s.stuckT > 0.8f) {
                 s.stuckT = 0f
                 s.stuckN++
