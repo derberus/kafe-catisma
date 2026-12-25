@@ -23,7 +23,13 @@ class Fx {
         const val GLOW = 5
         const val RING = 6
         const val CHUNK = 7
-        const val MAX_QUADS = 520
+        /** Kan (araclar/build_kan.py): iki sıçrama, birikinti, damla, pus. */
+        const val SPLAT = 8
+        const val SPRAY = 9
+        const val POOL = 10
+        const val DROP = 11
+        const val MIST = 12
+        const val MAX_QUADS = 700
         private const val MAX_PARTS = 260
     }
 
@@ -198,6 +204,38 @@ class Fx {
         }
     }
 
+    /** Vurulan yerde bir an beliren ince kan pusu; merminin gittiği yöne savrulur. */
+    fun mist(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float, k: Float) {
+        for (i in 0 until 3) add().let {
+            val s = rn(0.4f, 2.4f)
+            it.x = x + dx * 0.05f; it.y = y; it.z = z + dz * 0.05f
+            it.vx = dx * s + rn(-0.35f, 0.35f); it.vy = dy * s + rn(-0.1f, 0.5f); it.vz = dz * s + rn(-0.35f, 0.35f)
+            it.drag = 6f; it.grav = 1.2f; it.max = rn(0.18f, 0.38f); it.s0 = 0.035f * k; it.s1 = rn(0.12f, 0.22f) * k
+            it.tile = MIST; it.rot = rn(0f, 6.28f); it.spin = rn(-1f, 1f)
+            it.r = 0.42f; it.g = 0.02f; it.b = 0.02f; it.a = 0.62f
+        }
+    }
+
+    /** Yüzeye yapışan kan: (nx,ny,nz) yüzeyin baktığı yön, rot desenin dönüşü. */
+    fun stain(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, size: Float, rot: Float, tile: Int, a: Float) {
+        // Uzakta yüzeyle titreşmesin diye biraz öne alınır
+        val ex = cam[6] - x; val ey = cam[7] - y; val ez = cam[8] - z
+        val o = 0.012f + 0.0010f * sqrt(ex * ex + ey * ey + ez * ez)
+        val c = cos(rot) * size; val s = sin(rot) * size
+        // Yüzeyin iki kenar yönü
+        val ax: Float; val ay: Float; val az: Float
+        if (abs(ny) > 0.7f) { ax = 1f; ay = 0f; az = 0f } else { ax = nz; ay = 0f; az = -nx }
+        val bx = ny * az - nz * ay; val by = nz * ax - nx * az; val bz = nx * ay - ny * ax
+        quad(x + nx * o, y + ny * o, z + nz * o, ax * c + bx * s, ay * c + by * s, az * c + bz * s, bx * c - ax * s, by * c - ay * s, bz * c - az * s, tile, 0.27f, 0.012f, 0.012f, a, 0f)
+    }
+
+    /** Uçan kan damlası. */
+    fun drop(x: Float, y: Float, z: Float, vx: Float, vy: Float, vz: Float, size: Float) {
+        val v = sqrt(vx * vx + vy * vy + vz * vz)
+        if (v < 0.2f) return
+        beam(x, y, z, -vx / v, -vy / v, -vz / v, size * 2f + v * 0.014f, size, DROP, 0.34f, 0.014f, 0.014f, 0.95f, 0f)
+    }
+
     fun update(dt: Float) {
         val it = parts.iterator()
         while (it.hasNext()) {
@@ -237,8 +275,8 @@ class Fx {
         if (n + 60 > out.size) return
         val u0 = (tile and 3) * 0.25f + 0.002f
         val u1 = u0 + 0.246f
-        val v0 = (tile shr 2) * 0.5f + 0.004f
-        val v1 = v0 + 0.492f
+        val v0 = (tile shr 2) * 0.25f + 0.002f
+        val v1 = v0 + 0.246f
         for (k in 0 until 6) {
             val i = if (k == 0 || k == 3 || k == 5) -1f else 1f   // sol/sağ
             val j = if (k == 0 || k == 1 || k == 3) -1f else 1f   // alt/üst
@@ -313,7 +351,7 @@ class Fx {
             val s = p.s0 + (p.s1 - p.s0) * e
             // Belirme ve sönme; kamera içine girince ekranı kaplamasın
             var a = p.a * min(1f, t * 12f + 0.35f) * min(1f, (1f - t) * (if (p.tile == CHUNK) 8f else 1.7f))
-            if (p.tile != CHUNK && !p.streak) a *= ((sqrt(p.d2) - 0.3f) / (if (p.s1 > 1f) 1.8f else 0.9f)).coerceIn(if (p.s1 < 0.5f) 1f else 0f, 1f)
+            if (p.tile != CHUNK && p.tile != MIST && !p.streak) a *= ((sqrt(p.d2) - 0.3f) / (if (p.s1 > 1f) 1.8f else 0.9f)).coerceIn(if (p.s1 < 0.5f) 1f else 0f, 1f)
             if (a <= 0.004f) continue
             if (p.streak) {
                 val v = sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz)

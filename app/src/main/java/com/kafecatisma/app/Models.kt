@@ -316,8 +316,23 @@ class SkinModel(
         return kotlin.math.sqrt(x * x + y * y + z * z)
     }
 
+    /** Pompa kundağını ya da kurma kolunu çeken el: silahın boyunca geriye kayma (metre). */
+    var slideL = 0f
+    var slideR = 0f
+    private val still = FloatArray(16).also { for (i in 0..3) it[i * 5] = 1f }
+    private fun slide(m: FloatArray, left: Boolean, d: Float) {
+        joint(m, if (left) 9 else 13, if (left) -0.706f else 0.706f, 1.465f, 0.065f, jH)
+        ik(m, left, jH[0] + grip[8] * d, jH[1] + grip[9] * d, jH[2] + grip[10] * d, true, 0.2f, still)
+    }
+
+    /** Son hazırlanan kemikler. */
+    val pose get() = blend
+
+    /** Fizikle yığılan bedenin kemikleri: sırttaki silahlar da bunlara göre çizilir. */
+    fun load(m: FloatArray): FloatArray { System.arraycopy(m, 0, blend, 0, blend.size); return blend }
+
     /** Dışarıdan bakılan askerin el ve gövde ayarlarını kapatır. */
-    fun relax() { aimA = 0f; carryK = 0f; reachL[3] = 0f; reachR[3] = 0f; nod = 0f; act = null; bendE = 0f; bendD = 0f; bendY = 0f }
+    fun relax() { aimA = 0f; carryK = 0f; reachL[3] = 0f; reachR[3] = 0f; nod = 0f; act = null; bendE = 0f; bendD = 0f; bendY = 0f; slideL = 0f; slideR = 0f }
 
     /** Başın geriye yatması (radyan; ilaç içerken). */
     var nod = 0f
@@ -408,6 +423,8 @@ class SkinModel(
         if (bendE != 0f || bendD != 0f || bendY != 0f) bend(m, bendE, bendD, bendY, bendHead, bendLook)
         if (aimA != 0f) aimUp(m)
         if (carryK > 0.001f) carry(m)
+        if (slideL > 0.001f) slide(m, true, slideL)
+        if (slideR > 0.001f) slide(m, false, slideR)
         if (reachL[3] > 0f || reachR[3] > 0f) { reach(m, true); reach(m, false) }
         act?.move(m)
         if (nod != 0f) tipHead(m, nod)

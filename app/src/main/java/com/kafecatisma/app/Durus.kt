@@ -14,6 +14,9 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
     private val handR = FloatArray(4)
     private var shootT = 0f
     private var raise = 0f
+    /** Dışarıdan görünen silahın parçaları: sürgünün/kundağın geriye gelişi (metre), şarjörün göğse göre elle gittiği yol (0 yerinde, 1 cepte). */
+    var boltZ = 0f
+    var magC = 0f
     private fun aimAt(o: FloatArray, x: Float, y: Float, z: Float, k: Float) { o[0] = x; o[1] = y; o[2] = z; o[3] = k }
 
     /** Dışarıdan görünen iş: nişan yüksekliği, şarjör değiştirme, bomba, yumruk, sargı. Yerler göğse göre (sağ +x, ileri -z). */
@@ -23,6 +26,8 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         val r = soldier.reachR
         val lx = l[0]; val ly = l[1]; val lz = l[2]
         soldier.relax()
+        boltZ = 0f
+        magC = 0f
         if (own && game.phase != Game.MENU) {
             // Silah koşarken aşağıda taşınır; ateş edilince namlu hedefe kalkar, bir süre orada kalır
             if (f.flash > 0f || game.input.fire && !game.nadeOut) shootT = 1.4f else shootT -= dt
@@ -31,9 +36,18 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             soldier.aimA = ((if (game.tpOut) game.tpPitch else f.pitch) - gunUp.coerceIn(-0.7f, 0.3f) * raise).coerceIn(-0.95f, 0.95f) * (1f - f.carry)
         }
         val shown = gun(f)
-        soldier.bendE = f.bendE
-        soldier.bendD = f.bendD + f.sway
+        // Geri tepme omuzdan gövdeye geçer: her atışta gövde geriye itilir, namlu kalkar
+        val jolt = f.jolt * f.jolt * (0.55f + 0.17f * shown.kick)
+        soldier.aimA += 0.045f * jolt
+        soldier.bendE = f.bendE - 0.060f * jolt
+        soldier.bendD = f.bendD + f.sway + f.flT + 0.035f * jolt
         soldier.bendY = f.bank
+        // Yaralı bacağa basınca gövde o yana çöker
+        if (f.limp > 0.02f && f.speedNow > 0.4f) {
+            val a = sin(f.animT / (soldier.clips[f.clip]?.duration ?: 1f) * 6.2832f) * f.limpSide
+            soldier.bendE += f.limp * (0.10f + 0.12f * max(0f, a))
+            soldier.bendY += f.limp * f.limpSide * 0.13f * max(0f, a)
+        }
         soldier.bendHead = 0.75f
         soldier.bendLook = 0.8f
         // Omuz ve kalça klipten ayrı çalışır: silah adımın biraz ardından salınır
@@ -70,8 +84,25 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             val ev = Game.rackEv(w)
             val k = smooth((q / 0.18f).coerceIn(0f, 1f)) * (1f - smooth(((q - 0.72f) / 0.28f).coerceIn(0f, 1f)))
             val pull = 0.13f * (ramp(q, ev[0] - 0.13f, ev[0]) - ramp(q, ev[1], ev[1] + 0.05f))
+            boltZ = min(pull, 0.09f)
             if (w.id == 2 || w.id == 9 || w.scope) aimAt(r, 0.13f, 0.02f, -0.32f + pull, k) else aimAt(l, 0.03f, 0.03f, -0.36f + pull, k)
             fast = 30f
+        } else if (f.pumping && f.reloadT <= 0f && f.slot < 2) {
+            // Atıştan sonra kurma: pompada sol el kundağı çeker, Kartal'da sağ el kolu geri alıp iter (anlar: Game.tickWeapon)
+            val w = f.weapon
+            val t = w.interval - f.cooldown
+            if (w.scope) {
+                val k = ramp(t, 0.16f, 0.36f) * (1f - ramp(t, 0.88f, 1.12f))
+                val pull = ramp(t, 0.38f, 0.52f) - ramp(t, 0.64f, 0.79f)
+                boltZ = 0.075f * pull
+                aimAt(r, 0.13f, 0.03f, -0.33f + 0.10f * pull, k)
+                soldier.bendD -= 0.05f * k
+                fast = 30f
+            } else {
+                boltZ = 0.085f * (ramp(t, 0.15f, 0.27f) - ramp(t, 0.36f, 0.47f))
+                soldier.slideL = boltZ
+                soldier.aimA += 0.5f * boltZ
+            }
         } else if (f.healT > 0f) {
             who = f
             soldier.act = medAct
@@ -98,6 +129,11 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             val c = if (w.pellets > 1) 0.5f - 0.5f * cos((q - 0.10f).coerceIn(0f, 0.64f) / 0.16f * 6.2832f)
                 else ramp(q, 0.12f, 0.28f) * (1f - ramp(q, 0.40f, 0.58f))
             aimAt(l, 0.06f - 0.24f * c, -0.06f - 0.26f * c, -0.33f + 0.18f * c, k)
+            if (w.pellets <= 1) magC = c
+            // Şarjör değişirken silah hafifçe yana yatar, baş şarjöre bakar; sonda kurma kolu çekilir
+            soldier.bendY += 0.05f * k
+            soldier.bendE += 0.07f * k
+            if (w.pellets <= 1) boltZ = 0.07f * (ramp(q, 0.66f, 0.73f) - ramp(q, 0.79f, 0.83f))
         }
         if (!own) return
         // Duruştan duruşa el sıçramaz

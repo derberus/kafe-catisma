@@ -236,8 +236,8 @@ object HudSim {
 private fun durusDump() {
     val sk = ModelLoader.loadSkn(Context(), "soldier"); val g = Game(Sounds()); val p = g.player; val d = Durus(sk, g)
     g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); g.thirdPerson = false; repeat(4) { g.update(0.016f) }; p.air = 0; p.landT = 0f
-    fun save(n: String, clip: String, at: Float = 0.2f) {
-        val c = sk.clips[clip]!!; val g0 = FloatArray(16); sk.gun(c, at, true, g0); val up = kotlin.math.atan2(-g0[9], kotlin.math.sqrt(g0[8] * g0[8] + g0[10] * g0[10])); repeat(90) { d.pose(p, 0.016f, up) }; System.arraycopy(g0, 0, sk.grip, 0, 16); val m = sk.bones(c, at, true)
+    fun save(n: String, clip: String, at: Float = 0.2f, fall: Beden? = null) {
+        val c = sk.clips[clip]!!; val g0 = FloatArray(16); sk.gun(c, at, true, g0); val up = kotlin.math.atan2(-g0[9], kotlin.math.sqrt(g0[8] * g0[8] + g0[10] * g0[10])); repeat(90) { d.pose(p, 0.016f, up) }; System.arraycopy(g0, 0, sk.grip, 0, 16); val m = if (fall != null) sk.load(fall.mats) else sk.bones(c, at, true)
         val b = java.nio.ByteBuffer.allocate(sk.nv * 32 + 16 * 4 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN); val gm = sk.grip.copyOf(); if (p.healT > 0f) { sk.palmR[0] = d.item[0]; sk.palmR[1] = d.item[1]; sk.palmR[2] = d.item[2] }
         for (v in gm) b.putFloat(v); for (v in sk.palmL) b.putFloat(v); for (v in sk.palmR) b.putFloat(v)
         for (v in 0 until sk.nv) { val q = v * 19; val r = FloatArray(6); for (k in 0..3) { val w = sk.base[q + 13 + k]; if (w <= 0f) continue; val j = sk.base[q + 9 + k].toInt() * 12; for (a in 0..2) { r[a] += w * (m[j + a * 4] * sk.base[q] + m[j + a * 4 + 1] * sk.base[q + 1] + m[j + a * 4 + 2] * sk.base[q + 2] + m[j + a * 4 + 3]); r[a + 3] += w * (m[j + a * 4] * sk.base[q + 3] + m[j + a * 4 + 1] * sk.base[q + 4] + m[j + a * 4 + 2] * sk.base[q + 5]) } }; for (a in r) b.putFloat(a); b.putFloat(sk.base[q + 17]); b.putFloat(sk.base[q + 18]) }
@@ -257,6 +257,24 @@ private fun durusDump() {
         val t = sk.clips[cl]!!.duration * i / 7f; p.bendE = e; p.clip = cl; p.animT = t; p.runK = if (n == "kosu") 1f else 0f; p.bendD = if (n == "kosu") -0.36f else if (n == "yuru") -0.15f else 0f; save("$n$i", cl, t)
     }
     p.clip = ""; p.animT = 0f; p.runK = 0f; p.bendE = 0f; p.bendD = 0f; p.carry = 0f
+    // Atıştan sonra kurma (pompalı, Kartal), geri tepme ve yaralı yürüyüş
+    p.pumping = true
+    for ((id, k, ts) in listOf(Triple(3, "idle_g", listOf(0.10f, 0.28f, 0.42f)), Triple(4, "idle_s", listOf(0.30f, 0.56f, 0.75f, 1.0f)))) { p.primary = Weapons.byId(id); for ((i, t) in ts.withIndex()) { p.cooldown = p.weapon.interval - t; save("kur$id$i", k) } }
+    p.pumping = false; p.cooldown = 0f; p.primary = Weapons.byId(2); p.jolt = 1f; save("tepme", "idle_r"); p.jolt = 0f
+    p.limp = 1f; p.vx = 1.4f; p.clip = "walk_r"; for (i in 0..3) { p.animT = sk.clips["walk_r"]!!.duration * i / 4f; save("topal$i", "walk_r", p.animT) }; p.limp = 0f; p.vx = 0f; p.clip = ""; p.animT = 0f
+    // Fizikle yığılma: her yönden, değişik duruşlardan; açık yerde
+    val w = g.world; val o = w.nodes.first { n -> (0 until 16).all { a -> !w.blocked(n[0] + kotlin.math.cos(a * 0.393f) * 2.2f, n[1] + kotlin.math.sin(a * 0.393f) * 2.2f, 0.3f, 0f, 1.8f) } }; val yer = w.groundAt(o[0], o[1], 0.2f, 0.5f)
+    var ms = 0L; var adim = 0; var kotu = 0; var enUst = 0f; var gec = 0f; val r = java.util.Random(3)
+    fun dus(n: String, k: String, vz: Float, dx: Float, dz: Float, f: Float, up: Float, part: Int, tone: Float) {
+        p.x = o[0]; p.y = yer; p.z = o[1]; sk.relax(); sk.fadeK = 0f; val b = Beden(w, o[0], yer, o[1], 0.2f); b.start(sk.bones(sk.clips[k]!!, 0.2f, true), 0f, 0f, vz, dx, dz, f, up, part, tone)
+        val at = listOf(0.15f, 0.35f, 0.6f, 3f); var i = 0; var gone = 0f
+        while (gone < 5.2f) { val a = System.nanoTime(); b.update(0.0167f, emptyList()); ms += System.nanoTime() - a; adim++; gone += 0.0167f; if (n != "" && i < 4 && gone >= at[i]) save("olu_$n${i++}", k, 0.2f, b); if (!b.rest) gec = maxOf(gec, gone) }
+        val top = (0 until 14).maxOf { b.py(it) } - yer; val low = (0 until 14).minOf { b.py(it) } - yer; enUst = maxOf(enUst, top)
+        if (b.mats.any { it.isNaN() } || !b.rest || top > 0.75f || low < -0.02f || kotlin.math.abs(b.x - o[0]) > 4f) { kotu++; println("DBG beden sorun $n $k top=$top low=$low rest=${b.rest}") }
+    }
+    dus("on", "idle_r", 0f, 0f, 1f, 1.8f, 0f, 2, 0.3f); dus("kos", "run_r", -4.6f, 0.2f, 1f, 1.8f, 0f, 2, 0.3f); dus("kafa", "idle_r", 0f, 0f, 1f, 1.8f, 0f, 3, 0.05f); dus("yan", "idle_s", 0f, 1f, 0f, 3f, 0.35f, 2, 0.3f); dus("bomba", "idle_r", 0f, 0.8f, 0.6f, 3.4f, 2.6f, 2, 0.05f)
+    for (i in 0 until 60) { val a = r.nextFloat() * 6.283f; dus("", listOf("idle_r", "run_r", "crouch_r", "jog_s", "idle", "walk_g")[i % 6], if (i % 6 == 1) -4.6f else 0f, kotlin.math.sin(a), kotlin.math.cos(a), 1.5f + r.nextFloat() * 2f, if (i % 5 == 0) 2.6f else 0f, 1 + i % 3, 0.05f + r.nextFloat() * 0.4f) }
+    println("DBG beden ${if (kotu == 0) "tamam" else "HATA $kotu"} 65 dusus, en yuksek nokta %.2f, en gec duran %.1f sn, kare basina %.3f ms".format(enUst, gec, ms / 1e6 / adim))
     for (k in 0..2) for ((i, q) in listOf(0.15f, 0.30f, 0.50f, 0.66f, 0.85f).withIndex()) { p.healKind = k; p.healT = Hava.MED_TIME[k] * (1f - q); save("ilk$k$i", "idle_r") }; p.healT = 0f; p.healKind = -1
 }
 /** Efektlerin köşe dökümü: gerçek gölgelendiriciyle bilgisayarda resme çevrilir. */

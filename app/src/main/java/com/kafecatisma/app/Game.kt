@@ -73,6 +73,31 @@ class Fighter {
     var hitX = 0f
     var hitZ = 0f
     var hitPart = 2
+    // Vuruluşun gövdeye etkisi: yaylı savrulma (sağ, arka, burulma) ve hızları
+    var flX = 0f
+    var flZ = 0f
+    var flT = 0f
+    var flVX = 0f
+    var flVZ = 0f
+    var flVT = 0f
+    /** Bacaktan vurulunca topallama (0..1, geçer) ve hangi bacak (1 sağ, -1 sol). */
+    var limp = 0f
+    var limpSide = 1f
+    /** Üniformadaki kan lekeleri: dinlenme duruşunda x, y, z ve yarıçap (en çok üç tane). */
+    val blots = FloatArray(12)
+    var blotN = 0
+    /** Öldüren darbe: yönü, hızı, yukarı itmesi, kasların çözülme süresi; ölürkenki hız. Yığılan beden (Beden). */
+    val fallBy = FloatArray(7)
+    @Volatile var doll: Beden? = null
+    /** Çizici: son yaşadığı duruşun kemikleri, dönüklüğü ve ne kadar eski olduğu. */
+    var lastM: FloatArray? = null
+    var lastYaw = 0f
+    var lastAge = 9f
+    /** Dışarıdan görünen geri tepme (1'den söner) ve namlunun ısısı. */
+    var jolt = 0f
+    var flashWas = 0f
+    var barrel = 0f
+    var fumeT = 0f
     /** Düşüş hareketi (araclar/olum_klipleri.py). */
     var deathClip = "death"
     var flash = 0f
@@ -423,6 +448,11 @@ class Scorch(val x: Float, val y: Float, val z: Float) { var life = 20f }
 class Blast(val x: Float, val y: Float, val z: Float) { var life = 0f }
 /** Kan damlası: havada uçar, yere ya da duvara değince leke olur. */
 class Blood(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float) {
+    var nx = 0f
+    var ny = 1f
+    var nz = 0f
+    var rot = Random.nextFloat() * 6.283f
+    var tile = Fx.SPLAT
     var life = 6f
     var stuck = false
     var size = 0.03f
@@ -747,6 +777,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     @Volatile var pickAmmo = false
     /** Vurulunca kameranın yana yatması ve ateş edince silahın yana savrulması. */
     var viewRoll = 0f
+    /** Kalp atışı: 1'den söner. */
+    @Volatile var beat = 0f
+    private var beatT = 0f
     var kickSide = 0f
     /** Üst üste öldürme ve ekrandaki ödül yazısı. */
     private var streak = 0
@@ -1068,6 +1101,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.cooldown = 0f
         f.deadT = 0f
         f.hitT = 0f
+        f.flX = 0f; f.flZ = 0f; f.flT = 0f; f.flVX = 0f; f.flVZ = 0f; f.flVT = 0f
+        f.limp = 0f
+        f.blotN = 0
+        f.doll = null
+        f.lastAge = 9f
+        f.barrel = 0f
         f.spreadHeat = 0f
         f.air = 0
         f.landT = 0f
@@ -1225,6 +1264,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         for (f in fighters) {
             if (f.flash > 0f) f.flash -= dt
             if (f.hitT > 0f) f.hitT -= dt
+            if (f.limp > 0f) f.limp = max(0f, f.limp - dt / 4.5f)
+            if (f.barrel > 0f) f.barrel -= dt * 0.28f
             if (f.seenT > 0f) f.seenT -= dt
         }
         for (f in feed) f.life -= dt
@@ -1239,6 +1280,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             announceT -= dt
             if (announceT <= 0f && phase == ROUND_END) sounds.announce(lastWinner)
         }
+        // Can azalınca kalp atışı duyulur, ekranın kenarındaki kan onunla kabarır
+        if (beat > 0f) beat = max(0f, beat - dt * 2.6f)
+        if (phase == LIVE && player.alive && player.hp < 35f) {
+            beatT -= dt
+            if (beatT <= 0f) { beatT = 0.62f + player.hp * 0.009f; beat = 1f; sounds.heart(0.95f - player.hp * 0.013f) }
+        } else beatT = 0f
         shake = max(0f, shake - dt * 2.5f)
         viewRoll *= max(0f, 1f - dt * 7f)
         if (awardT > 0f) awardT -= dt
@@ -2406,6 +2453,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             eject(f)
         }
         f.spreadHeat = max(0f, f.spreadHeat - dt * 4.5f)
+        // Uzun taramadan sonra ısınan namlu bir süre tüter
+        if (f === player && f.barrel > 0.45f && f.cooldown <= 0f && gunDrawn && f.reloadT <= 0f) {
+            f.fumeT -= dt
+            if (f.fumeT <= 0f) { f.fumeT = 0.10f; fx.gunSmoke(muzzlePos[0], muzzlePos[1], muzzlePos[2], 0f, 0.35f, 0f, 0.42f + 0.3f * f.barrel) }
+        }
         if (f.reloadT > 0f) {
             val w = f.weapon
             f.reloadT -= dt
@@ -2462,7 +2514,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var wz = rz * mx + fz * -my
         val len = sqrt(wx * wx + wz * wz)
         if (len > 1f) { wx /= len; wz /= len }
-        val spd = 4.3f * speedMul * (1f - 0.55f * f.crouch)
+        val spd = 4.3f * speedMul * (1f - 0.55f * f.crouch) * (1f - 0.28f * f.limp)
         val acc = if (f.onGround) 14f else 3f
         f.vx += (wx * spd - f.vx) * min(1f, acc * dt)
         f.vz += (wz * spd - f.vz) * min(1f, acc * dt)
@@ -2529,6 +2581,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.flash = 0.06f
         f.fireT = 1.4f
         f.flashRot = Random.nextFloat() * 6.28f
+        f.barrel = min(1.3f, f.barrel + (if (w.auto) 0.075f else 0.2f))
+        f.fumeT = 0.12f
         f.pumping = w.pellets > 1 || w.scope
         if (w.pellets > 1 || w.scope) f.shellPend = true else eject(f)
         muzzleSmoke(f)
@@ -2597,7 +2651,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val kick = Math.toRadians(w.kick.toDouble()).toFloat() * (0.7f + Random.nextFloat() * 0.5f) * (if (aiming && w.scope) 0.5f else 1f)
             player.pitch = (player.pitch + kick).coerceIn(-1.45f, 1.45f)
             recoilView += kick * 0.6f
-            player.yaw += (Random.nextFloat() - 0.5f) * kick * 0.5f
+            // Taramada namlu hep aynı biçimde gezinir: önce bir yana, sonra öbür yana kayar
+            player.yaw += (sin(player.spreadHeat * 0.75f + w.id * 1.7f) * 0.32f * min(1f, player.spreadHeat / 4f) + (Random.nextFloat() - 0.5f) * 0.35f) * kick
             // Kurarken dürbün kapanır; 3. şahısta kamera omuza fırlamasın diye nişan bırakılmaz, kurma bitince dürbün geri açılır
             if (w.scope) { aiming = false; if (!(thirdPerson && mode == DROP)) input.aim = false }
             // Silah sesi rakibe yerini belli eder
@@ -2612,6 +2667,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val o = other
         if (hitAny && o != null) {
             bleed(hitPX, hitPY, hitPZ, hitDX, hitDY, hitDZ, if (head) 9 else 5)
+            spatter(hitPX, hitPY, hitPZ, hitDX, hitDY, hitDZ, if (head || w.damage > 60f) 1.5f else 1f)
             damage(o, totalDmg, f, head, part = if (head) 3 else hitWhere)
         }
     }
@@ -2751,6 +2807,15 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.hitZ = -fw
         f.hitPart = part
         f.hitT = HIT_T
+        if (!gas) {
+            // Gövde merminin gittiği yöne savrulur, yay gibi toparlanır; omuzdan vurulan burulur
+            val hard = (if (nade) 1.5f else 0.62f + hurt * 0.009f).coerceAtMost(1.6f) * (if (part == 1) 0.45f else if (part == 3) 0.7f else 1f)
+            f.flVX += rt * 5.2f * hard
+            f.flVZ += -fw * 5.2f * hard
+            f.flVT += (Random.nextFloat() * 2f - 1f) * 5f * hard
+            if (part == 1) { f.limp = 1f; f.limpSide = if (Random.nextBoolean()) 1f else -1f }
+            blot(f, part, fw, rt)
+        }
         val real = min(f.hp, hurt)
         f.hp = left
         if (f !== player) {
@@ -2813,6 +2878,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
         if (!f.alive) {
             f.deaths++
+            // Yığılma bu darbeyle başlar (çizici: Beden)
+            val gun = from.weapon
+            val fb = f.fallBy
+            fb[0] = px / pl; fb[1] = pz / pl
+            fb[2] = if (gas) 0f else if (nade) 3.4f else if (gun.scope) 3f else if (gun.pellets > 1) 2.8f else if (gun.slot >= 2) 1.2f else 1.3f + gun.damage * 0.015f
+            fb[3] = if (nade) 2.6f else if (gun.pellets > 1 || gun.scope) 0.35f else 0f
+            fb[4] = if (gas) 0.55f else if (nade || head) 0.05f else 0.22f + Random.nextFloat() * 0.18f
+            fb[5] = f.vx; fb[6] = f.vz
             val how = if (gas) "Zehirli gaz" else if (nade) "El bombası" else from.weapon.name + if (head) " • kafa" else ""
             feed.add(Feed(if (from === f) "" else from.name, from.team, how, f.name, f.team, if (gas) I_GAS else if (nade) 5 else from.weapon.id, head && !nade))
             if (feed.size > 5) feed.removeAt(0)
@@ -2852,23 +2925,22 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
     }
 
-    /** Ölenler üst üste yığılmasın: yakında başka ceset varsa boş bir yere kayar, yönü de değişir. */
+    /** Ölen durur; bedenin nereye yığılacağını fizik belirler (Beden), üst üste binenler orada ayrılır. */
     private fun layDown(f: Fighter) {
         f.vx = 0f
         f.vz = 0f
-        if (f === player) return
-        f.yaw += (Random.nextFloat() - 0.5f) * 0.5f
-        val dead = fighters.filter { it !== f && !it.alive }
-        if (dead.none { dist(it.x, it.z, f.x, f.z) < 1.1f }) return
-        for (r in 1..4) for (i in 0 until 8) {
-            val a = i * (PI / 4).toFloat()
-            val nx = f.x + sin(a) * r * 0.5f
-            val nz = f.z + cos(a) * r * 0.5f
-            if (dead.any { dist(it.x, it.z, nx, nz) < 1.1f }) continue
-            if (world.blocked(nx, nz, R, f.y, f.y + 1f) || !world.clear(f.x, f.y + 0.4f, f.z, nx, f.y + 0.4f, nz)) continue
-            f.x = nx
-            f.z = nz
-            return
+    }
+
+    /** Vurulan yere kan lekesi: part 1 bacak, 2 gövde, 3 kafa; fw merminin gövdeye göre ileri yönü (artı: arkadan vuruldu). */
+    private fun blot(f: Fighter, part: Int, fw: Float, rt: Float) {
+        val o = f.blotN % 3 * 4
+        f.blotN++
+        val b = f.blots
+        val back = if (fw > 0f) 1f else -1f
+        when (part) {
+            3 -> { b[o] = -rt * 0.08f; b[o + 1] = 1.56f; b[o + 2] = back * 0.12f; b[o + 3] = 0.10f }
+            1 -> { b[o] = f.limpSide * 0.114f; b[o + 1] = 0.55f + Random.nextFloat() * 0.28f; b[o + 2] = back * 0.10f; b[o + 3] = 0.10f }
+            else -> { b[o] = (Random.nextFloat() - 0.5f) * 0.26f - rt * 0.06f; b[o + 1] = 1.12f + Random.nextFloat() * 0.32f; b[o + 2] = back * 0.16f; b[o + 3] = 0.105f + Random.nextFloat() * 0.04f }
         }
     }
 
@@ -3260,6 +3332,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         casings.removeAll { it.life <= 0f }
     }
 
+    private fun near(x: Float, y: Float, z: Float): Box? {
+        for (b in world.near(x, z)) if (x > b.x0 - 0.05f && x < b.x1 + 0.05f && y > b.y0 - 0.05f && y < b.y1 + 0.05f && z > b.z0 - 0.05f && z < b.z1 + 0.05f) return b
+        return null
+    }
+
     private fun solidAt(x: Float, y: Float, z: Float): Boolean {
         if (x < 0.05f || z < 0.05f || x > world.W - 0.05f || z > world.D - 0.05f) return true
         for (b in world.near(x, z)) {
@@ -3291,15 +3368,25 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val nz = b.z + b.vz * dt
             if (ny <= 0.01f || solidAt(nx, ny, nz)) {
                 b.stuck = true
-                if (ny <= 0.01f) b.y = 0.012f
-                b.size = 0.05f + Random.nextFloat() * 0.08f
-                b.life = min(b.life + 6f, 12f)
+                b.nx = 0f; b.ny = 1f; b.nz = 0f
+                if (ny <= 0.01f) { b.x = nx; b.z = nz; b.y = 0f }
+                else {
+                    val k = near(nx, ny, nz)
+                    // Görünmeyen çarpışma kutusunda leke havada kalırdı
+                    if (k == null || k.color == 0 && k.mat == Mat.PLAIN) { b.life = 0f; continue }
+                    if (b.y >= k.y1) b.y = k.y1
+                    else if (b.x < k.x0) { b.x = k.x0; b.nx = -1f; b.ny = 0f } else if (b.x > k.x1) { b.x = k.x1; b.nx = 1f; b.ny = 0f }
+                    else if (b.z < k.z0) { b.z = k.z0; b.nz = -1f; b.ny = 0f } else if (b.z > k.z1) { b.z = k.z1; b.nz = 1f; b.ny = 0f }
+                    else { b.life = 0f; continue }
+                }
+                b.size = 0.025f + Random.nextFloat() * 0.055f
+                b.life = 14f + Random.nextFloat() * 8f
             } else {
                 b.x = nx; b.y = ny; b.z = nz
             }
         }
         bloods.removeAll { it.life <= 0f }
-        if (bloods.size > 90) bloods.subList(0, bloods.size - 90).clear()
+        if (bloods.size > 110) bloods.subList(0, bloods.size - 110).clear()
         // El bombaları: sekerek yuvarlanır, süresi dolunca patlar
         if (phase != LIVE && phase != ROUND_END) return
         val it = grenades.iterator()
@@ -3444,17 +3531,37 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         }
     }
 
-    /** Vurulan yerden kan sıçrar (merminin geliş yönünde). */
+    /** Vurulan yerden kan sıçrar: ince pus ve merminin gittiği yöne uçan damlalar. */
     private fun bleed(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float, n: Int) {
+        fx.mist(x, y, z, dx, dy, dz, if (n > 6) 1.4f else 1f)
         repeat(n) {
-            val s = 1.5f + Random.nextFloat() * 3f
+            val s = 1.2f + Random.nextFloat() * 3.2f
             bloods.add(Blood(
                 x, y, z,
-                dx * s + (Random.nextFloat() - 0.5f) * 2.2f,
-                dy * s + Random.nextFloat() * 1.8f,
-                dz * s + (Random.nextFloat() - 0.5f) * 2.2f
-            ).also { it.size = 0.02f + Random.nextFloat() * 0.025f })
+                dx * s + (Random.nextFloat() - 0.5f) * 1.8f,
+                dy * s + Random.nextFloat() * 1.5f,
+                dz * s + (Random.nextFloat() - 0.5f) * 1.8f
+            ).also { it.size = 0.007f + Random.nextFloat() * 0.009f })
         }
+    }
+
+    /** Merminin çıktığı yanda, arkadaki duvara ya da yere saçılan kan. */
+    private fun spatter(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float, k: Float) {
+        if (Random.nextFloat() > 0.6f * k) return
+        val a = dy - 0.18f
+        val l = sqrt(dx * dx + a * a + dz * dz)
+        if (!world.raycast(x, y, z, dx / l, a / l, dz / l, 2.6f, camHit)) return
+        val b = camHit.box
+        if (b != null && b.color == 0 && b.mat == Mat.PLAIN) return
+        val s = Blood(x + dx / l * camHit.t, y + a / l * camHit.t, z + dz / l * camHit.t, 0f, 0f, 0f)
+        s.stuck = true
+        s.nx = camHit.nx; s.ny = camHit.ny; s.nz = camHit.nz
+        s.tile = if (Random.nextBoolean()) Fx.SPRAY else Fx.SPLAT
+        // Saçılma, yerde merminin gittiği yöne uzar
+        if (s.ny > 0.7f) s.rot = atan2(-dz, dx) + (Random.nextFloat() - 0.5f) * 0.5f
+        s.size = (0.14f + 0.09f * camHit.t * Random.nextFloat() + 0.06f) * k
+        s.life = 24f
+        bloods.add(s)
     }
 
     // ================= Paraşüt türü: uçak, gaz, sağlık, yardım sandığı =================
@@ -4545,7 +4652,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val target = if (b.crouchWanted) 1f else 0f
         b.crouch += (target - b.crouch) * min(1f, dt * 8f)
         // Büyük adada çatışmıyorken onlar da koşar
-        val sp = spd * (if (mode == DROP && b.ai?.state != B_FIGHT) 1.25f else 1f) * b.weapon.speed * (1f - 0.55f * b.crouch) * (if (b.blindT > 0f) 0.35f else 1f)
+        val sp = spd * (if (mode == DROP && b.ai?.state != B_FIGHT) 1.25f else 1f) * b.weapon.speed * (1f - 0.55f * b.crouch) * (1f - 0.28f * b.limp) * (if (b.blindT > 0f) 0.35f else 1f)
         b.vx += (mx * sp - b.vx) * min(1f, 10f * dt)
         b.vz += (mz * sp - b.vz) * min(1f, 10f * dt)
         if (mode == DROP) {

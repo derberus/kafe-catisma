@@ -873,6 +873,16 @@ class HudView(context: Context, private val game: Game) : View(context) {
         small.textSize = 26f
     }
 
+    /** Ekranın kenarındaki kan. */
+    private val edgePic: Bitmap by lazy { files.open("tex/kan_kenar.png").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
+    private val edgePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val edgeRect = RectF()
+    private fun edge(c: Canvas, a: Float) {
+        edgePaint.alpha = (255 * a).toInt().coerceIn(0, 255)
+        edgeRect.set(0f, 0f, vw, 900f)
+        c.drawBitmap(edgePic, null, edgeRect, edgePaint)
+    }
+
     private fun drawPlay(c: Canvas) {
         val p = game.player
         drawTags(c)
@@ -885,8 +895,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Vurulma: ekran kenarları kızarır, saldırganın yönünde ok
         if (game.hurtT > 0f && game.gasIn <= 0f) {
             val a = (game.hurtT / 0.6f).coerceIn(0f, 1f)
-            fill.color = Color.argb((110 * a).toInt(), 200, 0, 0)
-            c.drawRect(0f, 0f, vw, 900f, fill)
+            edge(c, 0.85f * a)
             val ang = game.hurtAngle
             c.save()
             c.translate(vw / 2f, 450f)
@@ -900,10 +909,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawPath(path, fill)
             c.restore()
         }
-        if (p.hp in 0.1f..30f) {
-            fill.color = Color.argb(50, 160, 0, 0)
-            c.drawRect(0f, 0f, vw, 900f, fill)
-        }
+        if (p.hp in 0.1f..55f && game.gasIn <= 0f) edge(c, ((55f - p.hp) / 55f) * (0.62f + 0.38f * game.beat))
 
         // Sisin içinde göz gözü görmez; flaş ekranı beyaza boğar, düğmeler görünür kalır
         if (game.smokeIn > 0.01f) c.drawColor(Color.argb((game.smokeIn * 250).toInt(), 190, 193, 195))

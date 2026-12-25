@@ -57,6 +57,7 @@ class Sounds(context: Context) {
     private val tickId: Int
     private val dingId: Int
     private val hurtId: Int
+    private val heartId: Int
     private val gruntIds: IntArray
     private val deathId: Int
     private val fleshId: Int
@@ -169,6 +170,7 @@ class Sounds(context: Context) {
         beepId = load(dir, "beep.wav", synthBeep())
         dingId = load(dir, "ding.wav", synthDing())
         hurtId = load(dir, "hurt.wav", synthHurt())
+        heartId = load(dir, "kalp.wav", synthHeart())
         gruntIds = IntArray(3) { load(dir, "grunt_$it.wav", synthGrunt(300 + it, false)) }
         deathId = load(dir, "death.wav", synthGrunt(310, true))
         fleshId = load(dir, "flesh.wav", synthFlesh())
@@ -344,6 +346,21 @@ class Sounds(context: Context) {
         pool.play(clinkId, v, v, 1, 0, 0.9f + Random.nextFloat() * 0.25f)
     }
 
+    fun heart(volume: Float) { val v = volume.coerceIn(0f, 1f); pool.play(heartId, v, v, 1, 0, 1f) }
+    /** Kalp atışı: iki boğuk vuruş. */
+    private fun synthHeart(): FloatArray {
+        val a = FloatArray((sr * 0.42f).toInt())
+        for (k in 0..1) {
+            val s = (sr * (if (k == 0) 0f else 0.17f)).toInt()
+            for (i in s until a.size) {
+                val t = (i - s) / sr.toFloat()
+                val e = min(1f, t / 0.008f) * kotlin.math.exp(-t * 26f)
+                val f = 62f + 46f * kotlin.math.exp(-t * 30f)
+                a[i] += e * (kotlin.math.sin(6.2832f * f * t) + 0.35f * kotlin.math.sin(6.2832f * f * 2f * t)) * (if (k == 0) 0.72f else 0.55f)
+            }
+        }
+        return a
+    }
     fun hurt() { pool.play(hurtId, 1f, 1f, 2, 0, 0.9f + Random.nextFloat() * 0.2f) }
     fun reloadSound(rate: Float) {
         magOut(rate)
