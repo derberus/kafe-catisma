@@ -179,7 +179,7 @@ class Sounds(context: Context) {
         lmgId = load(dir, "lmg.wav", synthShot(61, 1.2f, 200f, 10f, 4.5f, 32.0, 130.0, 5.0, 1.0f, 1.0f, 0.95f, 1.2f, 2.7f))
         planeId = load(dir, "ucak.wav", synthPlane())
         windId = load(dir, "ruzgar.wav", synthWind())
-        chuteId = load(dir, "parasut.wav", synthChute())
+        chuteId = pool.load(context, R.raw.s_parasut, 1)
         punchIds = IntArray(2) { load(dir, "yumruk_$it.wav", synthPunch(80 + it)) }
         punchHitId = load(dir, "yumruk_et.wav", synthPunchHit())
         killId = load(dir, "oldurdun.wav", synthKill())
@@ -190,6 +190,12 @@ class Sounds(context: Context) {
     /** Uçak ve rüzgâr kısa parçalar hâlinde art arda çalınır; uçları yumuşaktır, birbirine karışır. */
     fun plane(volume: Float) { pool.play(planeId, volume, volume, 1, 0, 1f) }
     fun wind(volume: Float) { pool.play(windId, volume, volume, 1, 0, 0.92f + Random.nextFloat() * 0.16f) }
+    // Gerçek branda kaydından (araclar/build_gercek.py; Huggy13ear, CC BY 4.0): gergin paraşüt bezi ve yere sürtünen üniforma
+    private val canopyIds = intArrayOf(pool.load(context, R.raw.s_branda_1, 1), pool.load(context, R.raw.s_branda_2, 1), pool.load(context, R.raw.s_branda_3, 1))
+    private val crawlIds = intArrayOf(pool.load(context, R.raw.s_surun_1, 1), pool.load(context, R.raw.s_surun_2, 1), pool.load(context, R.raw.s_surun_3, 1))
+    private var canopyN = 0
+    fun canopy(volume: Float) { canopyN++; pool.play(canopyIds[canopyN % 3], volume, volume, 1, 0, 0.94f + Random.nextFloat() * 0.12f) }
+    fun crawl(volume: Float) { pool.play(crawlIds[Random.nextInt(3)], volume, volume, 1, 0, 0.9f + Random.nextFloat() * 0.2f) }
     fun chute(volume: Float) { pool.play(chuteId, volume, volume, 2, 0, 1f) }
     /** Yumruk: kolun hışırtısı ya da tok darbe. */
     fun punch(hit: Boolean) {
@@ -871,15 +877,6 @@ class Sounds(context: Context) {
         swish(out, 0.05f, 0.30f, 0.28f, rnd)
         hit(out, 0.20f, floatArrayOf(900f, 1450f), 55f, 0.5f, 0.16f, rnd)
         hit(out, 0.29f, floatArrayOf(760f, 1300f), 55f, 0.5f, 0.12f, rnd)
-        return normalize(out, 1.6f)
-    }
-
-    private fun synthChute(): FloatArray {
-        val out = FloatArray((0.95f * sr).toInt())
-        val rnd = Random(73)
-        for (k in 0..4) swish(out, k * 0.07f, 0.13f, 0.5f + k * 0.12f, rnd)
-        hit(out, 0.40f, floatArrayOf(62f, 95f, 140f), 11f, 1.1f, 1.5f, rnd)
-        swish(out, 0.44f, 0.45f, 0.8f, rnd)
         return normalize(out, 1.6f)
     }
 

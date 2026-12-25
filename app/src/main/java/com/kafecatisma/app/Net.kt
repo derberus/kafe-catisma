@@ -609,7 +609,7 @@ class NetState {
         nid = f.nid
         life = f.life and 255
         flags = (if (f.onGround) GROUND else 0) or (if (f.hop) HOP else 0) or (if (f.crouchWanted) CROUCH else 0) or (if (f.reloadT > 0f) RELOAD else 0) or
-            (if (f.protT > 0f) PROT else 0) or (if (using) USE else 0)
+            (if (f.protT > 0f) PROT else 0) or (if (using) USE else 0) or (if (f.proneWanted) PRONE else 0)
         air = f.air
         v[0] = f.x; v[1] = f.y; v[2] = f.z; v[3] = f.yaw; v[4] = f.pitch; v[5] = f.vx; v[6] = f.vy; v[7] = f.vz
         slot = f.slot
@@ -653,6 +653,7 @@ class NetState {
         const val RELOAD = 8
         const val PROT = 16
         const val USE = 32
+        const val PRONE = 64
 
         /** Bozuk sayı oyunu bozmasın. */
         fun num(x: Float) = if (x.isNaN() || x.isInfinite()) 0f else x.coerceIn(-2000f, 2000f)

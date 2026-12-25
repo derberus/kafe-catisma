@@ -1,0 +1,45 @@
+# Gerçek kayıtlardan oyun sesleri: paraşüt bezi (branda) ve iğne.
+# Kaynaklar (freesound.org, mp3 önizleme): 138981 "tarp flapping" Huggy13ear (CC BY 4.0, adı NASIL OYNANIR sayfasında yazar);
+# 465495 "syringe" taure, 856236 "Syringe with Air" RICHERlandTV, 458424 "Syringe plunger multiple pop" Coniela (hepsi CC0).
+# Kullanım: python -I build_gercek.py <kaynaklar/ses_freesound> <res/raw>
+import sys, subprocess, numpy as np
+from scipy.signal import butter, sosfiltfilt, resample
+SRC, RAW = sys.argv[1:3]; SR = 44100; r = np.random.default_rng(7)
+def oku(ad): return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', f'{SRC}/{ad}.mp3', '-ac', '1', '-ar', str(SR), '-f', 's16le', '-'], capture_output=True, check=True).stdout, '<i2') / 32768.
+def suz(a, lo=None, hi=None, n=2):
+    if lo: a = sosfiltfilt(butter(n, lo, 'high', fs=SR, output='sos'), a)
+    if hi: a = sosfiltfilt(butter(n, hi, 'low', fs=SR, output='sos'), a)
+    return a
+bir = lambda a: a / (np.abs(a).max() + 1e-9)
+def kes(x, a, b, gir=.006, cik=.03):
+    y = x[int(a * SR):int(b * SR)].copy(); g, c = int(gir * SR), int(cik * SR); y[:g] *= np.linspace(0, 1, g); y[-c:] *= np.linspace(1, 0, c) ** 1.5; return y
+def hiz(a, k): return resample(a, int(len(a) / k))      # k < 1: yavaş ve kalın
+def koy(m, at, a, g=1.): i = int(at * SR); a = a[:max(0, len(m) - i)]; m[i:i + len(a)] += a * g
+def yaz(ad, m, g=.9, sik=1.3):
+    m = bir(np.tanh(sik * bir(m))) * g
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libvorbis', '-q:a', '5', f'{RAW}/{ad}.ogg'], input=(m * 32767).astype('<i2').tobytes(), check=True)
+    w = abs(np.fft.rfft(m)) ** 2; f = np.fft.rfftfreq(len(m), 1 / SR); print(f'{ad:16} {len(m) / SR:.2f} sn, merkez {(w * f).sum() / w.sum():.0f} Hz, rms {np.sqrt((m ** 2).mean()):.2f}')
+def dengeli(a, hedef=.16, pencere=.35):   # kaydın iniş çıkışını yumuşatır
+    k = int(pencere * SR); e = np.sqrt(np.convolve(a ** 2, np.ones(k) / k, 'same')) + 1e-4; return a * np.minimum(hedef / e, 12) ** .6
+B = suz(oku('138981_1394014'), 55); T = lambda n: np.arange(int(n * SR)) / SR
+# Açılış: ipler boşalır, bez hışırtıyla uzar, "GUMP" diye dolar, sonra gergin bez çırpınır
+m = np.zeros(int(2.6 * SR))
+koy(m, 0, bir(suz(kes(B, 9.45, 9.92), 500)) * np.linspace(0, 1, int(9.92 * SR) - int(9.45 * SR)) ** 1.6, .55); koy(m, .0, bir(suz(kes(B, 14.2, 14.7), 900)) * np.linspace(.2, 1, int(.5 * SR))[:len(kes(B, 14.2, 14.7))], .35)
+p = int(np.argmax(np.convolve(np.abs(suz(B, 90, 1500)), np.ones(900) / 900, 'same')) / SR * 1000) / 1000; print('en sert carpma %.2f sn' % p)
+vur = kes(B, max(0, p - .012), p + .45, .002, .3); koy(m, .45, bir(hiz(vur, .55)), 1.); koy(m, .455, bir(hiz(vur, .8)), .7); t = T(.55); koy(m, .45, np.sin(2 * np.pi * (46 * t + 34 * (1 - np.exp(-t * 14)) / 14)) * np.exp(-t * 8.5) * np.clip(t / .006, 0, 1), .75)
+u = kes(B, 10.4, 12.3, .05, 1.1); t = np.arange(len(u)) / SR; koy(m, .53, bir(dengeli(hiz(u, .92))) * np.exp(-np.arange(int(len(u) / .92)) / SR * 1.0), .62)
+yaz('s_parasut', m, .95, 1.6)
+# Süzülürken gerilen bezin çırpınması: uçları iç içe geçen üç parça
+for i, a in enumerate((11.2, 15.6, 20.3), 1): u = bir(dengeli(hiz(kes(B, a, a + 1.75, .28, .45), .9))); yaz(f's_branda_{i}', suz(u, 80, 6500), .8, 1.4)
+# İğne
+C, H, P = oku('465495_2940947'), oku('856236_3450800'), oku('458424_9092070')
+yaz('s_igne_fiske', suz(kes(C, *(lambda q: (q - .004, q + .13))((np.argmax(np.abs(C[int(18.0 * SR):int(18.35 * SR)])) / SR) + 18.0), .001, .06), 250), .6, 1.1)
+m = np.zeros(int(.24 * SR)); koy(m, 0, suz(kes(P, .87, 1.08, .01, .05), 900, n=4), 1.); q = np.argmax(np.abs(C[int(21.3 * SR):int(21.55 * SR)])) / SR + 21.3; koy(m, .13, suz(kes(C, q - .002, q + .07, .001, .04), 500), .8 * np.abs(P).max()); yaz('s_igne_kapak', m, .6)
+# Batma: kumaştan geçen kısa, tok "çıt"
+pp = np.argmax(np.abs(P[int(2.2 * SR):int(2.6 * SR)])) / SR + 2.2; m = np.zeros(int(.30 * SR)); koy(m, 0, bir(suz(hiz(kes(P, pp - .003, pp + .09, .001, .07), .75), None, 2600)), 1.); koy(m, .018, bir(suz(kes(B, 12.0, 12.12, .004, .09), 1200)), .35); yaz('s_igne_bat', m, .85)
+# Enjekte: dar iğneden basınçla giden sıvı "fışşş": hava basma kaydı + gerçek su fışkırması; piston dibe vurunca "tık"
+m = np.zeros(int(1.25 * SR)); a = bir(suz(hiz(kes(H, 6.12, 6.88, .03, .12), .78), 700)); koy(m, .02, a * np.linspace(.75, 1.1, len(a)), .8); s = bir(suz(kes(C, 1.12, 1.72, .05, .2), 900, 9000)); koy(m, .10, hiz(s, .72), .55)
+koy(m, 1.0, bir(suz(kes(P, pp - .002, pp + .05, .001, .04), 500)), .42); yaz('s_igne_bas', m, .85, 1.5)
+m = np.zeros(int(.26 * SR)); koy(m, 0, bir(suz(kes(P, 2.03, 2.17, .02, .04), 500)), .8); koy(m, .11, bir(suz(kes(C, 1.55, 1.68, .005, .1), 1500)), .35); yaz('s_igne_cek', m, .55)
+# Sürünme: üniformanın yere sürtünmesi (branda kaydının kısık, boğuk parçaları)
+for i, a in enumerate((2.55, 5.5, 8.05), 1): u = kes(B, a, a + .42, .09, .22); yaz(f's_surun_{i}', suz(hiz(u, .85), 160, 3200), .6, 1.2)

@@ -11,6 +11,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
+/** Yerde yatanın boyu. */
+const val LOW_H = 0.55f
+
 /** Oyuncu ya da bot: konum, can, silahlar. */
 class Fighter {
     var x = 0f
@@ -25,6 +28,11 @@ class Fighter {
     var hp = 100f
     var crouch = 0f
     var crouchWanted = false
+    /** Yüzükoyun yatma: 0 ayakta/çömelik, 1 yerde. */
+    var prone = 0f
+    var proneWanted = false
+    /** Yatarken bedenin zemin eğimine uyması (çizici). */
+    var lieTilt = 0f
     var money = 800
     var kills = 0
     var deaths = 0
@@ -208,7 +216,7 @@ class Fighter {
     val alive get() = hp > 0f
 
     val weapon: Weapon get() = if (slot == 3) Weapons.fist else if (slot == 2) Weapons.knife else if (slot == 1) primary ?: side else side
-    val height get() = 1.78f - 0.48f * crouch
+    val height get() = (1.78f - 0.48f * crouch).let { it + (LOW_H - it) * prone * prone * (3f - 2f * prone) }
     val eyeY get() = y + height - 0.12f
     val speedNow get() = sqrt(vx * vx + vz * vz)
 
@@ -289,6 +297,7 @@ class Input {
     @Volatile var fire = false
     @Volatile var aim = false
     @Volatile var crouch = false
+    @Volatile var prone = false
     /** Bomba kurma / imha düğmesi basılı mı? */
     @Volatile var use = false
     private val lock = Any()
@@ -559,6 +568,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val SPRINT = 1.16f
         const val SPRINT_FAR = 1.29f
         const val TP_UP = 0.30f
+        /** Sürünme hızı (m/sn; araclar/surunme.py HIZ, Renderer.GAIT_V). */
+        const val CRAWL = 0.95f
         const val TP_SIDE = 0.58f
         const val TP_BACK = 4.0f
         const val THROW_OUT = 0.20f
@@ -1052,6 +1063,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         aiming = false
         input.aim = false
         input.crouch = false
+        input.prone = false
         input.fire = false
         input.use = false
         useT = 0f
@@ -1091,6 +1103,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.hp = 100f
         f.crouch = 0f
         f.crouchWanted = false
+        f.prone = 0f
+        f.proneWanted = false
         f.reloadT = 0f
         f.reloadStage = 0
         f.flash = 0f
@@ -1797,7 +1811,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c == Input.CANCEL_NADE -> cancelNade()
             c == Input.PICK -> if (nearCrate) openCrate(player) else takeDrop()
             c == Input.RELOAD -> if (!nadeOut && player.healT <= 0f) startReload(player)
-            c == Input.JUMP -> if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false; player.hop = true }
+            c == Input.JUMP -> if (input.prone || player.prone > 0.1f) { input.prone = false; input.crouch = false } else if (player.onGround && phase == LIVE) { player.vy = 4.3f; player.onGround = false; player.hop = true }
             c == Input.SWAP -> { cancelNade(); swap(player) }
             c == Input.SLOT_PRIMARY -> { cancelNade(); select(player, 1) }
             c == Input.SLOT_PISTOL -> { cancelNade(); select(player, 0) }
@@ -1996,6 +2010,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         useT += dt
         useSound(p, before, useT, plant)
         useFrac = min(1f, useT / need)
+        input.prone = false
+        p.proneWanted = false
         p.crouchWanted = true
         move(p, 0f, 0f, dt, 0f)
         tickWeapon(p, dt)
@@ -2322,7 +2338,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         p.pitch -= back
         recoilView -= back
 
-        p.crouchWanted = input.crouch
+        // Üstü alçaksa doğrulamaz: masanın, aracın altında yatık ya da çömelik kalır
+        if (p.prone > 0.5f && !input.prone && world.blocked(p.x, p.z, R - 0.02f, p.y + LOW_H, p.y + 1.28f)) { input.prone = true; showMsg("Burada kalkamazsın") }
+        if (p.crouch > 0.5f && !input.crouch && !input.prone && world.blocked(p.x, p.z, R - 0.02f, p.y + 1.31f, p.y + 1.76f)) input.crouch = true
+        // İlk yardım için dizlerinin üstüne kalkar, bitince kendiliğinden yeniden yatar
+        p.proneWanted = input.prone && p.onGround && p.healT <= 0f
+        p.crouchWanted = input.crouch || input.prone || p.prone > 0.05f
         if (nadeOut) input.aim = false
         // Kartal'da kurma kolu çekilirken dürbüne bakılmaz; basılıysa kurma bitince açılır
         if (p.melee) input.aim = false
@@ -2334,7 +2355,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         rush = if (dash) min(1f, rush + dt / 0.5f) else max(0f, rush - dt / 0.2f)
         val pace = if (!input.run) (if (aiming || p.crouch > 0.5f) 0.75f else WALK) else 1f + ((if (mode == DROP) SPRINT_FAR else SPRINT) - 1f) * rush
         // Silahın ağırlığı tam koşuda daha az yavaşlatır
-        move(p, input.moveX, input.moveY, dt, (p.weapon.speed + (1f - p.weapon.speed) * 0.5f * rush) * pace * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
+        // Yatarken nişan alan, ateş eden ya da bomba tutan yerinde durur
+        val hold = p.prone > 0.4f && (aiming || input.fire && !p.melee || nadeOut || throwT > 0f)
+        move(p, if (hold) 0f else input.moveX, if (hold) 0f else input.moveY, dt, (p.weapon.speed + (1f - p.weapon.speed) * 0.5f * rush) * pace * (if (aiming) 0.6f else 1f) * (if (p.healT > 0f) 0.5f else 1f))
         // Ayak sesi
         if (p.onGround && p.speedNow > 1f && p.crouch < 0.5f) {
             p.stepDist += p.speedNow * dt
@@ -2344,7 +2367,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 sounds.step(if (fast) 0.32f else 0.13f)
             }
         }
-        bob += p.speedNow * dt * 1.9f
+        crawlSound(p, dt)
+        bob += p.speedNow * dt * (if (p.prone > 0.5f) 4.4f else 1.9f)
 
         tickWeapon(p, dt)
         if (throwT > 0f) throwT -= dt
@@ -2514,11 +2538,44 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         var wz = rz * mx + fz * -my
         val len = sqrt(wx * wx + wz * wz)
         if (len > 1f) { wx /= len; wz /= len }
-        val spd = 4.3f * speedMul * (1f - 0.55f * f.crouch) * (1f - 0.28f * f.limp)
+        var spd = 4.3f * speedMul * (1f - 0.55f * f.crouch) * (1f - 0.28f * f.limp)
+        lie(f, dt)
+        // Sürünürken hız silaha bağlı değildir; yatıp kalkarken neredeyse durur
+        if (f.prone > 0f) spd += (CRAWL * (1f - 0.28f * f.limp) * (if (f.prone > 0.95f) 1f else 0.5f) - spd) * min(1f, f.prone * 2.5f)
         val acc = if (f.onGround) 14f else 3f
         f.vx += (wx * spd - f.vx) * min(1f, acc * dt)
         f.vz += (wz * spd - f.vz) * min(1f, acc * dt)
         moveBody(f, dt)
+        if (f.prone > 0.3f) legRoom(f, dt)
+    }
+
+    /** Yere yatış ve kalkış: ikisi de yarım saniyeden biraz uzun sürer. */
+    private fun lie(f: Fighter, dt: Float) {
+        f.prone = if (f.proneWanted) min(1f, f.prone + dt / 0.62f) else max(0f, f.prone - dt / 0.55f)
+    }
+
+    /** Yatanın bacakları duvara girmesin: arkası kapalıysa gövde öne kayar. */
+    private fun legRoom(f: Fighter, dt: Float) {
+        val bx = -sin(f.yaw)
+        val bz = cos(f.yaw)
+        val len = 1.3f * f.prone
+        for (k in 1..3) {
+            val d = len * k / 3f
+            if (!world.blocked(f.x + bx * d, f.z + bz * d, 0.13f, f.y - 0.2f, f.y + 0.4f)) continue
+            val s = min(dt * 2.6f, 0.08f)
+            if (!world.blocked(f.x - bx * s, f.z - bz * s, R, f.y, f.y + f.height)) { f.x -= bx * s; f.z -= bz * s }
+            return
+        }
+    }
+
+    /** Üniformanın yere sürtünmesi: her çekişte bir. */
+    private fun crawlSound(f: Fighter, dt: Float) {
+        if (f.prone < 0.9f || f.speedNow < 0.3f) return
+        f.stepDist += f.speedNow * dt
+        if (f.stepDist < 0.36f) return
+        f.stepDist = 0f
+        val v = if (f === player) 0.42f else 0.4f * (1f - earDist(f.x, f.z) / 9f)
+        if (v > 0.03f) sounds.crawl(v)
     }
 
     private fun moveBody(f: Fighter, dt: Float) {
@@ -2566,7 +2623,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val moveK = (f.speedNow / 4.3f).coerceIn(0f, 1f)
         var s = w.spread + w.moveSpread * moveK + f.spreadHeat * (if (w.auto) 0.35f else 0.6f)
         if (!f.onGround) s += 6f
-        s *= 1f - 0.3f * f.crouch
+        s *= (1f - 0.3f * f.crouch) * (1f - 0.35f * f.prone)
         // Nişanda mermi arpacığın gösterdiği yere gider (pompalının saçması yine dağılır)
         if (f === player && aiming) s *= if (w.scope) (if (optic(f) >= 0) 0.01f else 0.06f) else if (optic(f) >= 1) 0.05f else if (w.pellets > 1) 0.7f else 0.08f
         return s
@@ -2648,7 +2705,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             buzz((9f + w.kick * 7f).toInt(), (55f + w.kick * 42f).toInt())
             gunKick = 1f
             kickSide = Random.nextFloat() * 2f - 1f
-            val kick = Math.toRadians(w.kick.toDouble()).toFloat() * (0.7f + Random.nextFloat() * 0.5f) * (if (aiming && w.scope) 0.5f else 1f)
+            val kick = Math.toRadians(w.kick.toDouble()).toFloat() * (0.7f + Random.nextFloat() * 0.5f) * (if (aiming && w.scope) 0.5f else 1f) * (1f - 0.55f * player.prone) // yerde yatan silahı dirseğine dayar: yarıdan az seker
             player.pitch = (player.pitch + kick).coerceIn(-1.45f, 1.45f)
             recoilView += kick * 0.6f
             // Taramada namlu hep aynı biçimde gezinir: önce bir yana, sonra öbür yana kayar
@@ -2712,6 +2769,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
      * Işın bir gövdeye çarpıyor mu? 0 yok, 1 bacak, 2 gövde, 3 kafa. lastBodyT: mesafe.
      */
     private fun hitBody(f: Fighter, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxT: Float): Int {
+        if (f.prone > 0.5f) return hitLying(f, ox, oy, oz, dx, dy, dz, maxT)
         val h = f.height
         var best = maxT
         var part = 0
@@ -2721,6 +2779,27 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         t = rayAabb(ox, oy, oz, dx, dy, dz, f.x - 0.25f, f.y + h * 0.5f, f.z - 0.25f, f.x + 0.25f, f.y + h - 0.28f, f.z + 0.25f)
         if (t in 0f..best) { best = t; part = 2 }
         t = rayAabb(ox, oy, oz, dx, dy, dz, f.x - 0.2f, f.y, f.z - 0.2f, f.x + 0.2f, f.y + h * 0.5f, f.z + 0.2f)
+        if (t in 0f..best) { best = t; part = 1 }
+        lastBodyT = best
+        return part
+    }
+
+    /** Yerde yatan: ışın gövdenin eksenlerine çevrilir; baş önde, gövde ve bacaklar arkada uzanır. */
+    private fun hitLying(f: Fighter, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxT: Float): Int {
+        val c = cos(f.yaw)
+        val s = sin(f.yaw)
+        val px = (ox - f.x) * c + (oz - f.z) * s
+        val pz = -(ox - f.x) * s + (oz - f.z) * c
+        val py = oy - f.y
+        val qx = dx * c + dz * s
+        val qz = -dx * s + dz * c
+        var best = maxT
+        var part = 0
+        var t = rayAabb(px, py, pz, qx, dy, qz, -0.14f, 0.27f, -0.24f, 0.14f, 0.55f, 0.05f)
+        if (t in 0f..best) { best = t; part = 3 }
+        t = rayAabb(px, py, pz, qx, dy, qz, -0.28f, 0f, -0.12f, 0.28f, 0.40f, 0.62f)
+        if (t in 0f..best) { best = t; part = 2 }
+        t = rayAabb(px, py, pz, qx, dy, qz, -0.34f, 0f, 0.62f, 0.34f, 0.24f, 1.35f)
         if (t in 0f..best) { best = t; part = 1 }
         lastBodyT = best
         return part
@@ -3585,6 +3664,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     @Volatile var medNoteT = 0f
     private var camR = 0f
     private var camUp = 0f
+    private var canopySound = 0f
     private var windSound = 0f
 
     private fun shore(f: Fighter) {
@@ -3715,7 +3795,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             f.vy = 0f
             f.airYaw = lift.yaw
             f.leanVF = 160f
-            if (f === player) { sounds.wind(0.8f); windSound = 0.7f; showMsg("Yönünü yürüme düğmesiyle ver") }
+            if (f === player) { canopySound = 0f; sounds.wind(0.8f); windSound = 0.7f; showMsg("Yönünü yürüme düğmesiyle ver") }
         } else if (f.air == Hava.FALLING) openChute(f)
     }
 
@@ -3863,6 +3943,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             triggerHeld = true
             input.aim = false
             input.crouch = false
+            input.prone = false
             f.cooldown = 0.5f
             f.pumping = false
             shake = max(shake, 0.35f + 0.35f * hard)
@@ -3920,6 +4001,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         input.fire = false
         input.aim = false
         aiming = false
+        // Açık paraşütte gergin bezin çırpınması
+        canopySound -= dt
+        if (p.air == Hava.CHUTE && canopySound <= 0f && p.open > 0.6f) {
+            canopySound = 1.25f
+            sounds.canopy(0.34f + 0.4f * max(p.dive * 0.8f, min(1f, abs(p.yawV)) * 0.8f))
+        }
         windSound -= dt
         if (p.air != Hava.IN_PLANE && p.air != Hava.GROUND && windSound <= 0f) {
             windSound = 0.75f
@@ -5125,6 +5212,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.onGround = s.has(NetState.GROUND)
         f.hop = s.has(NetState.HOP)
         f.crouchWanted = s.has(NetState.CROUCH)
+        f.proneWanted = s.has(NetState.PRONE)
         // Havadan yere, uçaktan paraşüte geçişler
         if (s.air == Hava.GROUND && f.air > 0) {
             f.air = Hava.GROUND
@@ -5166,12 +5254,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         f.yaw += angDiff(f.tyaw, f.yaw) * k
         f.pitch += (f.tpitch - f.pitch) * k
         f.crouch += ((if (f.crouchWanted) 1f else 0f) - f.crouch) * min(1f, dt * 10f)
+        lie(f, dt)
         // Uzun süre haber yoksa yerinde durur
         if (f.tAge > 0.4f) { f.vx = 0f; f.vz = 0f }
         if (f.air > 0) return
         if (f.landT > 0f) { f.landT = max(0f, f.landT - dt); return }
         tickWeapon(f, dt)
         if (bomb.user === f) useSound(f, bomb.useT, bomb.useT + dt, bomb.state == Bomb.CARRIED)
+        crawlSound(f, dt)
         if (f.speedNow > 2.2f && f.crouch < 0.5f && f.onGround) {
             f.stepDist += dist(f.x, f.z, x0, z0)
             if (f.stepDist > 1.5f) { f.stepDist = 0f; val q = earDist(f.x, f.z); if (q < 20f) sounds.step((1f - q / 20f) * 0.9f) }

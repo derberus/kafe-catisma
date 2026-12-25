@@ -32,6 +32,8 @@ class Sounds {
     fun casing(volume: Float, rate: Float) {}
     fun hurt() {}
     fun heart(volume: Float) {}
+    fun canopy(volume: Float) {}
+    fun crawl(volume: Float) {}
     fun say(what: Int, volume: Float, rate: Float) { said.merge(what, 1, Int::plus) }
     fun plane(volume: Float) { said.merge(70, 1, Int::plus) }
     fun wind(volume: Float) { said.merge(71, 1, Int::plus) }

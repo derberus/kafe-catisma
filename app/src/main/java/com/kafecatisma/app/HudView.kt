@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -156,6 +157,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bFire2 = Btn("ates2", "2. ateş", 62f)
     private val bAim = Btn("nisan", "Nişan", 58f)
     private val bCrouch = Btn("comel", "Çömel", 54f)
+    private val bProne = Btn("yat", "Yere yat", 54f)
     private val bJump = Btn("zipla", "Zıpla", 58f)
     private val bReload = Btn("doldur", "Doldur", 52f)
     private val bNade = Btn("bomba", "Bomba", 54f)
@@ -190,7 +192,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun bagPic(n: String): Bitmap = bagPics.getOrPut(n) { files.open("canta/$n.png").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -223,9 +225,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
         for (b in ctl) {
             val px = prefs.getFloat("yer_${b.key}_x", -1f)
             val py = prefs.getFloat("yer_${b.key}_y", -1f)
+            // Zıplama eskiden sağ alt köşedeydi: yerini hiç değiştirmemiş olanda köşe yatma düğmesine kalır
+            if (b === bJump && abs(px * vw - vw + 92f) < 6f && abs(py - 815f) < 6f || b === bCrouch && abs(px * vw - vw + 238f) < 6f && abs(py - 830f) < 6f) continue
             if (px >= 0f && py >= 0f) { b.x = px * vw; b.y = py; keepInside(b) }
         }
         // Oyuncu düğmelerini taşıdıysa sonradan eklenenler onların üstüne binmesin: en yakın boş yere geçer
+        freeSpot(bProne)
         freeSpot(bUse)
         freeSpot(bKnife)
         freeSpot(bPick)
@@ -367,8 +372,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bCancel, 290f, 432f)
         put(bUse, vw - 425f, 420f)
         put(bPick, vw - 560f, 505f)
-        put(bJump, vw - 92f, 815f)
-        put(bCrouch, vw - 238f, 830f)
+        put(bJump, vw - 70f, 700f)
+        put(bCrouch, vw - 206f, 830f)
+        put(bProne, vw - 74f, 830f)
         put(bJoy, 220f, 650f)
         put(bScore, 300f, 50f)
         put(bSlot1, vw / 2f - 163f, 791f)
@@ -552,7 +558,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 return
             }
             bAim.hit(x, y) -> { input.aim = !input.aim; return }
-            bCrouch.hit(x, y) -> { input.crouch = !input.crouch; return }
+            bCrouch.hit(x, y) -> { if (input.prone) { input.prone = false; input.crouch = true } else input.crouch = !input.crouch; return }
+            bProne.hit(x, y) -> { input.prone = !input.prone; input.crouch = false; return }
             bJump.hit(x, y) -> { input.commands.add(Input.JUMP); return }
             bReload.hit(x, y) -> { input.commands.add(Input.RELOAD); return }
             bNade.hit(x, y) -> { input.commands.add(Input.GRENADE); return }
@@ -1765,6 +1772,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         }
         roundBtn(c, bCrouch, input.crouch)
         sprite(c, "comel", bCrouch.x, bCrouch.y, 54f) { iconCrouch(it, 0f, 0f, 32f) }
+        roundBtn(c, bProne, input.prone)
+        sprite(c, "yat", bProne.x, bProne.y, 54f) { iconProne(it, 0f, 0f, 32f) }
         roundBtn(c, bJump, false)
         sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
         if (nade) drawNade(c)
@@ -2009,6 +2018,26 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.drawPath(p, icon)
         c.drawLine(x - s * 0.15f, y - s * 0.25f, x + s * 0.5f, y - s * 0.2f, icon) // kol
         c.drawLine(x - s * 0.3f, y + s * 0.15f, x - s * 0.5f, y + s * 0.75f, icon)
+    }
+
+    /** Yerde silahıyla sürünen insan. */
+    private fun iconProne(c: Canvas, x: Float, y: Float, s: Float) {
+        icon.strokeWidth = 6f
+        icon.color = Color.WHITE
+        fill.color = Color.WHITE
+        c.drawCircle(x - s * 0.42f, y - s * 0.22f, s * 0.2f, fill)
+        val p = tmpPath.also { it.reset() }
+        p.moveTo(x - s * 0.2f, y + s * 0.02f)    // omuz
+        p.lineTo(x + s * 0.3f, y + s * 0.26f)    // kalça
+        p.lineTo(x + s * 0.62f, y + s * 0.02f)   // öne çekilen diz
+        p.lineTo(x + s * 0.95f, y + s * 0.3f)
+        c.drawPath(p, icon)
+        c.drawLine(x + s * 0.3f, y + s * 0.26f, x + s * 0.95f, y + s * 0.34f, icon)
+        c.drawLine(x - s * 0.2f, y + s * 0.02f, x - s * 0.36f, y + s * 0.34f, icon)   // dirsek yerde
+        c.drawLine(x - s * 0.36f, y + s * 0.34f, x - s * 0.68f, y + s * 0.14f, icon)
+        icon.strokeWidth = 4f
+        c.drawLine(x - s * 0.55f, y + s * 0.10f, x - s * 1.05f, y + s * 0.10f, icon)  // silah
+        c.drawLine(x - s * 0.9f, y + s * 0.52f, x + s * 0.95f, y + s * 0.52f, icon)   // yer
     }
 
     /** Zıplayan insan ve yukarı ok. */

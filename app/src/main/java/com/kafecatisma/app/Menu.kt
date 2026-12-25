@@ -481,7 +481,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             fit(c, q.second, 440f, y + 43f, 28f, vw - 560f, Color.rgb(236, 240, 246))
         }
         // Kaynak gösterme koşulu (CC BY 4.0)
-        fit(c, "Hareket kayıtları: The 100STYLE Dataset - Ian Mason (CC BY 4.0, uyarlandı)  •  CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu", 72f, 876f, 20f, vw - 144f, GREY)
+        fit(c, "Hareket kayıtları: The 100STYLE Dataset - Ian Mason (CC BY 4.0, uyarlandı)  •  CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu  •  Paraşüt sesi: \"tarp flapping\" - Huggy13ear, freesound.org (CC BY 4.0, uyarlandı)", 72f, 876f, 20f, vw - 144f, GREY)
     }
 
     private fun drawExit(c: Canvas) {

@@ -233,6 +233,30 @@ object HudSim {
     }
 }
 /** Askerin dışarıdan görünen duruşları: köşeler dosyaya yazılır, bilgisayarda resme çevrilir. */
+/** Yere yatma: tuşlar, hız, sekme, duvar dibi, alçak yer ve vurulma. */
+private fun yerDene() {
+    val g = Game(Sounds()); g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); repeat(4) { g.update(0.016f) }
+    val p = g.player; val w = g.world; p.air = 0; p.landT = 0f; p.protT = 0f
+    val acik = w.nodes.first { n -> (0 until 16).all { a -> !w.blocked(n[0] + kotlin.math.cos(a * 0.393f) * 2.2f, n[1] + kotlin.math.sin(a * 0.393f) * 2.2f, 0.3f, 0f, 1.8f) } }
+    p.x = acik[0]; p.z = acik[1]; p.y = w.groundAt(p.x, p.z, 0.2f, 0.5f); p.yaw = 0f
+    val gid = mutableListOf<String>(); fun ok(b: Boolean, s: String) { if (!b) gid.add(s) }
+    fun git(n: Int) { repeat(n) { for (f in g.fighters) if (f !== p) { f.x = 3f; f.z = 3f; f.air = 1 }; p.hp = 100f; g.update(0.016f) } }
+    git(10); ok(p.height > 1.7f, "ayakta boy ${p.height}")
+    g.input.prone = true; git(60); ok(p.prone == 1f && p.height < 0.56f, "yatmadi ${p.prone} ${p.height}")
+    val z0 = p.z; g.input.moveY = -1f; g.input.run = true; git(63); val yol = z0 - p.z; ok(yol in 0.7f..1.05f, "surunme yolu $yol")
+    g.input.moveY = 0f; g.input.run = false; g.input.commands.add(Input.JUMP); git(80); ok(p.prone == 0f && p.height > 1.7f && p.onGround, "kalkmadi ${p.prone} ${p.height}")
+    // Sekme: aynı atış sayısında ayakta ve yatarken namlunun tırmanışı
+    fun tara(yat: Boolean): Float { g.input.prone = yat; p.primary = Weapons.byId(2); p.slot = 1; p.held = p.weapon; p.drawT = -1f; p.mag[1] = 30; p.reserve[1] = 90; git(70); p.pitch = 0f; p.drawT = -1f; g.input.fire = true; git(60); g.input.fire = false; val r = p.pitch; git(60); return r }
+    val a = tara(false); val b = tara(true); ok(a > 0.05f && b in a * 0.2f..a * 0.6f, "sekme ayakta=$a yatarken=$b")
+    // Duvar dibinde yatınca bacaklar duvarda kalmaz
+    var deneme = 0; var kotu = 0
+    for (n in w.nodes) { for (q in 0 until 4) { val yw = q * 1.5708f; val bx = -kotlin.math.sin(yw); val bz = kotlin.math.cos(yw)
+        if (deneme >= 25 || !w.blocked(n[0] + bx * 0.8f, n[1] + bz * 0.8f, 0.13f, 0.3f, 0.45f) || w.blocked(n[0] - bx * 1.2f, n[1] - bz * 1.2f, 0.32f, 0.1f, 1.7f) || w.blocked(n[0], n[1], 0.32f, 0.1f, 1.7f)) continue
+        deneme++; g.input.prone = false; p.prone = 0f; p.x = n[0]; p.z = n[1]; p.y = w.groundAt(p.x, p.z, 0.2f, 0.5f); p.yaw = yw; git(3); g.input.prone = true; git(90)
+        if ((1..3).any { k -> w.blocked(p.x + bx * 1.3f * k / 3f, p.z + bz * 1.3f * k / 3f, 0.13f, p.y - 0.2f, p.y + 0.4f) }) kotu++ } }
+    ok(deneme > 3 && kotu <= deneme / 8, "duvar dibi $kotu/$deneme")
+    println("DBG yerde ${if (gid.isEmpty()) "tamam" else "HATA " + gid} yol=%.2f sekme %.3f -> %.3f duvar %d/%d".format(yol, a, b, kotu, deneme))
+}
 private fun durusDump() {
     val sk = ModelLoader.loadSkn(Context(), "soldier"); val g = Game(Sounds()); val p = g.player; val d = Durus(sk, g)
     g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY); g.thirdPerson = false; repeat(4) { g.update(0.016f) }; p.air = 0; p.landT = 0f
@@ -263,6 +287,12 @@ private fun durusDump() {
     p.pumping = false; p.rack = true; p.primary = Weapons.byId(2); p.drawT = p.inT + 0.40f * Game.rackLen(p.weapon); save("kurma2", "idle_r"); for ((id, k) in listOf(1 to "idle_m", 8 to "idle_m", 9 to "idle_r")) { p.primary = Weapons.byId(id); p.drawT = p.inT + 0.40f * Game.rackLen(p.weapon); save("kurma$id", k) }; p.drawT = -1f; p.rack = false
     p.cooldown = 0f; p.primary = Weapons.byId(2); p.jolt = 1f; save("tepme", "idle_r"); p.jolt = 0f
     p.limp = 1f; p.vx = 1.4f; p.clip = "walk_r"; for (i in 0..3) { p.animT = sk.clips["walk_r"]!!.duration * i / 4f; save("topal$i", "walk_r", p.animT) }; p.limp = 0f; p.vx = 0f; p.clip = ""; p.animT = 0f
+    // Yere yatma, sürünme; yatarken şarjör, kurma, bomba
+    p.crouch = 1f; p.prone = 1f; p.primary = Weapons.byId(2)
+    save("yer", "prone_r"); for (i in 0..3) { p.clip = "crawl_r"; save("surun$i", "crawl_r", sk.clips["crawl_r"]!!.duration * i / 4f) }; p.clip = ""
+    p.reloadT = p.weapon.reload * 0.66f; save("yerdol", "prone_r"); p.reloadT = 0f; p.rack = true; p.drawT = p.inT + 0.40f * Game.rackLen(p.weapon); save("yerkur", "prone_r"); p.drawT = -1f; p.rack = false
+    g.nadeOut = true; g.cookT = 5f; save("yerbomba", "prone_r"); g.nadeOut = false; g.cookT = -1f
+    p.prone = 0f; p.crouch = 0f
     // Fizikle yığılma: her yönden, değişik duruşlardan; açık yerde
     val w = g.world; val o = w.nodes.first { n -> (0 until 16).all { a -> !w.blocked(n[0] + kotlin.math.cos(a * 0.393f) * 2.2f, n[1] + kotlin.math.sin(a * 0.393f) * 2.2f, 0.3f, 0f, 1.8f) } }; val yer = w.groundAt(o[0], o[1], 0.2f, 0.5f)
     var ms = 0L; var adim = 0; var kotu = 0; var enUst = 0f; var gec = 0f; val r = java.util.Random(3)
@@ -273,9 +303,11 @@ private fun durusDump() {
         val top = (0 until 14).maxOf { b.py(it) } - yer; val low = (0 until 14).minOf { b.py(it) } - yer; enUst = maxOf(enUst, top)
         if (b.mats.any { it.isNaN() } || !b.rest || top > 0.75f || low < -0.02f || kotlin.math.abs(b.x - o[0]) > 4f) { kotu++; println("DBG beden sorun $n $k top=$top low=$low rest=${b.rest}") }
     }
-    dus("on", "idle_r", 0f, 0f, 1f, 1.8f, 0f, 2, 0.3f); dus("kos", "run_r", -4.6f, 0.2f, 1f, 1.8f, 0f, 2, 0.3f); dus("kafa", "idle_r", 0f, 0f, 1f, 1.8f, 0f, 3, 0.05f); dus("yan", "idle_s", 0f, 1f, 0f, 3f, 0.35f, 2, 0.3f); dus("bomba", "idle_r", 0f, 0.8f, 0.6f, 3.4f, 2.6f, 2, 0.05f)
+    dus("on", "idle_r", 0f, 0f, 1f, 1.8f, 0f, 2, 0.3f); dus("kos", "run_r", -4.6f, 0.2f, 1f, 1.8f, 0f, 2, 0.3f); dus("kafa", "idle_r", 0f, 0f, 1f, 1.8f, 0f, 3, 0.05f); dus("yan", "idle_s", 0f, 1f, 0f, 3f, 0.35f, 2, 0.3f); dus("yatan", "prone_r", 0f, 0f, 1f, 1.8f, 0f, 2, 0.3f); dus("bomba", "idle_r", 0f, 0.8f, 0.6f, 3.4f, 2.6f, 2, 0.05f)
     for (i in 0 until 60) { val a = r.nextFloat() * 6.283f; dus("", listOf("idle_r", "run_r", "crouch_r", "jog_s", "idle", "walk_g")[i % 6], if (i % 6 == 1) -4.6f else 0f, kotlin.math.sin(a), kotlin.math.cos(a), 1.5f + r.nextFloat() * 2f, if (i % 5 == 0) 2.6f else 0f, 1 + i % 3, 0.05f + r.nextFloat() * 0.4f) }
-    println("DBG beden ${if (kotu == 0) "tamam" else "HATA $kotu"} 65 dusus, en yuksek nokta %.2f, en gec duran %.1f sn, kare basina %.3f ms".format(enUst, gec, ms / 1e6 / adim))
+    for (i in 0 until 12) { val a = i * 0.5236f; dus("", if (i % 2 == 0) "prone_r" else "crawl_s", 0f, kotlin.math.sin(a), kotlin.math.cos(a), if (i % 3 == 0) 3.4f else 1.8f, if (i % 3 == 0) 2.6f else 0f, 1 + i % 3, 0.2f) }
+    yerDene()
+    println("DBG beden ${if (kotu == 0) "tamam" else "HATA $kotu"} 78 dusus, en yuksek nokta %.2f, en gec duran %.1f sn, kare basina %.3f ms".format(enUst, gec, ms / 1e6 / adim))
     for (k in 0..2) for ((i, q) in listOf(0.15f, 0.30f, 0.50f, 0.66f, 0.85f).withIndex()) { p.healKind = k; p.healT = Hava.MED_TIME[k] * (1f - q); save("ilk$k$i", "idle_r") }; p.healT = 0f; p.healKind = -1
 }
 /** Efektlerin köşe dökümü: gerçek gölgelendiriciyle bilgisayarda resme çevrilir. */

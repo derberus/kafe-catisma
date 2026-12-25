@@ -1345,8 +1345,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (b != null) { drawDisc(b.x, game.world.groundAt(b.x, b.z, 0.1f, b.y - 0.2f) + 0.012f, b.z, 0.62f + 0.22f * min(1f, b.t), 0.5f); return }
         val gy = game.world.groundAt(f.x, f.z, 0.15f, f.y)
         val k = (1f - (f.y - gy) / 2f).coerceIn(0.2f, 1f)
-        val r = if (f.alive) 0.55f else 0.85f
-        drawDisc(f.x, max(gy, 0f) + 0.012f, f.z, r, 0.55f * k)
+        val r = if (f.alive) 0.55f + 0.30f * f.prone else 0.85f
+        drawDisc(f.x - sin(f.yaw) * 0.45f * f.prone, max(gy, 0f) + 0.012f, f.z + cos(f.yaw) * 0.45f * f.prone, r, 0.55f * k)
     }
 
     /** Yerde kenarı yumuşak koyu daire. */
@@ -1862,7 +1862,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val GAIT_V = mapOf(
         "walk" to 1.5f, "walkb" to 1.15f, "walkr" to 0.88f, "walkl" to 0.88f,
         "jog" to 2.9f, "jogb" to 1.95f, "jogr" to 1.65f, "jogl" to 1.65f, "run" to 4.41f, "sprint" to 5.6f,
-        "crouchwalk" to 1.8f, "crouchwalkb" to 1.6f, "crouchwalkr" to 1.4f, "crouchwalkl" to 1.4f
+        "crouchwalk" to 1.8f, "crouchwalkb" to 1.6f, "crouchwalkr" to 1.4f, "crouchwalkl" to 1.4f, "crawl" to Game.CRAWL
     )
     private val SIDE4 = arrayOf("", "r", "b", "l")
 
@@ -1936,7 +1936,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val hold = when (gun.id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; else -> "" }
         val way = if (moving) atan2(f.vx * cos(f.yaw) + f.vz * sin(f.yaw), f.vx * sin(f.yaw) - f.vz * cos(f.yaw)) else 0f
         // Yana ve geriye giderken kendi adımları; çok hızlıysa (ateş ederek koşma) bacaklar döner
-        if (!moving || f.speedNow > (if (f.side4 != 0) 3.0f else 2.7f)) f.side4 = 0
+        val lying = f.prone > 0.03f
+        if (!moving || lying || f.speedNow > (if (f.side4 != 0) 3.0f else 2.7f)) f.side4 = 0
         else {
             val a = wrap(wrap(way) - wrap(f.bodyOff))
             if (abs(wrap(a - wrap(f.side4 * 1.5708f))) > 0.96f) f.side4 = if (abs(a) < 0.7854f) 0 else if (abs(a) > 2.3562f) 2 else if (a > 0f) 1 else 3
@@ -1947,6 +1948,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             f.air == Hava.FALLING -> if (f.dive > 0.45f) "dalis" else "fall"
             f.air == Hava.CHUTE -> if (f.low < 7f) "chute" else "glide"
             f.landT > 0f -> "land"
+            f.prone > 0.97f -> (if (moving) "crawl" else "prone") + hold
+            lying -> "yat$hold"
             f.crouch > 0.5f -> (if (moving) "crouchwalk$sd" else "crouch") + hold
             f.side4 != 0 -> (if (f.speedNow > 1.4f) "jog" else "walk") + sd + hold
             f.speedNow > (if (f.clip.startsWith("sprint")) 4.3f else 4.5f) -> "sprint$hold"
@@ -1992,11 +1995,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         f.pushK += ((if (aimed || aloft) 0f else push) - f.pushK) * min(1f, dt * 6f)
         f.runK += ((if (sprint) 1f else if (moving && !aimed && f.crouch < 0.5f) 0.35f else 0f) - f.runK) * min(1f, dt * 7f)
         // Ateş etmiyor, nişan almıyorsa silah göğsün önünde, namlu yana ve aşağı
-        val slung = !aimed && !menu && !using && f.reloadT <= 0f && !(f.rack && f.drawT > f.inT) && f.slot < 2 && !Durus.healing(f) && !(own && (game.nadeOut || game.throwT > 0f))
+        val slung = !aimed && !menu && !using && f.reloadT <= 0f && !(f.rack && f.drawT > f.inT) && f.slot < 2 && !lying && !Durus.healing(f) && !(own && (game.nadeOut || game.throwT > 0f))
         // Koşarken gövde öne yatar, omuzlar adımla döner, dönüşte içe yatar; dururken yan durur
         val low = f.crouch > 0.5f
         val still = f.healT > 0f || menu || using
-        val be = f.pushK + if (still) 0f else if (sprint) (if (full) 0.64f else 0.52f) else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
+        val be = if (lying) 0f else f.pushK + if (still) 0f else if (sprint) (if (full) 0.64f else 0.52f) else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
         val bd = if (still || !slung) 0f else if (sprint) -0.36f else if (moving) (if (low) 0f else -0.15f) else if (low) 0.20f else 0.42f
         f.bendE += (be - f.bendE) * min(1f, dt * (if (aimed) 16f else 8f))
         f.bendD += (bd - f.bendD) * min(1f, dt * (if (aimed) 16f else 6f))
@@ -2021,7 +2024,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             } else {
                 f.backward = abs(a) > if (f.backward) 1.6f else 1.95f
                 if (f.backward) a -= if (a > 0f) pi else -pi
-                legTarget = a.coerceIn(-1.35f, 1.35f)
+                legTarget = if (lying) 0f else a.coerceIn(-1.35f, 1.35f)
             }
         }
         f.legYaw += (legTarget - f.legYaw) * min(1f, dt * 9f)
@@ -2034,7 +2037,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val a = 0.5f * f.limp
             rate *= (1f + a * f.limpSide * sin(f.animT / (soldier.clips[clipName]?.duration ?: 1f) * 6.2832f)) / sqrt(1f - a * a)
         }
-        f.animT = if (using) game.bomb.useT else if (f.air == 0 && f.landT > 0f) Hava.LAND_T - f.landT else f.animT + dt * rate
+        f.animT = if (using) game.bomb.useT else if (clipName.startsWith("yat")) f.prone else if (f.air == 0 && f.landT > 0f) Hava.LAND_T - f.landT else f.animT + dt * rate
         val clip = soldier.clips[clipName] ?: return
         val loop = f.alive
         soldier.fadeClip = soldier.clips[f.prevClip]
@@ -2098,6 +2101,15 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val run = f.runK
             Matrix.translateM(model, 0, f.x, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f) + 0.42f * f.tuck, f.z)
             Matrix.rotateM(model, 0, -Math.toDegrees((if (aloft) f.airYaw else f.yaw + f.bodyOff).toDouble()).toFloat(), 0f, 1f, 0f)
+            if (lying) {
+                // Yatan beden zeminin eğimine uyar (baş ile ayakların altındaki yükseklik farkı)
+                val s = sin(f.yaw); val c = cos(f.yaw)
+                val hi = game.world.groundAt(f.x + s * 0.2f, f.z - c * 0.2f, 0.1f, f.y)
+                val lo = game.world.groundAt(f.x - s * 1.15f, f.z + c * 1.15f, 0.1f, f.y)
+                val d = lo - hi
+                f.lieTilt += ((if (abs(d) < 0.55f) atan2(d, 1.35f) else 0f) - f.lieTilt) * min(1f, dt * 8f)
+                Matrix.rotateM(model, 0, -Math.toDegrees((f.lieTilt * f.prone).toDouble()).toFloat(), 1f, 0f, 0f)
+            } else f.lieTilt = 0f
             if (run > 0.01f) Matrix.rotateM(model, 0, run * 0.8f * sin(st), 0f, 0f, 1f)
         }
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
@@ -2148,7 +2160,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 if (mc > 0.01f) {
                     // El göğse göre bu kadar gitti; silahın eksenlerine çevrilir
                     val g = soldier.grip
-                    val x = -0.24f * mc; val y = -0.26f * mc; val z = 0.18f * mc
+                    val x = -0.24f * mc; val y = -durus.magY * mc; val z = 0.18f * mc
                     for (i in 0..2) magMat[12 + i] = g[i * 4] * x + g[i * 4 + 1] * y + g[i * 4 + 2] * z
                 }
                 drawGun(gm, vp, mag = if (mc > 0.01f) magMat else null, bolt = if (bz > 0.001f) boltMat else null, hideMag = mc > 0.94f, lod = lodAt(f.x, f.z, 3.5f, 14f), gold = w.gold, own = f === game.player || f === game.menuMan)
@@ -2930,6 +2942,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var dipV = 0f
     private var fallV = 0f
     private var tilt = 0f
+    private var layK = 0f
     private var airTime = 0f
     private var tired = 0f
     private var breathT = 0f
@@ -2948,6 +2961,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (!p.onGround) { fallV = min(fallV, p.vy); airTime += h } else { if (airTime > 0.12f) dipV += (-fallV).coerceIn(0f, 9f) * 2.4f; airTime = 0f; fallV = 0f }
         dipV += (-150f * dipX - 17f * dipV) * h
         dipX = (dipX + dipV * h).coerceIn(-0.5f, 1.4f)
+        layK += ((if (p.prone > 0.05f && (p.prone < 0.95f || p.speedNow > 0.35f) && !game.aiming && p.fireT <= 0f && p.reloadT <= 0f) 1f else 0f) - layK) * min(1f, h * 7f)
         val side = (p.vx * cos(p.yaw) + p.vz * sin(p.yaw)) / 4.3f
         tilt += (side.coerceIn(-1f, 1f) - tilt) * min(1f, h * 7f)
         // Koşunca ve yaralanınca nefes sıklaşır
@@ -2969,7 +2983,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Geri tepme yay gibidir: silah omza çarpar, geçip geri gelir, titreyerek oturur
         val fired = p.flash > lastFlash
         val sh = min(lastDt, 0.033f)
-        if (fired) { recV += 42f * (0.62f + 0.15f * w.kick); rollTo = game.kickSide }
+        if (fired) { recV += 42f * (0.62f + 0.15f * w.kick) * (1f - 0.4f * p.prone); rollTo = game.kickSide }
         recV += (-420f * recX - 26f * recV) * sh
         recX = (recX + recV * sh).coerceIn(-0.4f, 1.9f)
         recRoll += (rollTo * max(0f, recX) - recRoll) * min(1f, sh * 30f)
@@ -3037,8 +3051,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val rk = smooth(runK.coerceIn(0f, 1f))
         // Silahın ağırlığı: bakış dönünce geride kalır, nefesle oynar, yere inince çöker, yana giderken yatar
         val fk = 1f - 0.88f * adsK
-        Matrix.translateM(model, 0, gx + bobX * (1f + rk) - 0.02f * rk + lagX * 0.55f * fk, gy - bobY * (1f + rk) - swapDip * 0.3f - 0.035f * rk + (lagY * 0.5f + breath * 0.0030f - dipX * 0.055f) * fk, gz + kick * (0.05f - adsK * 0.03f))
+        Matrix.translateM(model, 0, gx + bobX * (1f + rk) - 0.02f * rk + lagX * 0.55f * fk, gy - bobY * (1f + rk) - swapDip * 0.3f - 0.035f * rk + (lagY * 0.5f + breath * 0.0030f - dipX * 0.055f) * fk - 0.085f * layK, gz + kick * (0.05f - adsK * 0.03f))
         Matrix.rotateM(model, 0, (lagY * 42f + breath * 0.32f - dipX * 5f) * fk, 1f, 0f, 0f)
+        // Sürünürken silah iki elde yana yatık taşınır, her çekişte bir yana döner
+        if (layK > 0.003f) { Matrix.rotateM(model, 0, layK * (16f + 7f * sin(game.bob)), 0f, 1f, 0f); Matrix.rotateM(model, 0, layK * (20f + 8f * sin(game.bob)), 0f, 0f, 1f) }
         Matrix.rotateM(model, 0, -lagX * 48f * fk, 0f, 1f, 0f)
         Matrix.rotateM(model, 0, (lagX * 60f - tilt * 3.2f) * fk, 0f, 0f, 1f)
         Matrix.rotateM(model, 0, kick * (6f - adsK * 4f) + adsTmp[3] * adsK + (1f - adsK) * 1.7f - swapDip * 26f, 1f, 0f, 0f)
