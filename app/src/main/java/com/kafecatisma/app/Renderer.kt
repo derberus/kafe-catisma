@@ -2683,7 +2683,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     private fun drawCar(a: Arac) {
-        if (!inView(a.x, a.y + 1f, a.z, 3.2f) || tooFar(a.x, a.z, 190f)) return
+        if (!inView(a.x, a.y + 1f, a.z, 3.2f) || tooFar(a.x, a.z, if (a.moto) 95f else 135f)) return
         val m = if (a.moto) motorModel else propModels[a.kind]
         val lod = if (a.moto) lodAt(a.x, a.z, 6f, 16f) else lodAt(a.x, a.z, 9f, 24f)
         // Altındaki gölge

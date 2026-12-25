@@ -946,7 +946,7 @@ private fun izgara(w: World) {
         // Zemin ve gövde sorguları
         val y = r.nextFloat() * 2f; var g = 0f; var bl = false; val rr = 0.05f + r.nextFloat() * 0.6f
         for (s in w.solids) {
-            if (s.y1 <= y + 0.45f && ox + rr > s.x0 && ox - rr < s.x1 && oz + rr > s.z0 && oz - rr < s.z1) g = maxOf(g, s.y1)
+            if (s.y1 <= y + 0.45f && ox + rr > s.x0 && ox - rr < s.x1 && oz + rr > s.z0 && oz - rr < s.z1) g = maxOf(g, s.roof?.at(ox, oz) ?: s.y1)
             if (s.y1 > y + 0.4f && s.y0 < y + 1.7f) { val ex = ox - ox.coerceIn(s.x0, s.x1); val ez = oz - oz.coerceIn(s.z0, s.z1); if (ex * ex + ez * ez < rr * rr) bl = true }
         }
         if (g != w.groundAt(ox, oz, rr, y) || bl != w.blocked(ox, oz, rr, y, y + 1.7f)) bad++
@@ -1074,7 +1074,7 @@ private fun hayatKurallari() {
         val kind = Arac.NAMES[a.kind]
         p.x = a.x + kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z + kotlin.math.sin(a.yaw) * (a.half + 0.75f); p.y = w.groundAt(p.x, p.z, 0.3f, a.y + 0.5f); hold(4)
         if (g.nearCar !== a) { p.x = a.x - kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z - kotlin.math.sin(a.yaw) * (a.half + 0.75f); hold(4) }
-        if (g.nearCar == null) { ok(false, "araca yaklasildi $kind (%.0f,%.0f)".format(a.x, a.z)); continue }
+        if (g.nearCar == null) { ok(false, "${p.car != null} " + "araca yaklasildi $kind (%.0f,%.0f)".format(a.x, a.z)); continue }
         g.input.commands.add(Input.CAR); hold(4); val bindi = p.car != null; val c = p.car ?: a
         val x0 = c.x; val z0 = c.z; var hiz = 0f; var yol = 0f; var lx = c.x; var lz = c.z; var dur = 0; var geri = 0
         // Takilinca geri alip donen acemi bir surucu
@@ -1086,7 +1086,7 @@ private fun hayatKurallari() {
             hiz = maxOf(hiz, kotlin.math.abs(c.speed)); val s = hypot(c.x - lx, c.z - lz); yol += s; lx = c.x; lz = c.z
             if (kotlin.math.abs(c.speed) < 0.3f) dur++ else if (dur > 0) dur--; if (dur > 50) { geri = 80; dur = 0 }
         }
-        g.input.moveX = 0f; g.input.moveY = 0f; hold(200); val son = kotlin.math.abs(c.speed)
+        g.input.moveX = 0f; g.input.moveY = 0f; g.input.use = true; hold(240); g.input.use = false; val son = kotlin.math.abs(c.speed)
         g.input.commands.add(Input.CAR); hold(20); val indi = p.car == null && !w.blocked(p.x, p.z, 0.28f, p.y + 0.4f, p.y + 1.6f)
         ok(bindi && indi && hiz > 6f && yol > 50f && son < 1.5f, "$kind bindi=$bindi indi=$indi enhizli=%.0f km/sa yol=%.0f m durunca=%.1f (%.0f,%.0f)->(%.0f,%.0f) carpma=${snd.said[99]}".format(hiz * 3.6f, yol, son, x0, z0, c.x, c.z))
     }
