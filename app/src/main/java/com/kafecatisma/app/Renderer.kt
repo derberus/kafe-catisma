@@ -1384,7 +1384,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val wideMap = game.world.W > 200f
         val far22 = if (wideMap) 130f * 130f else 1e9f
         // Dev haritada sisin içinde seçilmeyen yapılar çizilmez; havadayken daha uzağı görünür
-        val see = if (wideMap) (300f + 5f * max(0f, eye[1] - 6f)).coerceAtMost(560f) else 1e4f
+        val see = if (wideMap) (300f + 5f * max(0f, eye[1] - 6f)).coerceAtMost(470f) else 1e4f
         val see2 = see * see
         val tree2 = if (wideMap) see2 * 0.62f else 1e9f
         for (c in cityParts) {
@@ -1411,7 +1411,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 6 -> false
                 // Zemin: yakındaki 128 m'lik kareler ince, ötekiler tek parça sade
                 7 -> if (wideMap) blockFar(b) else false
-                25 -> d2 > see2 * 2.2f || !blockFar(b)
+                25 -> d2 > (if (eye[1] > 25f) 1e9f else 640f * 640f) || !blockFar(b)
                 0 -> d2 * lodK > (if (c.tex == "camkabuk5") see2 * 0.35f else see2)
                 else -> d2 * lodK > see2
             }

@@ -47,6 +47,7 @@ class Sounds(context: Context) {
     // Paraşüt türü
     private val planeId: Int
     private val windId: Int
+    private val waterId: Int
     private val chuteId: Int
     private val killId: Int
     private val thudId: Int
@@ -892,7 +893,6 @@ class Sounds(context: Context) {
         return out
     }
 
-    private val waterId: Int
     /** Dökülen su: geniş bantlı hışırtı ile alttan gelen kalın gürleme. */
     private fun synthWater(): FloatArray {
         val out = FloatArray((2f * sr).toInt())

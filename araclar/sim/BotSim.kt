@@ -1084,7 +1084,7 @@ private fun hayatKurallari() {
     // Merdivenler: cik ve in
     run {
         val ust = w.solids.filter { kotlin.math.abs(it.y1 - 3.65f) < 0.02f && it.y0 < 0.1f && minOf(it.x1 - it.x0, it.z1 - it.z0) < 0.2f }
-        val alt = w.solids.filter { it.y1 in 0.1f..0.2f && it.y0 in 0.02f..0.1f && minOf(it.x1 - it.x0, it.z1 - it.z0) < 0.2f }
+        val alt = w.solids.filter { it.y1 in 0.09f..0.2f && it.y0 in -0.1f..0.1f && minOf(it.x1 - it.x0, it.z1 - it.z0) < 0.2f }
         var cikan = 0; var inen = 0; val kalan = ArrayList<String>(); var ensure = 0f
         for (u in ust) {
             val ux = (u.x0 + u.x1) / 2; val uz = (u.z0 + u.z1) / 2
@@ -1201,7 +1201,7 @@ private fun hayatMaclari() {
             p.hp = 100f; p.protT = 5f; p.air = 0; p.x = 8f; p.z = 8f; p.y = 60f; p.vy = 0f; p.vx = 0f; p.vz = 0f; p.landT = 0f
             val s0 = System.nanoTime(); g.update(dt); val s1 = System.nanoTime() - s0; ns += s1; enUzun = maxOf(enUzun, s1); t += dt
             for (f in g.fighters) { if (f.ai == null) continue; if (!f.alive) { if (dead.add(f)) { if (ilk < 0f) ilk = t; if (f.gasT > 0f) gaz++ }; continue }; if (f.air == 0) { top += dt; if (f.gasT > 0f) dis += dt } }
-            if (guard % 150 == 0) for (f in g.fighters) { val s = f.ai ?: continue; if (!f.alive || f.air > 0) { pos.remove(f); continue }; val o = pos[f]; if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f && f.healT <= 0f && f.takeT <= 0f) { stuck++; still.merge("${(f.x / 4).toInt() * 4},${(f.z / 4).toInt() * 4}", 1, Int::plus) } }; pos[f] = floatArrayOf(f.x, f.z) }
+            if (guard % 150 == 0) for (f in g.fighters) { val s = f.ai ?: continue; if (!f.alive || f.air > 0) { pos.remove(f); continue }; val o = pos[f]; if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f && f.healT <= 0f && f.takeT <= 0f) { stuck++; still.merge("${f.x.toInt()},${f.z.toInt()} y%.1f s${s.state} yol${s.path.size}".format(f.y), 1, Int::plus) } }; pos[f] = floatArrayOf(f.x, f.z) }
             if (t >= next) { val a = g.fighters.filter { it.alive && it.ai != null }; egri.add("${(t / 60).toInt()}dk:${a.size} silahli=${a.count { it.primary != null || it.sidearm != null }} uzun=${a.count { it.primary?.slot == 1 }} zirh=${a.count { it.helmet > 0 || it.vest > 0 }} r=${g.zone.r.toInt()}"); next += 60f }
         }
         println("DBG hayatmac no=$no zorluk=${no % 3} sure=%.0f ilkolum=%.0f kalan=${g.fighters.count { it.alive }} kazanan=${g.champion?.name} enCok=${g.fighters.maxOf { it.kills }} gazolum=$gaz disarida=%%%.1f takilma=$stuck/$samples kapi=${snd.said[90]} kare=%.2fms enuzun=%.0fms".format(t, ilk, dis / maxOf(1f, top) * 100, ns / 1e6 / guard, enUzun / 1e6) + " | " + egri.joinToString(" | ") + " | " + still.entries.sortedByDescending { it.value }.take(8).map { "${it.key}=${it.value}" })
