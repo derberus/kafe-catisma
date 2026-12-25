@@ -91,7 +91,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
     private val isle: Bitmap by lazy { files.open("harita/karayel_ust.jpg").use { BitmapFactory.decodeStream(it)!! } }
     private val sea by lazy { isle.getPixel(6, 6) }
     private var span = 640f
-    val PLACES = arrayOf("KASABA" to floatArrayOf(320f, 306f), "MARKET" to floatArrayOf(350f, 342f), "BENZİNLİK" to floatArrayOf(284f, 346f), "FABRİKA" to floatArrayOf(492f, 92f), "DEPOLAR" to floatArrayOf(70f, 222f), "LİMAN" to floatArrayOf(594f, 312f), "KIŞLA" to floatArrayOf(327f, 566f), "KARAKOL" to floatArrayOf(580f, 212f), "ÇİFTLİK" to floatArrayOf(170f, 446f), "AHIRLAR" to floatArrayOf(541f, 482f), "VERİCİ" to floatArrayOf(458f, 230f), "HARABE" to floatArrayOf(246f, 248f), "KUZEY KÖY" to floatArrayOf(130f, 84f), "GÜNEY KÖY" to floatArrayOf(120f, 552f), "SAHİL KÖYÜ" to floatArrayOf(574f, 548f), "ORMAN" to floatArrayOf(228f, 412f))
+    val PLACES = arrayOf("KASABA" to floatArrayOf(320f, 306f), "MARKET" to floatArrayOf(364f, 344f), "BENZİNLİK" to floatArrayOf(272f, 344f), "FABRİKA" to floatArrayOf(492f, 92f), "DEPOLAR" to floatArrayOf(70f, 222f), "LİMAN" to floatArrayOf(594f, 312f), "KIŞLA" to floatArrayOf(327f, 566f), "KARAKOL" to floatArrayOf(580f, 212f), "ÇİFTLİK" to floatArrayOf(170f, 446f), "AHIRLAR" to floatArrayOf(541f, 482f), "VERİCİ" to floatArrayOf(458f, 230f), "HARABE" to floatArrayOf(246f, 248f), "KUZEY KÖY" to floatArrayOf(130f, 84f), "GÜNEY KÖY" to floatArrayOf(120f, 552f), "SAHİL KÖYÜ" to floatArrayOf(574f, 548f), "ORMAN" to floatArrayOf(228f, 412f))
 
     /** Haritanın kendisi, alan daireleri, uçak, sandık, araçlar ve oyuncu; (ox, oy) dünyanın sol üst köşesi, k metre başına birim. */
     fun drawMap(c: Canvas, area: RectF, ox: Float, oy: Float, k: Float, big: Boolean) {
@@ -231,8 +231,8 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         shown = if (l.size > rows.size) l.subList(0, rows.size) else l
         if (shown.isEmpty()) return
         // Nişangâhın sağından düğmelere kadar
-        val x0 = max(vw / 2f + 60f, vw - 900f)
-        val w = vw - 452f - x0
+        val x0 = max(vw / 2f + 60f, vw - 940f)
+        val w = vw - 520f - x0
         for ((i, n) in shown.withIndex()) {
             val r = rows[i]
             r.set(x0, 176f + i * 94f, x0 + w, 262f + i * 94f)
@@ -549,14 +549,14 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         say(c, "TAMAM", m, 824f, 36f, at = Paint.Align.CENTER)
     }
 
-    /** Zıpla düğmesinin yanında: önünde girilebilecek pencere var. */
+    /** Zıpla düğmesinin üstünde: önünde girilebilecek pencere var. */
     fun drawGapHint(c: Canvas, x: Float, y: Float) {
         font.textSize = 24f
         val s = "PENCEREDEN GEÇ"
         val w = font.measureText(s) + 24f
         fill.color = Color.argb(225, 34, 112, 60)
-        c.drawRoundRect(x - w, y - 24f, x, y + 24f, 12f, 12f, fill)
-        say(c, s, x - w / 2f, y + 9f, 24f, at = Paint.Align.CENTER)
+        c.drawRoundRect(x - w / 2f, y - 22f, x + w / 2f, y + 22f, 12f, 12f, fill)
+        say(c, s, x, y + 9f, 24f, at = Paint.Align.CENTER)
     }
 
     // ================= Araç =================

@@ -153,10 +153,17 @@ class World(val id: Int = 0) {
     fun shoreR(dx: Float, dz: Float): Float {
         if (id != KARAYEL) return Hava.SHORE
         val r = sqrt(dx * dx + dz * dz)
-        if (r < 1f) return 300f
+        // Kıyıya en yakın yer bile 290 metreden uzakta: içeride hesap yapılmaz
+        if (r < 285f) return 298f
         val c = abs(dx) / r
         val s = abs(dz) / r
-        return 298f / Math.pow((c * c * c * c * c + s * s * s * s * s).toDouble(), 0.2).toFloat()
+        val kare = 300f / Math.pow((c * c * c * c * c + s * s * s * s * s).toDouble(), 0.2).toFloat()
+        // Kumsalın dalgalı kenarı, su çizgisinin iki metre içi
+        val a = kotlin.math.atan2(dz, dx)
+        fun w(n: Float, f: Float, k: Float) = k * kotlin.math.sin(n * a + f)
+        val e = Math.exp(-(a / 0.075) * (a / 0.075)).toFloat()
+        val k = kare + 6.5f + w(4f, 0.7f, 2.6f) + w(7f, 2.3f, 2.2f) + w(11f, 0.4f, 1.4f) + w(19f, 1.3f, 0.9f) + w(37f, 2f, 0.5f)
+        return max(k * (1f - e) + 302.2f * e, kare + 2.2f) - 2.2f
     }
     // Kafenin haritadaki yeri ve iç ölçüleri
     val cafeX = 20f

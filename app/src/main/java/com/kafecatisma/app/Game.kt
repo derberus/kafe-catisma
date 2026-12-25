@@ -5095,7 +5095,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         for (o in at) {
             val x = a.x + rx * o[0] + a.fx * o[1]
             val z = a.z + rz * o[0] + a.fz * o[1]
-            if (world.blocked(x, z, R + 0.02f, a.y, a.y + 1.76f) || !world.clear(a.x, a.y + 0.9f, a.z, x, a.y + 0.9f, z)) continue
+            if (world.isle && dist(x, z, world.cx, world.cz) > world.shoreR(x - world.cx, z - world.cz) - 0.1f || world.blocked(x, z, R + 0.02f, a.y, a.y + 1.76f) || !world.clear(a.x, a.y + 0.9f, a.z, x, a.y + 0.9f, z)) continue
             p.x = x
             p.z = z
             ok = true

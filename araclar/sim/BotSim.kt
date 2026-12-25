@@ -1093,6 +1093,7 @@ private fun hayatKurallari() {
     }
     // Kendiliginden toplama: once kapali, elle alma denenir
     g.autoTake = false
+    p.primary = null; p.sidearm = null; p.ammo.fill(0); p.meds.fill(0); p.nades.fill(0); p.helmet = 0; p.vest = 0; p.bag = 0; g.optics.fill(0); p.sync(); p.slot = 3; hold(2)
     fun al(o: Any): Boolean { g.input.item = o; g.input.commands.add(Input.TAKE); hold(45); return true }
     val d = g.drops.first { it.w.id == 2 || it.w.id == 8 || it.w.id == 4 }
     fun yanina(x: Float, y: Float, z: Float) { p.x = x; p.z = z; p.y = y; p.vx = 0f; p.vz = 0f; p.vy = 0f; hold(20) }
@@ -1137,14 +1138,14 @@ private fun hayatKurallari() {
         hold(60 * 24) {
             // Onune bakar: bes yonden en uzaga acik olani secer
             var iyi = 0f; var ui = -1f
-            for (q in intArrayOf(0, -1, 1, -2, 2)) { val e = c.yaw + q * 0.32f; var m = 1f; while (m < 16f && !w.blocked(c.x + kotlin.math.sin(e) * (m + c.len / 2 - 1f), c.z - kotlin.math.cos(e) * (m + c.len / 2 - 1f), c.half + 0.25f, c.y + 0.3f, c.y + 1.2f) && hypot(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) < 268f) m += 0.7f; if (m > ui + 0.8f) { ui = m; iyi = q.toFloat() } }
+            for (q in intArrayOf(0, -1, 1, -2, 2)) { val e = c.yaw + q * 0.32f; var m = 1f; while (m < 16f && !w.blocked(c.x + kotlin.math.sin(e) * (m + c.len / 2 - 1f), c.z - kotlin.math.cos(e) * (m + c.len / 2 - 1f), c.half + 0.25f, c.y + 0.3f, c.y + 1.2f) && hypot(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) < w.shoreR(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) - 6f) m += 0.7f; if (m > ui + 0.8f) { ui = m; iyi = q.toFloat() } }
             if (geri > 0) { geri--; g.input.moveY = 0.9f; g.input.moveX = if (geri > 0 && dur == 0) -0.8f else 0f } else { g.input.moveY = if (kotlin.math.abs(c.speed) > ui * 0.9f + 2f) 0.6f else -0.95f; g.input.moveX = iyi * 0.45f }
             hiz = maxOf(hiz, kotlin.math.abs(c.speed)); val s = hypot(c.x - lx, c.z - lz); yol += s; lx = c.x; lz = c.z
             if (kotlin.math.abs(c.speed) < 0.3f) dur++ else if (dur > 0) dur--; if (dur > 50) { geri = 80; dur = 0 }
         }
         g.input.moveX = 0f; g.input.moveY = 0f; g.input.use = true; hold(240); g.input.use = false; val son = kotlin.math.abs(c.speed)
         g.input.commands.add(Input.CAR); hold(20); val indi = p.car == null && !w.blocked(p.x, p.z, 0.28f, p.y + 0.4f, p.y + 1.6f)
-        ok(bindi && indi && hiz > 6f && yol > 50f && son < 1.5f, "$kind bindi=$bindi indi=$indi enhizli=%.0f km/sa yol=%.0f m durunca=%.1f (%.0f,%.0f)->(%.0f,%.0f) carpma=${snd.said[99]}".format(hiz * 3.6f, yol, son, x0, z0, c.x, c.z))
+        ok(bindi && indi && hiz > 6f && yol > 50f && son < 1.5f, "$kind bindi=$bindi indi=$indi enhizli=%.0f km/sa yol=%.0f m durunca=%.1f (%.0f,%.0f)->(%.0f,%.0f) carpma=${snd.said[99]} oyuncu=${p.x},${p.y},${p.z} arabada=${p.car != null}".format(hiz * 3.6f, yol, son, x0, z0, c.x, c.z))
     }
 }
 

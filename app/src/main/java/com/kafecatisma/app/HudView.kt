@@ -1839,7 +1839,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         sprite(c, "yat", bProne.x, bProne.y, 54f) { iconProne(it, 0f, 0f, 32f) }
         roundBtn(c, bJump, false)
         sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
-        if (survive && game.nearGap != null) sv.drawGapHint(c, bJump.x - bJump.r - 8f, bJump.y + 40f)
+        if (survive && game.nearGap != null) sv.drawGapHint(c, bJump.x, bJump.y - bJump.r - 32f)
         if (nade) drawNade(c)
     }
 
