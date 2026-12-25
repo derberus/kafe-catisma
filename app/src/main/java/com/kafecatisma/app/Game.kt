@@ -200,6 +200,7 @@ class Fighter {
     var pushK = 0f
     /** Zıpladı, henüz yere değmedi (dışarıdan bakarken bacakları toplanır). */
     var hop = false
+    var fullRun = false
     var tuck = 0f
     /** Ağrı kesicinin henüz vermediği can. */
     var regen = 0f
@@ -309,6 +310,10 @@ class Brain {
     var want: Any? = null
     var lootT = 0f
     var zoneT = 0f
+    /** Tehlike: son vurulma ya da görülmeden sonra geri sayar. Siper arama aralığı ve sipere koşma süresi. */
+    var dangerT = 0f
+    var coverT = 0f
+    var fleeT = 0f
 }
 
 /** Ekrandan gelen dokunuşlar (arayüz iş parçacığı yazar, oyun döngüsü okur). */
@@ -377,6 +382,8 @@ class Input {
         const val CAR = 301
         /** Silahı yere bırakır: + yuva (0 yedek, 1 ana). */
         const val THROW = 302
+        /** Yanındaki açık ev kapısını kapatır. */
+        const val DOOR = 305
     }
 }
 
@@ -565,8 +572,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val TAKE_R = 1.9f
         /** Kendiliğinden toplama uzaklığı, pencereden geçme ve kapıyı açıp binme süresi. */
         const val AUTO_R = 1.45f
-        const val VAULT = 0.62f
-        const val BOARD = 0.42f
+        const val VAULT = 0.86f
         const val ROUNDS = 10
         const val HALF = 5
         const val BOMB_ROUND = 120f
@@ -1006,6 +1012,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         b.slideT = 0f
         b.nadeT = 4f + Random.nextFloat() * 6f
         b.useT = 0f
+        b.dangerT = 0f
+        b.coverT = 0f
+        b.fleeT = 0f
         b.route = Random.nextInt(100000)
     }
 
@@ -1868,7 +1877,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c in Input.BUY_NADE until Input.BUY -> buyNade(c - Input.BUY_NADE)
             c == Input.TAKE -> takeItem()
             c == Input.THROW || c == Input.THROW + 1 -> throwGun(c - Input.THROW)
-            c == Input.CAR -> if (player.alive && phase == LIVE) { val a = player.car; if (a != null) { if (abs(a.speed) > 4f) { wantOut = !wantOut; if (wantOut) showMsg("Araç duruyor, inilecek") } else leaveCar() } else if (boardT <= 0f) nearCar?.let { boardCar(it) } }
+            c == Input.CAR -> if (player.alive && phase == LIVE) { val a = player.car; if (a != null) { if (abs(a.speed) > 4f) { wantOut = !wantOut; if (wantOut) showMsg("Araç duruyor, inilecek") } else leaveCar() } else nearCar?.let { enterCar(it) } }
+            c == Input.DOOR -> closeDoor()
             c >= Input.OPTIC -> if (player.alive) setOptic((c - Input.OPTIC) / 10, (c - Input.OPTIC) % 10 - 1)
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
@@ -2405,7 +2415,6 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (p.air > 0) { aimName = ""; airPlayer(dt); return }
         if (p.landT > 0f) { aimName = ""; landing(p, dt); return }
         if (vaultT > 0f) { aimName = ""; vaulting(p, dt); return }
-        if (boardT > 0f) { aimName = ""; boarding(p, dt); return }
         tpSight()
         updateAimName()
         if (mode == BOMB && usePlayer(dt)) return
@@ -2439,13 +2448,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (p.onGround && p.speedNow > 1f && p.crouch < 0.5f) {
             p.stepDist += p.speedNow * dt
             val fast = p.speedNow > 2.4f
-            if (p.stepDist > (if (p.speedNow > 5f) 1.9f else if (fast) 1.6f else 0.95f)) {
+            if (p.stepDist > (if (p.speedNow > 3.4f) 1.38f else if (fast) 1.06f else 0.9f)) {
                 p.stepDist = 0f
                 sounds.step(if (fast) 0.32f else 0.13f)
             }
         }
         crawlSound(p, dt)
-        bob += p.speedNow * dt * (if (p.prone > 0.5f) 4.4f else 1.9f)
+        bob += p.speedNow * dt * (if (p.prone > 0.5f) 4.4f else if (p.speedNow > 3.4f) 2.28f else 2f)
 
         tickWeapon(p, dt)
         if (throwT > 0f) throwT -= dt
@@ -2661,6 +2670,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     /** Basamakta gözün sıçramaması için: ayak bir anda yükselince göz arkadan yetişir. */
     var stepLag = 0f
+    /** Pencerede eller dayanırken gözün hafifçe alçalması. */
+    var vaultDip = 0f
 
     private fun moveBody(f: Fighter, dt: Float) {
         if (f === player) stepLag *= exp(-dt * 11f)
@@ -2755,7 +2766,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val dz = -cos(yy) * cos(pp)
             val maxT = 170f
             world.raycast(ox, oy, oz, dx, dy, dz, maxT, rh)
-            val wallT = if (rh.hit) rh.t else maxT
+            var wallT = if (rh.hit) rh.t else maxT
+            // İçinde biri olan ya da yuvarlanan araç: saç mermiyi durdurur, camdan geçen mermi yavaşlar
+            var struck: Arac? = null
+            var glass: Arac? = null
+            if (mode == SURVIVE) for (c in cars) {
+                if (c.parked || c.driver === f) continue
+                val q = c.ray(ox, oy, oz, dx, dy, dz)
+                if (q <= 0f || q >= wallT) continue
+                if (c.rayGlass && Random.nextFloat() < Arac.OPEN[c.kind]) glass = c else { wallT = q; struck = c }
+            }
             // Sadece karşı takım vurulur (takım arkadaşına mermi işlemez); en yakın gövde
             var part = 0
             var bestT = wallT
@@ -2765,9 +2785,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (pp > 0) { part = pp; bestT = lastBodyT; other = o; hitWhere = pp }
             }
             lastBodyT = bestT
+            if (struck != null && part == 0) hitCar(struck, ox, oy, oz, dx, dy, dz, wallT, show)
             if (part > 0) {
                 val t = lastBodyT
                 var dmg = w.damage * when (part) { 3 -> w.headMul; 1 -> 0.75f; else -> 1f }
+                if (glass != null && other?.car === glass) { hitCar(glass, ox, oy, oz, dx, dy, dz, max(0.5f, t - 0.7f), show); if (part == 3) dmg = w.damage * 1.3f }
                 if (w.pellets > 1) dmg *= (1.35f - t / 10f).coerceIn(0.2f, 1f)
                 totalDmg += dmg
                 hitAny = true
@@ -2780,7 +2802,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (part == 3) head = true
                 if (k == 0 && show) tracers.add(Tracer(ox + sin(yaw) * 0.6f, oy - 0.15f, oz - cos(yaw) * 0.6f, ox + dx * t, oy + dy * t, oz + dz * t))
             } else {
-                if (rh.hit && show) {
+                if (rh.hit && show && struck == null) {
                     impacts.add(Impact(ox + dx * rh.t, oy + dy * rh.t, oz + dz * rh.t, rh.nx, rh.ny, rh.nz, dx, dy, dz, rh.t, rh.box.let { it != null && it.color == 0 && it.mat == Mat.PLAIN }, rh.box?.mat ?: 0f))
                     if (impacts.size > 90) impacts.removeAt(0)
                 }
@@ -2819,6 +2841,15 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             damage(o, totalDmg, f, head, part = if (head) 3 else hitWhere)
         }
     }
+
+    /** Mermi araca çarptı: kıvılcım, saçta tok ses, içindeki sarsılır. */
+    private fun hitCar(c: Arac, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, t: Float, show: Boolean) {
+        if (show) { fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx, 0.35f - dy, -dz, 1); fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx + dz * 0.6f, 0.7f, -dz - dx * 0.6f, 1) }
+        val v = 1f - earDist(c.x, c.z) / 40f
+        if (v > 0.04f && carHitT <= 0f) { carHitT = 0.07f; sounds.carHit(if (c.driver === player) 0.9f else v * v * 0.7f) }
+        if (c.driver === player) { shake = max(shake, 0.14f); buzz(20, 90) }
+    }
+    private var carHitT = 0f
 
     private var missT = 0f
 
@@ -3023,10 +3054,16 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (b != null && from !== f && from.team != f.team) {
                 b.lastX = from.x
                 b.lastZ = from.z
-                if (b.state != B_FIGHT && !busy(f)) {
+                b.dangerT = 9f
+                if (mode == SURVIVE && f.alive && !busy(f)) {
+                    // Vurulan ya sipere kaçar ya da canı yerindeyse karşılık verir
+                    val far = dist(f.x, f.z, from.x, from.z)
+                    if (b.fleeT <= 0f && (f.hp < 55f || b.state != B_FIGHT && far > 28f) && seekCover(f, b)) {}
+                    else if (b.state != B_FIGHT && b.fleeT <= 0f && far < 45f) botApproach(f, from.x, from.z)
+                } else if (b.state != B_FIGHT && !busy(f)) {
                     botApproach(f, from.x, from.z)
                 }
-                if (f.alive) f.yaw = atan2(from.x - f.x, -(from.z - f.z))
+                if (f.alive && b.fleeT <= 0f) f.yaw = atan2(from.x - f.x, -(from.z - f.z))
             }
         } else {
             hurtT = 0.6f
@@ -3840,11 +3877,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             // Botlar adanın her yanına dağılır
             var best = world.nodes[0]
             var bs = -1e9f
-            repeat(24) {
+            repeat(if (mode == SURVIVE) 40 else 24) {
                 val n = if (mode == SURVIVE) landSpot() else world.nodes[Random.nextInt(world.nodes.size)]
                 if (!world.openSky(n[0], n[1], 0.8f)) return@repeat
-                val near = taken.minOfOrNull { dist(it[0], it[1], n[0], n[1]) } ?: 30f
-                val sc = min(near, 30f) + Random.nextFloat() * 8f
+                // Herkes ayrı bir köye, eve iner; kimse kimsenin dibine düşmez
+                val room = if (mode == SURVIVE) 150f else 30f
+                val near = taken.minOfOrNull { dist(it[0], it[1], n[0], n[1]) } ?: room
+                val sc = min(near, room) + Random.nextFloat() * (if (mode == SURVIVE) 25f else 8f)
                 if (sc > bs) { bs = sc; best = n }
             }
             taken.add(best)
@@ -4472,6 +4511,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         val dz = s.dropZ - b.z
         val l = sqrt(dx * dx + dz * dz)
         val k = if (l < 0.05f) 0f else min(1f, l / 6f) / l
+        // Uçağın yolundan çok uzağa inecek olan, kimse görmezken daha hızlı süzülür: herkes tek hatta yığılmaz
+        if (mode == SURVIVE && l > 25f && earDist(b.x, b.z) > 130f) { val q = min(34f * dt, l - 20f) / l; b.x += dx * q; b.z += dz * q }
         // Yerinin üstüne varınca düşüşte baş aşağı dalar, paraşütte ipleri çekip iner
         b.steer = if (l > 4f) (angDiff(atan2(dx, -dz), b.airYaw) * 0.8f).coerceIn(-1f, 1f) else 0f
         airMove(b, dx * k, dz * k, dt, (1f - l / 9f).coerceIn(0f, 1f))
@@ -4492,13 +4533,74 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val w = if (gold >= 0 && !(far && b.side.id == 3)) gold else if (far) 1 else if (b.primary?.scope == true) 0 else 1
             if (b.slot != w) select(b, w)
         }
-        if (!sees && b.hp < 62f && s.lostT > 0.4f || !fight && b.hp < 75f) {
+        s.dangerT -= dt
+        s.coverT -= dt
+        if (sees) s.dangerT = max(s.dangerT, 6f)
+        if (b.hp < (if (s.dangerT > 0f) 62f else 78f) && b.reloadT <= 0f && !sees) {
             val k = if (b.hp < 40f && b.meds[Hava.KIT] > 0) Hava.KIT else if (b.hp < 70f && b.meds[Hava.BANDAGE] > 0) Hava.BANDAGE else if (b.regen <= 0f && b.meds[Hava.PAIN] > 0) Hava.PAIN else -1
-            if (k >= 0 && (!fight || s.lostT > 0.4f)) { startHeal(b, k); b.vx = 0f; b.vz = 0f; s.stuckT = 0f }
+            if (k >= 0) {
+                // Açıkta sarmaz: önce duvarın arkasına geçer. Yakında siper yoksa tehlike bitince çömelip sarar
+                if (hidden(b.x, b.z, s) || s.dangerT < -5f && s.coverT > 0f) {
+                    if (fight) { s.state = B_PATROL; s.target = null; botGoTo(b, b.x, b.z) }
+                    s.fleeT = 0f
+                    b.crouchWanted = true
+                    startHeal(b, k); b.vx = 0f; b.vz = 0f; s.stuckT = 0f
+                } else if (s.fleeT <= 0f && s.coverT <= 0f) seekCover(b, s)
+            }
         }
         val c = crate
         if (c != null && c.landed && !c.opened && !sees && dist(b.x, b.z, c.x, c.z) < Hava.OPEN_R - 0.2f && Random.nextFloat() < dt * 1.5f) { openCrate(b); botPickPatrol(b) }
     }
+
+    /** Bu nokta korunaklı mı? Tehlike varken tehdidin görmediği, yokken kapalı ya da duvar dibi yer. */
+    private fun hidden(x: Float, z: Float, s: Brain): Boolean {
+        val y = world.groundAt(x, z, 0.25f, 0.4f)
+        if (s.dangerT > -4f && (s.lastX != 0f || s.lastZ != 0f)) {
+            if (world.clear(s.lastX, 1.55f, s.lastZ, x, y + 1.15f, z) || world.clear(s.lastX, 1.55f, s.lastZ, x, y + 0.75f, z)) return false
+        }
+        if (!world.openSky(x, z, 0.3f)) return true
+        var n = 0
+        for (i in 0 until 8) {
+            val a = i * 0.7854f
+            if (!world.clear(x, y + 0.85f, z, x + sin(a) * 2.4f, y + 0.85f, z + cos(a) * 2.4f)) n++
+        }
+        return n >= (if (s.dangerT > -4f) 1 else 2)
+    }
+
+    /** En yakın siperi bulur ve oraya koşar; tehdide doğru gitmez. */
+    private fun seekCover(b: Fighter, s: Brain): Boolean {
+        s.coverT = 2.2f + Random.nextFloat()
+        var best = -1
+        var bs = 1e9f
+        var tried = 0
+        val was = dist(b.x, b.z, s.lastX, s.lastZ)
+        world.nodesIn(b.x, b.z, 20f) { i ->
+            val n = world.nodes[i]
+            val d = dist(n[0], n[1], b.x, b.z)
+            if (d > 22f) return@nodesIn
+            val sc = d + max(0f, was - dist(n[0], n[1], s.lastX, s.lastZ)) * 1.3f + Random.nextFloat() * 3f
+            if (sc >= bs || tried > 60) return@nodesIn
+            tried++
+            if (hidden(n[0], n[1], s)) { bs = sc; best = i }
+        }
+        if (best < 0) return false
+        s.state = B_PATROL
+        s.target = null
+        s.seenY = -1f
+        s.want = null
+        s.holdT = 0f
+        s.slideT = 0f
+        b.crouchWanted = false
+        botGoTo(b, world.nodes[best][0], world.nodes[best][1])
+        s.fleeT = 2.5f + dist(b.x, b.z, world.nodes[best][0], world.nodes[best][1]) / 3f
+        return true
+    }
+
+    /** Bir yerin çevresinde olan ya da oraya giden bot sayısı. */
+    private fun crowd(x: Float, z: Float, r: Float, not: Fighter): Int = fighters.count { val q = it.ai; q != null && it !== not && it.alive && (dist(it.x, it.z, x, z) < r || dist(q.goalX, q.goalZ, x, z) < r) }
+
+    /** Şu an bu kişiyle çatışan bot sayısı. */
+    private fun onto(e: Fighter, not: Fighter): Int = fighters.count { val q = it.ai; q != null && it !== not && it.alive && q.target === e && q.state == B_FIGHT }
 
     /** Gidilecek özel yer varsa (yardım sandığı, sağlık malzemesi) oraya yollar. */
     private fun havaGoal(b: Fighter): Boolean {
@@ -4600,7 +4702,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             } else lay(k, if (Hayatta.isAmmo(k)) Hayatta.PILE[k - Hayatta.AMMO] else 1, p[0], p[1], p[2], 0f)
         }
         // Araçlar
-        for (c in world.cars) cars.add(Arac(c[0].toInt(), c[1], c[2], PI.toFloat() - Math.toRadians(c[3].toDouble()).toFloat()).also { it.park(world, true) })
+        for (c in world.cars) cars.add(Arac(c[0].toInt(), c[1], c[2], PI.toFloat() - Math.toRadians(c[3].toDouble()).toFloat()).also { it.paint = if (c.size > 4) c[4].toInt() else 0; it.park(world, true) })
         // Alanın kapanacağı yer
         var end = world.nodes[0]
         for (i in 0 until 80) {
@@ -4620,14 +4722,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         nearCar = null
         nearGap = null
         vaultT = 0f
-        boardT = 0f
-        boardCar = null
+        nearDoor = null
         wantOut = false
         around = emptyList()
         taking = null
         input.item = null
         for (f in fighters) f.car = null
-        for (d in world.doors) { d.k = 0f; d.want = false; world.shut(d, true) }
+        for (d in world.doors) { d.k = 0f; d.want = false; d.held = false; world.shut(d, true) }
         sounds.engine(false, false, 0f, 0f, 0f, 0f)
         zoneRest()
     }
@@ -4695,7 +4796,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             2 -> showMsg("Yeni alan belli oldu: haritadaki beyaz daire")
         }
         for (f in fighters) if (f.bumpT > 0f) f.bumpT -= dt
+        if (carHitT > 0f) carHitT -= dt
         paceT -= dt
+        if (heardT > 0f) heardT -= dt
         if (paceT <= 0f) {
             paceT = 1f
             val k = (1f - (roundTime - phaseT) / (Zone.TOTAL * 0.92f)).coerceIn(0f, 1f)
@@ -4706,7 +4809,6 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             peace = now < want - 0.5f && now > 2
         }
         updateDoors(dt)
-        for (a in cars) if (!a.moto) a.swing(dt)
         for (a in cars) if (a.driver == null && !a.parked) {
             a.coast(world, dt)
             if (a.parked) for (f in fighters) if (f.alive && f.air == 0 && f.car == null && dist(f.x, f.z, a.x, a.z) < 4f && world.blocked(f.x, f.z, R, f.y, f.y + f.height)) unstick(f)
@@ -4725,30 +4827,54 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         nearCar = near
     }
 
-    /** Kapılar: biri yaklaşınca öbür yana doğru açılır, uzaklaşınca kapanır. */
+    /** Yanındaki açık kapı: küçük düğmeyle kapatılır. */
+    @Volatile var nearDoor: Door? = null
+
+    /** Kapılar: biri yaklaşınca öbür yana doğru açılır ve öyle kalır; yalnız düğmeyle kapanır. */
     private fun updateDoors(dt: Float) {
+        val me = player
+        var mine: Door? = null
+        var bd = 2.3f
         for (d in world.doors) {
-            var who: Fighter? = null
-            for (f in fighters) {
-                if (abs(f.x - d.x) > 1.9f || abs(f.z - d.z) > 1.9f || !f.alive || f.air > 0 || f.y > 1.2f || f.car != null) continue
-                val g = dist(f.x, f.z, d.x, d.z)
-                if (g < (if (d.want) 1.85f else 1.6f)) { who = f; break }
-            }
-            if (who != null && !d.want) {
-                d.want = true
-                if (d.k <= 0.02f) {
-                    d.side = if ((if (d.alongZ) who.x - d.x else who.z - d.z) > 0f) -1f else 1f
-                    val v = (1f - earDist(d.x, d.z) / 18f).coerceAtLeast(0f)
-                    if (v > 0.03f) sounds.door(true, v * v)
-                    // Kanattaki mermi izleri havada kalmasın
-                    impacts.removeAll { abs(it.x - d.x) < d.w && abs(it.z - d.z) < d.w && abs(if (d.alongZ) it.x - d.x else it.z - d.z) < 0.08f && it.y < d.h }
+            // Elle kapatılan kapı, kapatan uzaklaşana kadar yeniden açılmaz
+            if (d.held && (!me.alive || me.car != null || dist(me.x, me.z, d.x, d.z) > 2.6f)) d.held = false
+            if (!d.want) {
+                var who: Fighter? = null
+                for (f in fighters) {
+                    if (abs(f.x - d.x) > 1.7f || abs(f.z - d.z) > 1.7f || !f.alive || f.air > 0 || f.y > 1.2f || f.car != null || d.held && f === me) continue
+                    if (dist(f.x, f.z, d.x, d.z) < 1.6f) { who = f; break }
                 }
-            } else if (who == null) d.want = false
+                if (who != null) {
+                    d.want = true
+                    d.held = false
+                    if (d.k <= 0.02f) {
+                        d.side = if ((if (d.alongZ) who.x - d.x else who.z - d.z) > 0f) -1f else 1f
+                        val v = (1f - earDist(d.x, d.z) / 18f).coerceAtLeast(0f)
+                        if (v > 0.03f) sounds.door(true, v * v)
+                        // Kanattaki mermi izleri havada kalmasın
+                        impacts.removeAll { abs(it.x - d.x) < d.w && abs(it.z - d.z) < d.w && abs(if (d.alongZ) it.x - d.x else it.z - d.z) < 0.08f && it.y < d.h }
+                    }
+                }
+            } else if (d.k > 0.9f && me.alive && me.car == null && me.y < 1.2f) {
+                val g = dist(me.x, me.z, d.x, d.z)
+                if (g < bd) { bd = g; mine = d }
+            }
             val was = d.k
-            d.k = if (d.want) min(1f, d.k + dt * 3.4f) else max(0f, d.k - dt * 1.7f)
+            d.k = if (d.want) min(1f, d.k + dt * 3.4f) else max(0f, d.k - dt * 2.4f)
             if (was > 0f && d.k == 0f) { val v = (1f - earDist(d.x, d.z) / 16f).coerceAtLeast(0f); if (v > 0.03f) sounds.door(false, v * v) }
             world.shut(d, d.k < 0.12f)
         }
+        nearDoor = mine
+    }
+
+    private fun closeDoor() {
+        val d = nearDoor ?: return
+        // Kanadın kapanacağı yerde biri varsa kapanmaz
+        if (fighters.any { it.alive && it.car == null && it.air == 0 && it.y < 1.2f && abs(if (d.alongZ) it.x - d.x else it.z - d.z) < R + 0.1f && abs(if (d.alongZ) it.z - d.z else it.x - d.x) < d.w / 2f + R }) { showMsg("Kapının önünden çekil"); return }
+        d.want = false
+        d.held = true
+        nearDoor = null
+        buzz(18, 80)
     }
 
     // ---- Yerden eşya alma ----
@@ -4833,9 +4959,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Önünde zıplayınca geçilecek pencere (düğmenin üstünde yazar). */
     @Volatile var nearGap: Gap? = null
     var vaultT = 0f
+    /** Geçişin neresinde (0..1) ve ellerin dayandığı pervaz noktası. */
+    val vaultQ get() = 1f - vaultT / VAULT
+    val vaultSill = FloatArray(3)
     private val va = FloatArray(3)
     private val vb = FloatArray(3)
     private var vaultTop = 0f
+    private var vaultYaw = 0f
 
     /** Oyuncunun önündeki ve baktığı pencere. */
     private fun gapAhead(p: Fighter): Gap? {
@@ -4867,6 +4997,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             va[0] = p.x; va[1] = p.y; va[2] = p.z
             vb[0] = x; vb[1] = y; vb[2] = z
             vaultTop = g.y + 0.06f
+            vaultSill[0] = if (g.alongZ) g.x else g.x + side
+            vaultSill[1] = g.y + 0.03f
+            vaultSill[2] = if (g.alongZ) g.z + side else g.z
+            // Gövde pencereye döner
+            vaultYaw = if (g.alongZ) (if (dir > 0f) 1.5708f else -1.5708f) else (if (dir > 0f) 3.1416f else 0f)
             vaultT = VAULT
             cancelNade()
             stopHeal(p)
@@ -4881,19 +5016,27 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun vaulting(p: Fighter, dt: Float) {
+        val was = vaultQ
         vaultT = max(0f, vaultT - dt)
-        val t = 1f - vaultT / VAULT
-        val k = t * t * (3f - 2f * t)
+        val t = vaultQ
+        // Önce eller pervaza uzanır ve gövde çöker; sonra kollar iter, gövde üstünden aşar
+        val m = ((t - 0.22f) / 0.66f).coerceIn(0f, 1f)
+        val k = m * m * (3f - 2f * m)
         val x = va[0] + (vb[0] - va[0]) * k
         val z = va[2] + (vb[2] - va[2]) * k
         p.vx = (x - p.x) / max(dt, 0.004f)
         p.vz = (z - p.z) / max(dt, 0.004f)
         p.x = x
         p.z = z
-        // Önce pervaza yükselir, ortada üstündedir, sonra iner
-        val up = min(1f, t / 0.4f)
-        val down = ((t - 0.62f) / 0.38f).coerceIn(0f, 1f)
-        p.y = if (t < 0.62f) va[1] + (vaultTop - va[1]) * up * (2f - up) else vaultTop + (vb[1] - vaultTop) * down * down
+        if (t < 0.5f) p.yaw += angDiff(vaultYaw, p.yaw) * min(1f, dt * 7f)
+        val up = ((t - 0.20f) / 0.32f).coerceIn(0f, 1f)
+        val down = ((t - 0.68f) / 0.32f).coerceIn(0f, 1f)
+        p.y = if (t < 0.68f) va[1] + (vaultTop - va[1]) * up * (2f - up) else vaultTop + (vb[1] - vaultTop) * down * down
+        // Kendini içeri atarken bakış biraz yana yatar ve öne eğilir
+        val lean = sin(PI.toFloat() * ((t - 0.18f) / 0.7f).coerceIn(0f, 1f))
+        viewRoll = -0.13f * lean
+        vaultDip = 0.10f * (sin(PI.toFloat() * (t / 0.3f).coerceIn(0f, 1f)))
+        if (was < 0.20f && t >= 0.20f) { sounds.thud(0.35f); buzz(18, 80) }
         p.vy = 0f
         p.onGround = false
         p.crouch += (1f - p.crouch) * min(1f, dt * 16f)
@@ -4902,6 +5045,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         tpSwitch()
         tpSight()
         if (vaultT > 0f) return
+        vaultDip = 0f
+        // Sırttaki silahını yeniden eline alır
+        if (!p.melee) { p.held = Weapons.fist; tickDraw(p, 0f) }
         p.vx = p.vx.coerceIn(-2f, 2f)
         p.vz = p.vz.coerceIn(-2f, 2f)
         sounds.step(0.4f)
@@ -5018,37 +5164,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
 
     // ---- Araç ----
 
-    /** Binme: kapı açılır, sonra oturur. İnme isteği: araç kendiliğinden durur, sonra iner. */
-    private var boardT = 0f
-    private var boardCar: Arac? = null
+    /** İnme isteği: araç kendiliğinden durur, sonra iner. */
     private var wantOut = false
 
-    private fun boardCar(a: Arac) {
-        val p = player
-        if (a.moto) { enterCar(a); return }
-        cancelNade()
-        stopHeal(p)
-        aiming = false
-        input.aim = false
-        boardCar = a
-        boardT = BOARD
-        a.openDoor(if (-(p.x - a.x) * a.fz + (p.z - a.z) * a.fx > 0f) 1 else 0, BOARD + 0.12f)
-        sounds.carDoor(1f)
-    }
-
-    private fun boarding(p: Fighter, dt: Float) {
-        boardT -= dt
-        triggerHeld = true
-        tpSwitch()
-        tpSight()
-        move(p, 0f, 0f, dt, 1f)
-        if (boardT > 0f) return
-        boardT = 0f
-        val a = boardCar
-        boardCar = null
-        if (a != null && a.driver == null && a.gap(p.x, p.z) < 2.2f) enterCar(a)
-    }
-
+    /** Düğmeye basılınca doğrudan direksiyonun başındadır: kapı ve oturma beklemesi yok. */
     private fun enterCar(a: Arac) {
         val p = player
         if (a.driver != null || p.air > 0 || p.landT > 0f) return
@@ -5099,7 +5218,6 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             p.x = x
             p.z = z
             ok = true
-            if (o[0] != 0f) a.openDoor(if (o[0] > 0f) 1 else 0, 0.75f)
             break
         }
         if (!ok) { p.x = a.x; p.z = a.z }
@@ -5130,7 +5248,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (input.moveY < 0.25f) push = max(push, 0.45f * abs(side))
         a.update(world, dt, if (on && !wantOut) push else 0f, side, input.use || wantOut)
         if (wantOut && abs(a.speed) < 2.5f) { leaveCar(); return }
-        val seat = if (a.moto) 0f else -0.36f
+        val seat = if (a.moto) 0f else if (a.kind == 5) -0.27f else -0.36f
         p.x = a.x - a.fz * seat
         p.z = a.z + a.fx * seat
         p.y = a.y
@@ -5335,7 +5453,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             spotNear(b, c.x, c.z, 1.6f, 4.5f, false)?.let { botGoTo(b, it[0], it[1]); return }
         }
         if (armed && Random.nextFloat() < (if (hunt) 0.7f else 0.12f)) {
-            val e = fighters.filter { it !== b && it.alive && it.air == 0 && inside(it.x, it.z) }.minByOrNull { dist(it.x, it.z, b.x, b.z) }
+            // Oyuncunun üstüne en çok iki kişi gider; çoğu av başka botlardır
+            val e = fighters.filter { it !== b && it.alive && it.air == 0 && inside(it.x, it.z) && crowd(it.x, it.z, 30f, b) < 3 }.minByOrNull { dist(it.x, it.z, b.x, b.z) }
             if (e != null) {
                 val k = nodeBy(e.x + Random.nextFloat() * 14f - 7f, e.z + Random.nextFloat() * 14f - 7f)
                 if (k >= 0) { botGoTo(b, world.nodes[k][0], world.nodes[k][1]); return }
@@ -5348,6 +5467,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val x = b.x + sin(a) * r
             val z = b.z + cos(a) * r
             if (i < 18 && dist(x, z, q.nx, q.nz) > q.nr * 0.95f && dist(b.x, b.z, q.nx, q.nz) < q.nr || !inside(x, z) && i < 20) continue
+            if (i < 14 && q.r > 70f && crowd(x, z, 24f, b) >= 2) continue
             val k = nodeBy(x, z)
             if (k < 0) continue
             botGoTo(b, world.nodes[k][0], world.nodes[k][1])
@@ -5436,6 +5556,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
      * Diğerleri kendi yoluna devam eder; böylece herkes aynı noktaya yığılmaz. team: sesi çıkaran (-1 herkes).
      */
     private fun botHear(x: Float, z: Float, team: Int) {
+        if (mode == SURVIVE) { surviveHear(x, z, team); return }
         val near = fighters.filter { b ->
             val s = b.ai
             s != null && b.alive && b.team != team && !busy(b) && !(b.strict && b.melee) && s.state != B_FIGHT && s.hearT <= 0f && dist(x, z, b.x, b.z) < 26f
@@ -5446,6 +5567,36 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             s.lastX = x
             s.lastZ = z
             botApproach(b, x, z)
+        }
+    }
+
+    private var heardT = 0f
+    /**
+     * Hayatta kalma: silah sesine herkes koşmaz. Duyan çoğu bot durup o yana bakar ya da siperine çekilir;
+     * çevrede başka avcı yoksa yalnız biri, o da arada bir, bakmaya gelir.
+     */
+    private fun surviveHear(x: Float, z: Float, team: Int) {
+        for (b in fighters) {
+            val s = b.ai ?: continue
+            if (!b.alive || b.air > 0 || b.team == team || s.state == B_FIGHT || s.hearT > 0f || s.fleeT > 0f || b.healT > 0f) continue
+            if (abs(b.x - x) > 60f || abs(b.z - z) > 60f) continue
+            val d = dist(x, z, b.x, b.z)
+            if (d > 60f) continue
+            s.hearT = 7f + Random.nextFloat() * 8f
+            if (b.melee || mustRun(b)) continue
+            if (heardT <= 0f && d < 45f && b.hp > 60f && Random.nextFloat() < 0.35f && fighters.count { val q = it.ai; q != null && it !== b && it.alive && q.state != B_PATROL && dist(it.x, it.z, x, z) < 50f } < 2) {
+                heardT = 14f + Random.nextFloat() * 8f
+                s.lastX = x
+                s.lastZ = z
+                botApproach(b, x, z)
+            } else if (d < 38f) {
+                s.lastX = x
+                s.lastZ = z
+                if (Random.nextFloat() < 0.4f) { s.dangerT = max(s.dangerT, 2f); if (seekCover(b, s)) continue }
+                s.holdT = 1.5f + Random.nextFloat() * 2.5f
+                s.holdYaw = atan2(x - b.x, -(z - b.z))
+                s.lookT = 0f
+            }
         }
     }
 
@@ -5548,10 +5699,15 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 val ang = atan2(e.x - b.x, -(e.z - b.z))
                 val inFov = abs(angDiff(ang, b.yaw)) < 1.25f || (s.state == B_FIGHT && e === s.target) || d < 2.5f
                 if (!inFov) continue
+                // Bir kişiye en çok üç bot birden saldırır; ötekiler kendi işine bakar
+                if (mode == SURVIVE && e !== s.target && d > 14f && onto(e, b) >= 3) continue
                 val y = visiblePoint(b, e)
                 if (y >= 0f) { best = e; bestD = d; bestY = y }
             }
+            // Sipere koşan, dibinde biri yoksa dönüp çatışmaz
+            if (best != null && s.fleeT > 0f && bestD > 7f) { s.lastX = best.x; s.lastZ = best.z; s.dangerT = 7f; best = null }
             if (best != null) {
+                s.fleeT = 0f
                 if (s.state != B_FIGHT || s.target == null || !s.target!!.alive) {
                     s.react = floatArrayOf(0.85f, 0.55f, 0.32f)[diff] + Random.nextFloat() * 0.25f
                     s.engageT = 0f
@@ -5594,7 +5750,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                             s.holdT = 0.6f + Random.nextFloat() * 1.4f
                             s.holdYaw = b.yaw
                         } else if (busy(b)) botPickPatrol(b)
-                        else botApproach(b, s.lastX, s.lastZ)
+                        else if (mode == SURVIVE && (b.hp < 60f || Random.nextFloat() < 0.5f || dist(b.x, b.z, s.lastX, s.lastZ) > 45f)) {
+                            // Kovalamaz: köşeyi kollar ya da siper alır
+                            if (b.hp >= 60f || !seekCover(b, s)) { s.state = B_PATROL; botGoTo(b, b.x, b.z); s.holdT = 2f + Random.nextFloat() * 3f; s.holdYaw = b.yaw; s.lookT = 0f }
+                        } else botApproach(b, s.lastX, s.lastZ)
                     }
                 }
                 // Hedefe dön
@@ -5617,7 +5776,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 val w = b.weapon
                 if (sees && !b.melee && s.react <= 0f && b.reloadT <= 0f) {
                     if (b.mag[b.slot] <= 0) {
-                        if (b.reserve[b.slot] > 0) startReload(b) else if (b.strict) s.gunT = 0f else if (b.primary != null && b.slot == 1) swap(b)
+                        if (b.reserve[b.slot] > 0) { startReload(b); if (mode == SURVIVE && s.coverT <= 0f && Random.nextFloat() < 0.6f) seekCover(b, s) } else if (b.strict) s.gunT = 0f else if (b.primary != null && b.slot == 1) swap(b)
                     } else if (b.cooldown <= 0f && abs(angDiff(ty, b.yaw)) < 0.3f) {
                         if (s.pause > 0f) {
                             s.pause -= dt
@@ -5635,7 +5794,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 }
             }
             else -> {
-                b.crouchWanted = false
+                b.crouchWanted = mode == SURVIVE && s.holdT > 0f && s.dangerT > 0f
                 s.nadeT -= dt
                 s.hearT -= dt
                 if (s.nadeT <= 0f && mode == BOMB && b.nades[Weapons.SMOKE] > 0 && b.blindT <= 0f) botSmoke(b)
@@ -5654,7 +5813,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                     }
                     s.nadeT = 6f + Random.nextFloat() * 8f
                 }
-                spd = if (s.state == B_HUNT) 3.8f else 3.1f
+                spd = if (s.fleeT > 0f) 3.7f else if (s.state == B_HUNT) 3.8f else 3.1f
+                if (s.fleeT > 0f) s.fleeT -= dt
                 if (s.slideT > 0f) {
                     // Köşeye sıkıştı: açık yöne sıyrılır, sonra yolunu yeniden çizer
                     s.slideT -= dt
@@ -5671,7 +5831,14 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                     if (b.mag[b.slot] < b.weapon.mag * 2 / 3) startReload(b)
                 } else {
                     val goal = botNextPoint(b)
-                    if (goal == null) {
+                    if (goal == null && s.fleeT > 0f) {
+                        // Siperde: çömelir, tehdidin geldiği yönü kollar
+                        s.fleeT = 0f
+                        b.crouchWanted = true
+                        s.holdT = 2f + Random.nextFloat() * 3f
+                        s.holdYaw = atan2(s.lastX - b.x, -(s.lastZ - b.z))
+                        s.lookT = 0f
+                    } else if (goal == null) {
                         // Vardı: yeni hedef seçer, bazen önce köşeyi kollar
                         botPickPatrol(b)
                         s.stuckN = 0
@@ -5725,7 +5892,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // Ayak sesi: yakındakilerin nereden geldiğini duyarsın
         if (b.speedNow > 2.2f && b.crouch < 0.5f) {
             b.stepDist += moved
-            if (b.stepDist > 1.5f) {
+            if (b.stepDist > 1.38f) {
                 b.stepDist = 0f
                 val dToP = earDist(b.x, b.z)
                 if (dToP < 20f) sounds.step((1f - dToP / 20f) * 0.9f)

@@ -94,8 +94,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     // Haritadaki araçlar (CC0, mint.gg): sıra World.car kind ile aynı
     private val propModels: Array<TexModel> = arrayOf(
         ModelLoader.loadMdl(ctx, "car_sedan"), ModelLoader.loadMdl(ctx, "car_suv"),
-        ModelLoader.loadMdl(ctx, "car_city"), ModelLoader.loadMdl(ctx, "car_van")
+        ModelLoader.loadMdl(ctx, "car_city"), ModelLoader.loadMdl(ctx, "car_van"),
+        ModelLoader.loadMdl(ctx, "car_buggy"), ModelLoader.loadMdl(ctx, "car_cip")
     )
+    private fun carModel(a: Arac) = if (a.moto) motorModel else propModels[if (a.kind > 4) a.kind - 1 else a.kind]
+    /** Savaş araçlarının boyası (Arac.paint): haki, çöl kumu, kar beyazı, koyu gri, pas turuncusu. */
+    private val PAINT = arrayOf(floatArrayOf(0.44f, 0.50f, 0.32f), floatArrayOf(0.98f, 0.80f, 0.54f), floatArrayOf(1.06f, 1.10f, 1.14f), floatArrayOf(0.30f, 0.32f, 0.33f), floatArrayOf(0.92f, 0.42f, 0.16f))
     private val surfaces = Surfaces(propModels)
     private val app: Context = ctx.applicationContext
     private var cityParts: Array<CityPart> = emptyArray()
@@ -1626,7 +1630,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Kamera: ölünce yere çöker
         var eyeY = p.eyeY
         if (!p.alive) eyeY = p.y + 0.35f + (1f - p.deadT) * (p.height - 0.5f)
-        if (game.phase != Game.MENU && p.alive) eyeY += game.stepLag
+        if (game.phase != Game.MENU && p.alive) eyeY += game.stepLag - game.vaultDip
         if (game.phase != Game.MENU && p.alive && p.onGround) eyeY += sin(game.bob * 2f) * 0.025f * min(1f, p.speedNow / 3f)
         val cp = cos(p.pitch)
         var fx = sin(p.yaw) * cp
@@ -1687,6 +1691,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
             Matrix.invertM(camWorld, 0, view, 0)
             if (p.healT > 0f) { game.gunDrawn = false; drawHealView() }
+            else if (game.vaultT > 0f) { game.gunDrawn = false; drawVaultHands() }
             else if (game.nadeOut || game.throwT > 0f) { game.gunDrawn = false; drawNadeView() }
             else if (Durus.gun(p).slot == 2) { game.gunDrawn = false; drawKnifeView() }
             else if (Durus.gun(p).slot == 3) { game.gunDrawn = false; drawFists() }
@@ -1758,9 +1763,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             // Herkes (oyuncu hariç); kameranın arkasında kalanlar çizilmez
             tickDolls(dt)
             for (f in game.fighters) {
-                // Arabadaki görünmez, motosikletteki oturur
+                // Kapalı arabadaki görünmez; motosiklette ve açık buggyde oturur
                 val seat = f.car
-                if (seat != null) { if (seat.moto && inView(f.x, f.y + 0.9f, f.z, 1.5f)) drawRider(f, seat, dt); continue }
+                if (seat != null) { if ((seat.moto || seat.kind == 5) && inView(f.x, f.y + 0.9f, f.z, 1.5f)) drawRider(f, seat, dt); continue }
                 if (f.goneT > 22f || game.mode == Game.SURVIVE && f !== p && tooFar(f.x, f.z, 170f)) continue
                 // Kendi bedenin yalnızca dışarıdan bakarken görünür
                 if (f.open > 0f && f.air != Hava.IN_PLANE && inView(f.x, f.y + 3f, f.z, 6f)) drawChute(f)
@@ -2025,10 +2030,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private val A_BONE = 5
     private val A_WEIGHT = 6
     private val FADE = 0.18f
-    /** Kaydedilmiş adımların hızı, m/sn (araclar/hareket_uydur.py yazar). Sondaki harf: r sağa, b geri, l sola. */
+    /** Kaydedilmiş adımların hızı, m/sn; koşu ve tempo yüzde yedi küçük yazılıdır: adımlar biraz daha sık atılır (araclar/hareket_uydur.py yazar). Sondaki harf: r sağa, b geri, l sola. */
     private val GAIT_V = mapOf(
         "walk" to 1.5f, "walkb" to 1.15f, "walkr" to 0.88f, "walkl" to 0.88f,
-        "jog" to 2.9f, "jogb" to 1.95f, "jogr" to 1.65f, "jogl" to 1.65f, "run" to 4.41f, "sprint" to 5.6f,
+        "jog" to 2.68f, "jogb" to 1.95f, "jogr" to 1.65f, "jogl" to 1.65f, "run" to 4.10f,
         "crouchwalk" to 1.8f, "crouchwalkb" to 1.6f, "crouchwalkr" to 1.4f, "crouchwalkl" to 1.4f, "crawl" to Game.CRAWL
     )
     private val SIDE4 = arrayOf("", "r", "b", "l")
@@ -2099,7 +2104,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val using = f.alive && game.bomb.user === f
         val moving = f.speedNow > 0.4f && !using && f.air == 0 && f.landT <= 0f
         val aloft = f.alive && (f.air > 0 || f.landT > 0f)
-        val gun = Durus.gun(f)
+        val over = f === game.player && game.vaultT > 0f
+        val gun = if (over) Weapons.fist else Durus.gun(f)
         val hold = when (gun.id) { 1, 8 -> "_m"; 2, 9 -> "_r"; 3 -> "_g"; 4 -> "_s"; Weapons.fist.id -> if (f.prone > 0.03f) "" else "_b"; else -> "" }
         val way = if (moving) atan2(f.vx * cos(f.yaw) + f.vz * sin(f.yaw), f.vx * sin(f.yaw) - f.vz * cos(f.yaw)) else 0f
         // Yana ve geriye giderken kendi adımları; çok hızlıysa (ateş ederek koşma) bacaklar döner
@@ -2119,12 +2125,11 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             lying -> "yat$hold"
             f.crouch > 0.5f -> (if (moving) "crouchwalk$sd" else "crouch") + hold
             f.side4 != 0 -> (if (f.speedNow > 1.4f) "jog" else "walk") + sd + hold
-            f.speedNow > (if (f.clip.startsWith("sprint")) 4.3f else 4.5f) -> "sprint$hold"
             f.speedNow > 3.4f || f === game.player && game.running && f.speedNow > 2.6f -> "run$hold"
             f.speedNow > 2.0f -> "jog$hold"
             moving -> "walk$hold"
             else -> "idle$hold"
-        }.let { if (f.hop && f.alive && !aloft) "crouch$hold" else it }.let { if (using) (if (game.bomb.state == Bomb.CARRIED) "use_plant" else "use_defuse") else it }
+        }.let { if ((f.hop || over && game.vaultQ > 0.24f) && f.alive && !aloft) "crouch$hold" else it }.let { if (using) (if (game.bomb.state == Bomb.CARRIED) "use_plant" else "use_defuse") else it }
         if (clipName != f.clip) {
             val gaitOld = GAIT_V[f.clip.substringBefore('_')] != null
             val old = soldier.clips[f.clip]
@@ -2144,8 +2149,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Koşan asker bütün gövdesiyle gittiği yöne döner ve silahını çapraz taşır; ateş ederken gösterilen yere döner
         val aimed = f.fireT > 0f || f.flash > 0f || own && (game.aiming || game.input.fire) || f.ai?.state == Game.B_FIGHT
         val menu = f === game.menuMan || game.phase == Game.MENU
-        val full = clipName.startsWith("sprint")
-        val sprint = moving && f.alive && !aimed && (full || clipName.startsWith("run"))
+        // Tam hızda adım uzamaz, sıklaşır
+        val full = clipName.startsWith("run") && f.speedNow > (if (f.fullRun) 4.3f else 4.5f)
+        f.fullRun = full
+        val sprint = moving && f.alive && !aimed && clipName.startsWith("run")
         // Kendi ilk yardımını arkadan izlerken yana döner: elleri ve malzeme görünür
         val show = own && game.tpOut && f.healT > 0f && !moving
         val turnTo = if (sprint && abs(way) < 2.45f) way else if (show) (if (f.healKind == 1) 0.95f else 1.15f) else 0f
@@ -2247,7 +2254,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         f.lastYaw = f.yaw + f.bodyOff
         f.lastAge = 0f
         // Zıplarken bacaklar toplanır: çömelme duruşunda gövde yerinde kalır
-        f.tuck += ((if (f.hop && busy) 1f else 0f) - f.tuck) * min(1f, dt * 11f)
+        f.tuck += ((if (f.hop && busy) 1f else if (over && game.vaultQ in 0.24f..0.80f) 0.55f else 0f) - f.tuck) * min(1f, dt * 11f)
 
         Matrix.setIdentityM(model, 0)
         // Bacağından vurulan biraz çöker
@@ -2278,6 +2285,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 Matrix.rotateM(model, 0, -Math.toDegrees((f.lieTilt * f.prone).toDouble()).toFloat(), 1f, 0f, 0f)
             } else f.lieTilt = 0f
             if (run > 0.01f) Matrix.rotateM(model, 0, run * 0.8f * sin(st), 0f, 0f, 1f)
+            // Pencereden geçerken gövde ellerin üstünde yana yatar, bacaklar yandan savrulur
+            if (over) { val q = sin(3.1416f * ((game.vaultQ - 0.2f) / 0.68f).coerceIn(0f, 1f)); Matrix.translateM(model, 0, 0f, 0.95f, 0f); Matrix.rotateM(model, 0, -34f * q, 0f, 0f, 1f); Matrix.rotateM(model, 0, -16f * q, 1f, 0f, 0f); Matrix.translateM(model, 0, 0f, -0.95f, 0f) }
         }
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
         drawBody(f, bones)
@@ -2294,7 +2303,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
 
         val healing = Durus.healing(f)
-        drawSlung(f, if (healing) null else gun, aloft)
+        drawSlung(f, if (healing || over) null else gun, aloft)
         // Elindeki silah (ölünce yere düşer: Game.drops)
         val nadeHand = f === game.player && (game.nadeOut || game.throwT > 0f)
         if (busy && (nadeHand && game.nadeOut || healing)) {
@@ -2792,9 +2801,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     // Tekerlerin ortası: x, y, arka z, ön z (araclar/build_arac.py)
-    private val AXLE = arrayOf(floatArrayOf(0.787f, 0.368f, -1.348f, 1.459f), floatArrayOf(0.834f, 0.447f, -1.292f, 1.432f), floatArrayOf(0.70f, 0.308f, -1.299f, 1.131f), floatArrayOf(0.85f, 0.37f, -1.432f, 1.727f), floatArrayOf(0f, 0.315f, -0.70f, 0.735f))
-    /** Kapı menteşesi: x (yanın içi) ve z. */
-    private val HINGE = arrayOf(floatArrayOf(0.86f, 0.93f), floatArrayOf(0.93f, 0.92f), floatArrayOf(0.80f, 0.74f), floatArrayOf(0.98f, 1.75f))
+    private val AXLE = arrayOf(floatArrayOf(0.787f, 0.368f, -1.348f, 1.459f), floatArrayOf(0.834f, 0.447f, -1.292f, 1.432f), floatArrayOf(0.70f, 0.308f, -1.299f, 1.131f), floatArrayOf(0.85f, 0.37f, -1.432f, 1.727f), floatArrayOf(0f, 0.315f, -0.70f, 0.735f), floatArrayOf(0.77f, 0.345f, -1.10f, 1.25f), floatArrayOf(0.755f, 0.385f, -1.18f, 1.20f))
     private val carBase = FloatArray(16)
     private val carBody = FloatArray(16)
     private val carPart = FloatArray(16)
@@ -2814,7 +2821,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     private fun drawCar(a: Arac) {
         if (!inView(a.x, a.y + 1f, a.z, 3.2f) || tooFar(a.x, a.z, if (a.moto) 95f else 135f)) return
-        val m = if (a.moto) motorModel else propModels[a.kind]
+        val m = carModel(a)
         val lod = if (a.moto) lodAt(a.x, a.z, 6f, 16f) else lodAt(a.x, a.z, 9f, 24f)
         // Altındaki gölge
         if (!tooFar(a.x, a.z, 70f)) for (i in -1..1) drawDisc(a.x + a.fx * a.len * 0.27f * i, a.y + 0.014f + 0.001f * i, a.z + a.fz * a.len * 0.27f * i, if (a.moto) 0.5f else a.half * 1.35f, if (a.moto) 0.45f else 0.5f)
@@ -2827,19 +2834,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         for (p in m.parts) {
             val role = p.mat / 10
             if (role < 3) setModel(carBody, vp)
-            else if (role >= 8 && !a.moto) {
-                // Ön kapılar: menteşe ön kenarda (araclar/araba_kapi.py)
-                val k = a.door[role - 8]
-                if (k <= 0f) setModel(carBody, vp) else {
-                    val h = HINGE[a.kind]
-                    val hx = if (role == 8) h[0] else -h[0]
-                    System.arraycopy(carBody, 0, carPart, 0, 16)
-                    Matrix.translateM(carPart, 0, hx, 0f, h[1])
-                    Matrix.rotateM(carPart, 0, (if (role == 8) -64f else 64f) * smooth(k), 0f, 1f, 0f)
-                    Matrix.translateM(carPart, 0, -hx, 0f, -h[1])
-                    setModel(carPart, vp)
-                }
-            } else {
+            else if (role >= 8 && !a.moto) setModel(carBody, vp)
+            else {
                 // Arabanın tekerleri yerde kalır, motosikletinkiler gövdeyle yatar
                 System.arraycopy(if (a.moto) carBody else carBase, 0, carPart, 0, 16)
                 if (a.moto && role >= 5) {
@@ -2852,16 +2848,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     val front = role >= 5
                     val cx = if (a.moto) 0f else if (role % 2 == 1) -x[0] else x[0]
                     val cz = if (front) x[3] else x[2]
-                    Matrix.translateM(carPart, 0, cx, x[1], cz)
+                    // Buggy'nin ön tekeri arkadakinden küçüktür
+                    val cy = if (a.kind == 5) (if (front) 0.33f else 0.36f) else x[1]
+                    Matrix.translateM(carPart, 0, cx, cy, cz)
                     if (front && !a.moto) Matrix.rotateM(carPart, 0, turn, 0f, 1f, 0f)
                     Matrix.rotateM(carPart, 0, spin, 1f, 0f, 0f)
-                    Matrix.translateM(carPart, 0, -cx, -x[1], -cz)
+                    Matrix.translateM(carPart, 0, -cx, -cy, -cz)
                 }
                 setModel(carPart, vp)
             }
             bindTexVbo(p.vbo)
             GLES20.glUniform1f(uMatU, 18f)
-            GLES20.glUniform4f(uTint, 0.95f, 0.95f, 0.95f, 1f)
+            if (role == 1 && a.kind > 4) { val q = PAINT[a.paint.coerceIn(0, 4)]; GLES20.glUniform4f(uTint, q[0], q[1], q[2], 1f) } else GLES20.glUniform4f(uTint, 0.95f, 0.95f, 0.95f, 1f)
             drawModelPart(p, lod)
         }
         bindVbo(cubeVbo)
@@ -2869,7 +2867,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
 
     /** Motosiklet sürücüsü: oturur, elleri gidonda; gövdesi motorla birlikte yatar (araclar/surus.py). */
     private fun drawRider(f: Fighter, a: Arac, dt: Float) {
-        val clip = soldier.clips["surus"] ?: return
+        val clip = soldier.clips[if (a.moto) "surus" else "surus2"] ?: return
         soldier.relax()
         soldier.fadeK = 0f
         soldier.legYaw = 0f
@@ -2879,6 +2877,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val bones = soldier.bones(clip, f.animT, true)
         carPose(a)
         System.arraycopy(carBody, 0, model, 0, 16)
+        // Buggy'nin sürücü koltuğu soldadır
+        if (!a.moto) Matrix.translateM(model, 0, 0.27f, 0f, 0f)
         Matrix.rotateM(model, 0, 180f, 0f, 1f, 0f)
         Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f)
         f.runK = 0f
@@ -3500,6 +3500,27 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         System.arraycopy(camWorld, 0, armModel, 0, 16)
         Matrix.translateM(armModel, 0, sin(game.bob) * 0.016f * mv, -abs(cos(game.bob)) * 0.016f * mv - dip + 0.003f * sin(System.nanoTime() / 1000000L % 100000L * 0.002f), 0f)
         drawArms(clip, null, if (game.stabT > 0f) Game.PUNCH - game.stabT else 0f)
+    }
+
+    /** Pencereden geçerken iki el pervaza dayanır: gövde ellerin üstünden aşar, eller geride kalır. */
+    private fun drawVaultHands() {
+        arms.fadeK = 0f
+        val clip = arms.clips["fp_fistr"] ?: return
+        lastGun = -1
+        adsK = 0f
+        val s = game.vaultSill
+        ptIn[0] = s[0]; ptIn[1] = s[1]; ptIn[2] = s[2]; ptIn[3] = 1f
+        Matrix.multiplyMV(ptOut, 0, view, 0, ptIn, 0)
+        // Eller önce aşağıdan pervaza uzanır; gövde geçince görüşten çıkar
+        val q = game.vaultQ
+        val up = 1f - smooth((q / 0.20f).coerceIn(0f, 1f))
+        val z = min(-0.30f, ptOut[2])
+        if (ptOut[2] > 0.25f) return
+        val gone = ((ptOut[2] + 0.30f) / 0.5f).coerceIn(0f, 1f)
+        Matrix.multiplyMM(vpVm, 0, projVm, 0, view, 0)
+        System.arraycopy(camWorld, 0, armModel, 0, 16)
+        Matrix.translateM(armModel, 0, ptOut[0].coerceIn(-0.2f, 0.2f), max(-0.75f, ptOut[1]) + 0.131f - 0.25f * up - 0.5f * gone, max(z, -0.72f) + 0.367f)
+        drawArms(clip, null, 0f)
     }
 
     private var cookK = 0f

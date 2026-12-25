@@ -13,11 +13,13 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * Sürülebilen araç: 0 sedan, 1 arazi aracı, 2 küçük araba, 3 minibüs, 4 motosiklet.
+ * Sürülebilen araç: 0 sedan, 1 arazi aracı, 2 küçük araba, 3 minibüs, 4 motosiklet, 5 buggy, 6 askeri cip.
  * yaw oyuncularınkiyle aynıdır: ileri = (sin yaw, -cos yaw); modelin önü +z'dir.
  */
 class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     val moto get() = kind == 4
+    /** Savaş araçlarının boyası (Renderer.PAINT). */
+    var paint = 0
     var y = 0f
     var vy = 0f
     var vx = 0f
@@ -41,11 +43,6 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     /** Bu karede çarptığı hız (0: çarpmadı) ve lastiğin kayması (0..1). */
     var hit = 0f
     var skid = 0f
-    /** Ön kapıların açıklığı (0 sol, 1 sağ; 0..1) ve açık kalacağı süre. */
-    val door = FloatArray(2)
-    val doorT = FloatArray(2)
-    fun openDoor(s: Int, t: Float) { if (!moto) doorT[s] = max(doorT[s], t) }
-    fun swing(dt: Float) { for (s in 0..1) { if (doorT[s] > 0f) { doorT[s] -= dt; door[s] = min(1f, door[s] + dt * 4f) } else if (door[s] > 0f) door[s] = max(0f, door[s] - dt * 3.4f) } }
     /** Dururken yolu kapatan kutular. */
     private val boxes = ArrayList<Box>()
     var parked = false
@@ -222,22 +219,54 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         return sqrt(p * p + q * q)
     }
 
+    /** Son ışın camdan mı girdi? */
+    var rayGlass = false
+
+    /** Işının (birim yön) dönük gövdeye uzaklığı; değmiyorsa -1. Cam ya da açık yerden giriyorsa rayGlass doğru olur. */
+    fun ray(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float): Float {
+        rayGlass = false
+        if (moto) return -1f
+        val px = -(ox - x) * fz + (oz - z) * fx
+        val pz = (ox - x) * fx + (oz - z) * fz
+        val qx = -dx * fz + dz * fx
+        val qz = dx * fx + dz * fz
+        val low = slab(px, oy - y, pz, qx, dy, qz, -half, 0.18f, -len / 2, half, BODY[kind], len / 2)
+        val top = slab(px, oy - y, pz, qx, dy, qz, -half + 0.08f, BODY[kind], -len / 2 + CAB[kind], half - 0.08f, ROOF[kind], len / 2 - HOOD[kind])
+        if (top > 0f && (low <= 0f || top < low)) { rayGlass = true; return top }
+        return low
+    }
+
+    private fun slab(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float): Float {
+        var a = -1e9f
+        var b = 1e9f
+        fun cut(o: Float, d: Float, lo: Float, hi: Float): Boolean {
+            if (abs(d) < 1e-6f) return o in lo..hi
+            val p = (lo - o) / d
+            val q = (hi - o) / d
+            a = max(a, min(p, q)); b = min(b, max(p, q))
+            return a <= b
+        }
+        return if (cut(ox, dx, x0, x1) && cut(oy, dy, y0, y1) && cut(oz, dz, z0, z1) && b > 0f) max(a, 0.01f) else -1f
+    }
+
     private fun wrap(a: Float): Float { val t = (2 * PI).toFloat(); var v = a; while (v > PI) v -= t; while (v < -PI) v += t; return v }
 
     companion object {
-        val NAMES = arrayOf("Sedan", "Arazi aracı", "Küçük araba", "Minibüs", "Motosiklet")
-        val LEN = floatArrayOf(4.7f, 4.5f, 3.6f, 5.1f, 2.05f)
-        val HALF = floatArrayOf(0.95f, 1.0f, 0.88f, 1.08f, 0.32f)
-        val BODY = floatArrayOf(0.95f, 1.15f, 0.98f, 1.25f, 0.85f)
-        val ROOF = floatArrayOf(1.46f, 1.95f, 1.6f, 3.1f, 1.0f)
-        val HOOD = floatArrayOf(1.45f, 1.35f, 1.0f, 1.0f, 0f)
-        val CAB = floatArrayOf(0.8f, 0.1f, 0.2f, 0.1f, 0f)
+        val NAMES = arrayOf("Sedan", "Arazi aracı", "Küçük araba", "Minibüs", "Motosiklet", "Buggy", "Askeri cip")
+        val LEN = floatArrayOf(4.7f, 4.5f, 3.6f, 5.1f, 2.05f, 3.5f, 4.1f)
+        val HALF = floatArrayOf(0.95f, 1.0f, 0.88f, 1.08f, 0.32f, 0.92f, 0.94f)
+        val BODY = floatArrayOf(0.95f, 1.15f, 0.98f, 1.25f, 0.85f, 0.80f, 1.16f)
+        val ROOF = floatArrayOf(1.46f, 1.95f, 1.6f, 3.1f, 1.0f, 1.72f, 1.98f)
+        val HOOD = floatArrayOf(1.45f, 1.35f, 1.0f, 1.0f, 0f, 0.95f, 1.35f)
+        val CAB = floatArrayOf(0.8f, 0.1f, 0.2f, 0.1f, 0f, 0.75f, 0.1f)
         /** Teker yarıçapı, dingil arası, en yüksek hız (m/sn), çekiş. */
-        val WHEEL = floatArrayOf(0.367f, 0.446f, 0.307f, 0.37f, 0.315f)
-        val BASE = floatArrayOf(2.8f, 2.72f, 2.43f, 3.16f, 1.43f)
-        val TOP = floatArrayOf(24f, 21f, 20f, 18f, 27f)
-        val PULL = floatArrayOf(6.6f, 6.0f, 5.8f, 4.8f, 8.2f)
+        val WHEEL = floatArrayOf(0.367f, 0.446f, 0.307f, 0.37f, 0.315f, 0.36f, 0.385f)
+        val BASE = floatArrayOf(2.8f, 2.72f, 2.43f, 3.16f, 1.43f, 2.35f, 2.38f)
+        val TOP = floatArrayOf(24f, 21f, 20f, 18f, 27f, 26f, 22f)
+        val PULL = floatArrayOf(6.6f, 6.0f, 5.8f, 4.8f, 8.2f, 7.8f, 6.2f)
         const val BRAKE = 15f
+        /** Cama ya da açık yana gelen merminin içeri girme olasılığı. */
+        val OPEN = floatArrayOf(0.45f, 0.4f, 0.45f, 0.4f, 1f, 0.75f, 0.45f)
         private val NUDGE = floatArrayOf(0.1f, -0.1f, 0.22f, -0.22f)
         private val GEARS = floatArrayOf(0f, 0.20f, 0.38f, 0.58f, 0.79f, 1.02f)
     }

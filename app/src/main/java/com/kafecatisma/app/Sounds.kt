@@ -240,6 +240,8 @@ class Sounds(context: Context) {
     fun pickup(kind: Int, volume: Float) { pool.play(takeIds[kind.coerceIn(0, 4)], volume, volume, 3, 0, 0.96f + Random.nextFloat() * 0.08f) }
     fun carDoor(volume: Float) { pool.play(carDoorId, volume, volume, 3, 0, 1f) }
     fun starter(moto: Boolean) { pool.play(starterId, 0.95f, 0.95f, 4, 0, if (moto) 1.32f else 1f) }
+    /** Saca saplanan mermi. */
+    fun carHit(volume: Float) { pool.play(crashIds[0], volume * 0.55f, volume * 0.55f, 2, 0, 1.75f + Random.nextFloat() * 0.25f) }
     fun crash(volume: Float, hard: Boolean) { pool.play(crashIds[if (hard) 1 else 0], volume, volume, 4, 0, 0.94f + Random.nextFloat() * 0.12f) }
 
     /** Motor sesi: üç devir kaydı birbirine karışır, perdesi devirle yükselir. rpm ve gas 0..1, speed 0..1, skid lastiğin kayması. */

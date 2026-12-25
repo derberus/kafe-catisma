@@ -169,6 +169,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bUse = Btn("kur", "Kur / imha", 68f)
     private val bPick = Btn("al", "Yerden al", 64f)
     private val bCar = Btn("arac", "Bin / in", 58f)
+    private val bDoor = Btn("kapi", "Kapıyı kapat", 40f)
     private val bJoy = Btn("joystick", "Yürüme", 110f)
     private val bScore = Btn("tablo", "Tablo", 36f)
     private val bSlot1 = Btn("silah1", "Ana silah", 157f, 39f)
@@ -196,7 +197,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun bagPic(n: String): Bitmap = bagPics.getOrPut(n) { files.open("canta/$n.png").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bCar, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bCar, bDoor, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -241,6 +242,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         freeSpot(bKnife)
         freeSpot(bPick)
         freeSpot(bCar)
+        freeSpot(bDoor)
         freeSpot(bMed)
         freeSpot(bBag)
         freeSpot(bView)
@@ -386,6 +388,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bUse, vw - 425f, 420f)
         put(bPick, vw - 560f, 505f)
         put(bCar, vw - 420f, 726f)
+        put(bDoor, vw - 545f, 640f)
         put(bJump, vw - 64f, 708f)
         put(bCrouch, vw - 206f, 830f)
         put(bProne, vw - 74f, 830f)
@@ -567,6 +570,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             survive && game.player.air == 0 && !mapOpen && sv.tapList(x, y) -> return
             survive && (game.nearCar != null || game.player.car != null) && bCar.hit(x, y) -> { input.commands.add(Input.CAR); return }
+            survive && game.nearDoor != null && bDoor.hit(x, y) -> { input.commands.add(Input.DOOR); return }
             game.player.car != null && bFire.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
             dropTap(x, y) -> return
             // Küçük harita: üstüne ya da kenarına gelen ateş düğmesi her zaman önce gelir
@@ -631,7 +635,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun nearFire(x: Float, y: Float) = hypot(x - bFire2.x, y - bFire2.y) <= bFire2.r + 45f || hypot(x - bFire.x, y - bFire.y) <= bFire.r + 45f
 
     /** Dokunulan yerde (yerdeyken) harita yerine çalışması gereken bir düğme var mı? */
-    private fun onButton(x: Float, y: Float) = game.player.air == 0 && (nearFire(x, y) || ctl.any { it !== bJoy && it !== bBuy && it !== bCancel && it !== bUse && it !== bPick && it !== bCar && it !== bKnife && it.hit(x, y) })
+    private fun onButton(x: Float, y: Float) = game.player.air == 0 && (nearFire(x, y) || ctl.any { it !== bJoy && it !== bBuy && it !== bCancel && it !== bUse && it !== bPick && it !== bCar && it !== bDoor && it !== bKnife && it.hit(x, y) })
 
     private fun slotTap(slot: Int) {
         if (game.player.slot != slot) input.commands.add(if (slot == 1) Input.SLOT_PRIMARY else Input.SLOT_PISTOL)
@@ -1794,6 +1798,18 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.textAlign = Paint.Align.CENTER
             c.drawText(if (car != null) "İN" else "BİN", bCar.x, bCar.y + 40f, small)
             if (car == null) c.drawText(Arac.NAMES[game.nearCar?.kind ?: 0], bCar.x, bCar.y - bCar.r - 10f, small)
+        }
+        if (car == null && survive && game.nearDoor != null) {
+            // Açık kapıyı kapatma: küçük düğme
+            fill.color = Color.argb(170, 24, 28, 34)
+            c.drawCircle(bDoor.x, bDoor.y, bDoor.r, fill)
+            ring(c, bDoor.x, bDoor.y, bDoor.r, Color.argb(210, 255, 255, 255))
+            fill.color = Color.argb(235, 214, 160, 96)
+            c.drawRect(bDoor.x - 10f, bDoor.y - 25f, bDoor.x + 10f, bDoor.y + 7f, fill)
+            fill.color = Color.argb(255, 40, 30, 20)
+            c.drawCircle(bDoor.x + 5f, bDoor.y - 8f, 2.4f, fill)
+            small.textAlign = Paint.Align.CENTER
+            c.drawText("KAPAT", bDoor.x, bDoor.y + 27f, small)
         }
         if (car != null) {
             fill.color = if (input.use) Color.argb(210, 170, 60, 30) else Color.argb(130, 20, 20, 24)

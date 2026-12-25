@@ -44,6 +44,7 @@ class Sounds {
     var motor = 0f
     fun door(open: Boolean, volume: Float) { said.merge(if (open) 90 else 91, 1, Int::plus) }
     fun pickup(kind: Int, volume: Float) { said.merge(92 + kind, 1, Int::plus) }
+    fun carHit(volume: Float) { said.merge(89, 1, Int::plus) }
     fun carDoor(volume: Float) { said.merge(97, 1, Int::plus) }
     fun starter(moto: Boolean) { said.merge(98, 1, Int::plus) }
     fun crash(volume: Float, hard: Boolean) { said.merge(99, 1, Int::plus) }
@@ -1053,7 +1054,15 @@ private fun hayatKurallari() {
     }
     g.input.run = false; hold(60)
     ok(kaldi.size <= 2 && acan >= gecti - 2, "kapi gecisi $gecti/${w.doors.size * 2} acilan=$acan ses=${snd.said[90]}/${snd.said[91]} kalan=$kaldi")
-    ok(w.doors.all { it.k == 0f }, "kapilar kapandi")
+    ok(w.doors.count { it.k == 1f } >= w.doors.size - 2, "kapilar acik kaldi: ${w.doors.count { it.k == 1f }}/${w.doors.size}")
+    run {
+        val d = w.doors.first { it.k == 1f }
+        fun git(m: Float) { p.x = d.x + (if (d.alongZ) m else 0f); p.z = d.z + (if (d.alongZ) 0f else m); p.y = w.groundAt(p.x, p.z, 0.3f, 1f); p.vx = 0f; p.vz = 0f }
+        git(1.2f); hold(3); val gor = g.nearDoor === d; g.input.commands.add(Input.DOOR); hold(60); val kapali = d.k == 0f && d.solid && g.nearDoor == null
+        git(8f); hold(5); git(1.2f); hold(60); ok(gor && kapali && d.k == 1f, "kapi dugmesi: gorunur=$gor kapandi=$kapali yeniden=${d.k}")
+        git(0f); hold(3); g.input.commands.add(Input.DOOR); hold(40); ok(d.k == 1f, "icinde durulan kapi kapanmaz")
+        p.x = w.cx; p.z = w.cz; hold(2)
+    }
     // Pencereler: disaridan iceri, iceriden disari
     run {
         var gecen = 0; var deneme = 0; val takilan = ArrayList<String>()
@@ -1063,7 +1072,7 @@ private fun hayatKurallari() {
             // Ust katin disinda durulmaz; onunde esya olan yerden de baslanmaz
             if (q.y - p.y > 1.3f || q.y - p.y < 0.3f || w.blocked(p.x, p.z, 0.28f, p.y, p.y + 1.76f)) continue
             deneme++; p.yaw = if (q.alongZ) (if (yon < 0) 1.5708f else -1.5708f) else (if (yon < 0) 3.1416f else 0f)
-            hold(8); g.input.commands.add(Input.JUMP); hold(70)
+            hold(8); g.input.commands.add(Input.JUMP); hold(80)
             val o = (if (q.alongZ) p.x - q.x else p.z - q.z) * yon
             if (o < -0.4f && !w.blocked(p.x, p.z, 0.25f, p.y + 0.02f, p.y + 1.25f)) gecen++ else takilan.add("$i:$yon (%.1f,%.1f,%.1f) %.2f".format(q.x, q.y, q.z, o))
         }
@@ -1125,6 +1134,19 @@ private fun hayatKurallari() {
         g.limits[1] = 180; hold(30); ok(p.ammo[1] == 90 && p.primary == null, "atilan silah ve mermisi geri alinmadi"); g.autoTake = false
         g.meds.removeAll { hypot(it.x - p.x, it.z - p.z) < 4f }
     }
+    // Mermi araca carpar: ayni atislar yayaya ve suruculere
+    run {
+        val e = g.fighters.first { it !== p }; val m = Game::class.java.getDeclaredMethod("shoot", Fighter::class.java, Boolean::class.javaPrimitiveType); m.isAccessible = true
+        val a = g.cars.first { !it.moto }; val ex = a.x; val ez = a.z; val yer = w.nodes.filter { n -> w.clear(n[0], 1f, n[1], n[0] + 14f, 1f, n[1]) && w.clear(n[0], 1.6f, n[1], n[0] + 14f, 1.6f, n[1]) && !w.blocked(n[0], n[1], 2.6f, 0.2f, 1.8f) }.first()
+        fun olc(araba: Boolean, k: Int): Float {
+            val c = Arac(k, yer[0], yer[1], 0f); if (araba) { g.cars.add(c); c.driver = p; p.car = c }; p.x = yer[0] + (if (araba) (if (k == 5) -0.27f else if (k == 4) 0f else -0.36f) else 0f); p.z = yer[1]; p.y = 0f; p.crouch = if (araba) 0.9f else 0f; p.vx = 0f; p.vz = 0f; p.air = 0; p.helmet = 0; p.vest = 0
+            e.x = yer[0] + 13f; e.z = yer[1]; e.y = 0f; e.air = 0; e.primary = Weapons.byId(2); e.slot = 1; var top = 0f; val s = e.ai!!
+            for (i in 0 until 400) { e.mag[1] = 30; p.hp = 100f; p.protT = 0f; s.aimYaw = kotlin.math.atan2(p.x - e.x, -(p.z - e.z)) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; s.aimPitch = kotlin.math.atan2(p.y + p.height * 0.7f - e.eyeY, 13f) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; m.invoke(g, e, false); top += 100f - p.hp; if (!p.alive) break }
+            p.car = null; g.cars.remove(c); p.hp = 100f; return top / 400f
+        }
+        val yaya = olc(false, 0); val s = (0..6).map { olc(true, it) }
+        ok(yaya > 5f && s.withIndex().all { (k, v) -> k == 4 || v < yaya * (if (k == 5) 0.45f else 0.25f) }, "mermi basina hasar: yaya=%.1f araclar=${s.map { "%.1f".format(it) }} saca=${snd.said[89]}".format(yaya)); e.air = 1; e.y = 200f
+    }
     // Araclar
     g.zone.fixed(w.cx, w.cz, 400f)
     for (a in g.cars) {
@@ -1132,7 +1154,7 @@ private fun hayatKurallari() {
         p.x = a.x + kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z + kotlin.math.sin(a.yaw) * (a.half + 0.75f); p.y = w.groundAt(p.x, p.z, 0.3f, a.y + 0.5f); hold(4)
         if (g.nearCar !== a) { p.x = a.x - kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z - kotlin.math.sin(a.yaw) * (a.half + 0.75f); hold(4) }
         if (g.nearCar == null) { ok(false, "${p.car != null} " + "araca yaklasildi $kind (%.0f,%.0f)".format(a.x, a.z)); continue }
-        g.input.commands.add(Input.CAR); hold(45); val bindi = p.car != null; val c = p.car ?: a
+        g.input.commands.add(Input.CAR); hold(1); val bindi = p.car != null; hold(30); val c = p.car ?: a
         val x0 = c.x; val z0 = c.z; var hiz = 0f; var yol = 0f; var lx = c.x; var lz = c.z; var dur = 0; var geri = 0
         // Takilinca geri alip donen acemi bir surucu
         hold(60 * 24) {

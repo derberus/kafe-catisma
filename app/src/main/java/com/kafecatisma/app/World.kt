@@ -65,6 +65,8 @@ class Door(val x: Float, val z: Float, val alongZ: Boolean, val w: Float, val h:
     @Volatile var k = 0f
     var side = 1f
     var want = false
+    /** Oyuncu düğmeyle kapattı: o uzaklaşana kadar kendiliğinden açılmaz. */
+    var held = false
     /** Kapalıyken geçit vermeyen kanat. */
     val leaf = if (alongZ) Box(x - 0.04f, 0.05f, z - w / 2f, x + 0.04f, h, z + w / 2f, 0x8a6a48, Mat.WOOD) else Box(x - w / 2f, 0.05f, z - 0.04f, x + w / 2f, h, z + 0.04f, 0x8a6a48, Mat.WOOD)
     var solid = false
