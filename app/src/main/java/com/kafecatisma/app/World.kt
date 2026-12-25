@@ -183,7 +183,7 @@ class World(val id: Int = 0) {
     val defendSpawns: Array<FloatArray> = data?.let { rows(it.DEFEND) } ?: emptyArray()
     val sites: Array<FloatArray> = data?.let { rows(it.SITES) } ?: emptyArray()
 
-    private fun rows(s: String): Array<FloatArray> = s.split(';').map { r -> r.split(' ').map { it.toFloat() }.toFloatArray() }.toTypedArray()
+    private fun rows(s: String): Array<FloatArray> = if (s.isBlank()) emptyArray() else s.split(';').map { r -> r.split(' ').map { it.toFloat() }.toFloatArray() }.toTypedArray()
 
     private fun c(r: Int, g: Int, b: Int) = (r shl 16) or (g shl 8) or b
 

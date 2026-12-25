@@ -62,8 +62,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         strokeWidth = 3f
     }
 
-    /** Ölüm mesajındaki silah simgeleri (araclar/build_icons.py): silah numarası; 5 el bombası, 11 sis, 12 flaş, 13 gaz; 14-16 sağlık malzemeleri; 17 yumruk, 18 kuru kafa. */
-    private val icons = Array(19) { i -> context.assets.open("icons/w$i.png").use { android.graphics.BitmapFactory.decodeStream(it) } }
+    /** Ölüm mesajındaki silah simgeleri (araclar/build_icons.py): silah numarası; 5 el bombası, 11 sis, 12 flaş, 13 gaz; 14-16 sağlık malzemeleri; 17 yumruk, 18 kuru kafa, 19 araba. */
+    private val icons = Array(20) { i -> context.assets.open("icons/w$i.png").use { android.graphics.BitmapFactory.decodeStream(it) } }
     private val iconRect = RectF()
     /** Silah kutularındaki renkli silah görüntüleri (araclar/build_silah_resim.py); ilk gerektiğinde yüklenir. */
     private val files = context.assets
@@ -87,6 +87,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val ROLE_LOOK = 2
     private val ROLE_FIRE = 3
     private val ROLE_USE = 4
+    private val ROLE_BAG = 5
     private val ROLE_SLIDER = 10
     private val downX = HashMap<Int, Float>()
     private val downY = HashMap<Int, Float>()
@@ -165,6 +166,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bCancel = Btn("iptal", "Bomba iptal", 58f)
     private val bUse = Btn("kur", "Kur / imha", 68f)
     private val bPick = Btn("al", "Yerden al", 64f)
+    private val bCar = Btn("arac", "Bin / in", 58f)
     private val bJoy = Btn("joystick", "Yürüme", 110f)
     private val bScore = Btn("tablo", "Tablo", 36f)
     private val bSlot1 = Btn("silah1", "Ana silah", 157f, 39f)
@@ -185,14 +187,14 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private var bagPick = -1
     private var bagNote = ""
     private var bagNoteAt = 0L
-    private val bagTop get() = if (game.mode == Game.DROP) 104f else 416f
+    private val bagTop get() = if (game.hava) 104f else 416f
     private val bagMeds = Array(3) { RectF() }
     private val bagItems = Array(3) { RectF() }
     private val bagPics = HashMap<String, Bitmap>()
     private fun bagPic(n: String): Bitmap = bagPics.getOrPut(n) { files.open("canta/$n.png").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bCar, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -234,10 +236,12 @@ class HudView(context: Context, private val game: Game) : View(context) {
         freeSpot(bUse)
         freeSpot(bKnife)
         freeSpot(bPick)
+        freeSpot(bCar)
         freeSpot(bMed)
         freeSpot(bBag)
         freeSpot(bView)
         syncRects()
+        sv.layout(vw)
         menu.layout(vw)
         deadBuy.set(vw / 2f - 190f, 790f, vw / 2f + 190f, 866f)
         bPrev.set(vw / 2f - 330f, 790f, vw / 2f - 20f, 866f)
@@ -297,6 +301,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
         return if (m[medLast] > 0) medLast else medRows.firstOrNull { m[it] > 0 } ?: medLast
     }
 
+    /** Hayatta kalma türünün ekranı: kare harita, eşya listesi, sağdaki çanta. */
+    private val sv = HayattaEkran(context, game, { gunPic(it) }, { bagPic(it) }, { useMed(it) })
+    private val survive get() = game.mode == Game.SURVIVE
+
     private fun useMed(k: Int) {
         if (game.player.meds[k] > 0) medLast = k
         input.commands.add(Input.HEAL + k)
@@ -307,10 +315,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
     /** Paraşüt türünün düğmeleri: kamera, çanta, sağlık. Dokunuş kullanıldıysa true. */
     private fun dropTap(x: Float, y: Float): Boolean {
         val ground = game.player.air == 0
-        if (bagOpen && ground) {
+        if (bagOpen && ground && !survive) {
             bagRect.top = bagTop
             if (hypot(x - bagRect.right + 38f, y - bagRect.top - 38f) < 44f) { bagOpen = false; return true }
-            if (game.mode == Game.DROP) for (k in 0..2) if (bagMeds[k].contains(x, y)) { useMed(k); return true }
+            if (game.hava) for (k in 0..2) if (bagMeds[k].contains(x, y)) { useMed(k); return true }
             for (k in 0..5) if (bagScopes[k].contains(x, y)) {
                 if (stockOf(k) > 0) { bagPick = if (bagPick == k) -1 else k; game.uiClick() } else note("${Weapons.ZOOM[k]}x dürbünün yok, yerden bul")
                 return true
@@ -338,7 +346,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             if (bagRect.contains(x, y)) return true
         }
-        if (game.mode != Game.DROP) {
+        if (!game.hava) {
             if (bBag.hit(x, y)) { bagOpen = !bagOpen; bagPick = -1; mapOpen = false; game.uiClick(); return true }
             return false
         }
@@ -357,7 +365,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     /** Takılabilecek dürbün sayısı: paraşüt türünde çantadakiler, öbür türlerde hepsi açık. */
-    private fun stockOf(k: Int) = if (game.mode == Game.DROP) game.optics[k] else 1
+    private fun stockOf(k: Int) = if (game.hava) game.optics[k] else 1
     private fun note(s: String) { bagNote = s; bagNoteAt = System.nanoTime(); game.uiClick() }
 
     private fun put(b: Btn, x: Float, y: Float) { b.x = x; b.y = y }
@@ -372,6 +380,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bCancel, 290f, 432f)
         put(bUse, vw - 425f, 420f)
         put(bPick, vw - 560f, 505f)
+        put(bCar, vw - 420f, 726f)
         put(bJump, vw - 64f, 708f)
         put(bCrouch, vw - 206f, 830f)
         put(bProne, vw - 74f, 830f)
@@ -521,6 +530,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (bReady.contains(x, y)) { input.commands.add(Input.READY); return }
             if (bClose.contains(x, y)) { game.buyOpen = false; return }
         }
+        if (survive && bagOpen && !mapOpen && game.player.alive) when (sv.down(id, x, y)) {
+            1 -> return
+            2 -> { bagOpen = false; game.uiClick(); return }
+            3 -> { roles[id] = ROLE_BAG; return }
+        }
         if (mapOpen && !(bagOpen && bagRect.contains(x, y)) && mapTap(x, y)) return
         when {
             bMenu.contains(x, y) -> {
@@ -541,18 +555,22 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 if (bNext.contains(x, y)) input.commands.add(Input.SPEC_NEXT)
                 return
             }
+            survive && game.player.air == 0 && !mapOpen && sv.tapList(x, y) -> return
+            survive && (game.nearCar != null || game.player.car != null) && bCar.hit(x, y) -> { input.commands.add(Input.CAR); return }
+            game.player.car != null && bFire.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
             dropTap(x, y) -> return
             // Küçük harita: üstüne ya da kenarına gelen ateş düğmesi her zaman önce gelir
-            game.mode == Game.DROP && miniArea.contains(x, y) && !onButton(x, y) -> { mapOpen = !mapOpen; return }
+            game.hava && miniArea.contains(x, y) && !onButton(x, y) -> { mapOpen = !mapOpen; return }
             game.player.air > 0 -> {
                 // Havada yalnız yön, bakış ve ATLA / PARAŞÜT düğmesi vardır
                 if (bFire.hit(x, y) || bJump.hit(x, y)) { input.commands.add(Input.LEAP); return }
             }
+            game.player.car != null && ctl.any { it !== bJoy && it.x > vw / 2f && it.hit(x, y) } -> { roles[id] = ROLE_LOOK; return }
             game.canBuy && bBuy.hit(x, y) -> { game.buyOpen = !game.buyOpen; return }
             game.canUse > 0 && bUse.hit(x, y) -> { roles[id] = ROLE_USE; input.use = true; return }
             (game.pick != null || game.nearCrate) && bPick.hit(x, y) -> { input.commands.add(Input.PICK); return }
             game.nadeOut && bCancel.hit(x, y) -> { input.commands.add(Input.CANCEL_NADE); return }
-            bFire.hit(x, y) || bFire2.hit(x, y) || game.mode == Game.DROP && miniArea.contains(x, y) && nearFire(x, y) -> {
+            bFire.hit(x, y) || bFire2.hit(x, y) || game.hava && miniArea.contains(x, y) && nearFire(x, y) -> {
                 roles[id] = ROLE_FIRE
                 input.fire = true
                 return
@@ -563,7 +581,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             bJump.hit(x, y) -> { input.commands.add(Input.JUMP); return }
             bReload.hit(x, y) -> { input.commands.add(Input.RELOAD); return }
             bNade.hit(x, y) -> { input.commands.add(Input.GRENADE); return }
-            game.mode != Game.DROP && bKnife.hit(x, y) -> { input.commands.add(Input.SLOT_KNIFE); return }
+            !game.hava && bKnife.hit(x, y) -> { input.commands.add(Input.SLOT_KNIFE); return }
             game.player.weapon.auto && !game.player.melee && chips[1 - game.player.slot].contains(x, y) -> { input.commands.add(Input.FIRE_MODE); return }
             // Elindeki silahın kutusuna yeniden dokununca silah bırakılır: boş el
             bSlot1.hit(x, y) -> { slotTap(1); return }
@@ -603,7 +621,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun nearFire(x: Float, y: Float) = hypot(x - bFire2.x, y - bFire2.y) <= bFire2.r + 45f || hypot(x - bFire.x, y - bFire.y) <= bFire.r + 45f
 
     /** Dokunulan yerde (yerdeyken) harita yerine çalışması gereken bir düğme var mı? */
-    private fun onButton(x: Float, y: Float) = game.player.air == 0 && (nearFire(x, y) || ctl.any { it !== bJoy && it !== bBuy && it !== bCancel && it !== bUse && it !== bPick && it !== bKnife && it.hit(x, y) })
+    private fun onButton(x: Float, y: Float) = game.player.air == 0 && (nearFire(x, y) || ctl.any { it !== bJoy && it !== bBuy && it !== bCancel && it !== bUse && it !== bPick && it !== bCar && it !== bKnife && it.hit(x, y) })
 
     private fun slotTap(slot: Int) {
         if (game.player.slot != slot) input.commands.add(if (slot == 1) Input.SLOT_PRIMARY else Input.SLOT_PISTOL)
@@ -647,6 +665,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 joyMove(dx, dy)
             }
             ROLE_LOOK -> input.look(x - lx, y - ly)
+            ROLE_BAG -> sv.move(id, x, y)
             ROLE_FIRE -> {
                 if (id !in fireLooking) {
                     val ox = downX[id] ?: x
@@ -669,6 +688,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 input.moveY = 0f
             }
             ROLE_USE -> input.use = false
+            ROLE_BAG -> sv.up(id)
             ROLE_FIRE -> if (!roles.containsValue(ROLE_FIRE)) input.fire = false
         }
         lastX.remove(id)
@@ -809,6 +829,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun drawTop(c: Canvas) {
+        if (survive) { sv.drawTop(c, vw); return }
         val w = 500f
         fill.color = Color.argb(150, 0, 0, 0)
         c.drawRoundRect(vw / 2f - w / 2f, 12f, vw / 2f + w / 2f, 110f, 16f, 16f, fill)
@@ -893,7 +914,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun drawPlay(c: Canvas) {
         val p = game.player
         drawTags(c)
-        if (game.mode == Game.BOMB || game.mode == Game.DROP) drawMarks(c)
+        if (game.mode == Game.BOMB || game.hava) drawMarks(c)
         if (game.gasIn > 0f && p.alive) drawGas(c)
         val w = p.weapon
         val scoped = game.scoped && p.alive
@@ -940,6 +961,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             cross.strokeWidth = 3f
         }
 
+        if (survive) { if (p.alive && p.air == 0 && p.car == null && !mapOpen && !bagOpen) sv.drawList(c, vw) }
         drawPick(c)
         drawAward(c)
         drawKillPop(c)
@@ -960,7 +982,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (p.alive) {
             if (p.air == 0) drawSlotsAndHealth(c)
             drawControls(c)
-            if (game.mode == Game.DROP) { drawViewBtn(c); if (p.air > 0) { if (!mapOpen) drawAir(c) } else drawMeds(c) } else drawBagBtn(c)
+            if (game.hava) { drawViewBtn(c); if (p.air > 0) { if (!mapOpen) drawAir(c) } else drawMeds(c) } else drawBagBtn(c)
             if (game.mode == Game.BOMB) drawBombUi(c)
             if (game.canBuy) { if (game.buyOpen) drawBuy(c) else drawBuyButton(c) }
             if (p.protT > 0f && p.air == 0 && game.phase == Game.LIVE && !game.buyOpen) {
@@ -986,7 +1008,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (game.phase == Game.ROUND_END) {
             val win = game.lastWinner
             big.color = when (win) { 1 -> Color.rgb(110, 190, 255); 2 -> Color.rgb(255, 110, 100); else -> Color.WHITE }
-            if (game.ffa) c.drawText(if (win == 1) "KAZANDIN!" else "${(game.champion?.name ?: "").uppercase(java.util.Locale("tr"))} KAZANDI", vw / 2f, 270f, big)
+            if (survive) c.drawText(if (win == 1) "KAZANDIN!" else sv.title(), vw / 2f, 270f, big)
+            else if (game.ffa) c.drawText(if (win == 1) "KAZANDIN!" else "${(game.champion?.name ?: "").uppercase(java.util.Locale("tr"))} KAZANDI", vw / 2f, 270f, big)
             else c.drawText(when (win) { 1 -> "MAVİ TAKIM KAZANDI"; 2 -> "KIRMIZI TAKIM KAZANDI"; else -> "BERABERE" }, vw / 2f, 270f, big)
             big.color = Color.WHITE
         }
@@ -1009,10 +1032,10 @@ class HudView(context: Context, private val game: Game) : View(context) {
             small.color = Color.argb(230, 255, 255, 255)
         }
         // Yere inince, ölünce ya da maç bitince büyük harita kendiliğinden kapanır
-        if (mapOpen && (game.mode != Game.DROP || !p.alive || game.phase != Game.LIVE || wasAir && p.air == 0)) mapOpen = false
+        if (mapOpen && (!game.hava || !p.alive || game.phase != Game.LIVE || wasAir && p.air == 0)) mapOpen = false
         wasAir = p.air > 0
-        if (!p.alive || p.air > 0 || game.phase != Game.LIVE && game.phase != Game.BUY || game.buyOpen) { bagOpen = false; medOpen = false }
-        if (bagOpen) { if (mapOpen) bagOpen = false else drawBag(c) }
+        if (!p.alive || p.air > 0 || game.phase != Game.LIVE && game.phase != Game.BUY || game.buyOpen) { if (bagOpen) sv.close(); bagOpen = false; medOpen = false }
+        if (bagOpen) { if (mapOpen) bagOpen = false else if (survive) sv.drawBag(c) else drawBag(c) }
         if (mapOpen) drawBigMap(c)
         if (scoreOpen) drawScores(c, 150f)
     }
@@ -1075,23 +1098,29 @@ class HudView(context: Context, private val game: Game) : View(context) {
         small.textAlign = Paint.Align.CENTER
         small.textSize = 21f
         c.drawText(if (m.show) (if (p.air > 0) "Yükseklik ${p.y.toInt()} m   •   " else "") + "İşarete dokun: kaldır" else if (p.air > 0) "Yükseklik ${p.y.toInt()} m" else "İşaret ekranda uzaklığıyla görünür", vw / 2f, bigMap.bottom + 32f, small)
-        spritePaint.isFilterBitmap = true
-        c.drawBitmap(islandPic, null, bigMap, spritePaint)
-        c.save()
-        c.clipRect(bigMap)
-        gasPath.reset()
-        gasPath.fillType = Path.FillType.EVEN_ODD
-        gasPath.addRect(bigMap.left, bigMap.top, bigMap.right, bigMap.bottom, Path.Direction.CW)
-        gasPath.addCircle(ox + Hava.CX * k, oy + Hava.CZ * k, Hava.GAS_R * k, Path.Direction.CW)
-        fill.color = Color.argb(75, 130, 200, 30)
-        c.drawPath(gasPath, fill)
         val l = game.lift
-        if (l.on) {
-            c.drawLine(ox + (Hava.CX - l.dx * 120f) * k, oy + (Hava.CZ - l.dz * 120f) * k, ox + (Hava.CX + l.dx * 120f) * k, oy + (Hava.CZ + l.dz * 120f) * k, dash)
+        if (survive) {
+            sv.drawMap(c, bigMap, ox, oy, k, true)
+            c.save()
+            c.clipRect(bigMap)
+        } else {
+            spritePaint.isFilterBitmap = true
+            c.drawBitmap(islandPic, null, bigMap, spritePaint)
+            c.save()
+            c.clipRect(bigMap)
+            gasPath.reset()
+            gasPath.fillType = Path.FillType.EVEN_ODD
+            gasPath.addRect(bigMap.left, bigMap.top, bigMap.right, bigMap.bottom, Path.Direction.CW)
+            gasPath.addCircle(ox + Hava.CX * k, oy + Hava.CZ * k, Hava.GAS_R * k, Path.Direction.CW)
+            fill.color = Color.argb(75, 130, 200, 30)
+            c.drawPath(gasPath, fill)
+            if (l.on) {
+                c.drawLine(ox + (Hava.CX - l.dx * 120f) * k, oy + (Hava.CZ - l.dz * 120f) * k, ox + (Hava.CX + l.dx * 120f) * k, oy + (Hava.CZ + l.dz * 120f) * k, dash)
+            }
+            text.textSize = 21f
+            for ((n, at) in PLACES) c.drawText(n, ox + at[0] * k, oy + at[1] * k, text)
+            text.textSize = 34f
         }
-        text.textSize = 21f
-        for ((n, at) in PLACES) c.drawText(n, ox + at[0] * k, oy + at[1] * k, text)
-        text.textSize = 34f
         val a = if (l.on) l else game.cargo
         if (a.on) mapPlane(c, ox + a.x * k, oy + a.z * k, a.yaw, 2f)
         game.crate?.let { if (!it.opened) iconBox(c, ox + it.x * k, oy + it.z * k, 13f) }
@@ -1101,7 +1130,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             stroke.strokeWidth = 3f
             iconPin(c, ox + m.x * k, oy + m.z * k, 19f)
         }
-        if (!l.on) mapArrow(c, ox + p.x * k, oy + p.z * k, p.yaw, 1.7f)
+        if (survive) sv.badge(c, ox + p.x * k, oy + p.z * k, p.yaw, 13f) else if (!l.on) mapArrow(c, ox + p.x * k, oy + p.z * k, p.yaw, 1.7f)
         c.restore()
         small.textSize = 26f
         c.drawRect(bigMap, stroke)
@@ -1196,7 +1225,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         for (k in 1..3) { val q = 34f * k; c.drawRect(0f, 0f, q, 900f, fill); c.drawRect(vw - q, 0f, vw, 900f, fill); c.drawRect(q, 0f, vw - q, q * 0.7f, fill); c.drawRect(q, 900f - q * 0.7f, vw - q, 900f, fill) }
         c.save()
         c.translate(vw / 2f, 450f)
-        c.rotate(Math.toDegrees((kotlin.math.atan2(Hava.CX - p.x, -(Hava.CZ - p.z)) - p.yaw).toDouble()).toFloat())
+        c.rotate(Math.toDegrees((kotlin.math.atan2(game.zone.x - p.x, -(game.zone.z - p.z)) - p.yaw).toDouble()).toFloat())
         fill.color = Color.argb(235, 170, 240, 60)
         val path = tmpPath.also { it.reset() }
         path.moveTo(0f, -200f); path.lineTo(-34f, -150f); path.lineTo(0f, -164f); path.lineTo(34f, -150f); path.close()
@@ -1204,7 +1233,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         c.restore()
         small.textAlign = Paint.Align.CENTER
         small.color = Color.rgb(200, 255, 110)
-        c.drawText("ZEHİRLİ GAZ  •  okun gösterdiği yöne kaç", vw / 2f, 560f, small)
+        c.drawText(if (survive) "ALANIN DIŞINDASIN  •  okun gösterdiği yöne kaç" else "ZEHİRLİ GAZ  •  okun gösterdiği yöne kaç", vw / 2f, 560f, small)
         small.color = Color.argb(230, 255, 255, 255)
     }
 
@@ -1335,7 +1364,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun drawBag(c: Canvas) {
         val p = game.player
         val r = bagRect
-        val drop = game.mode == Game.DROP
+        val drop = game.hava
         r.top = bagTop
         fill.color = Color.argb(236, 18, 22, 29)
         c.drawRoundRect(r, 16f, 16f, fill)
@@ -1625,19 +1654,19 @@ class HudView(context: Context, private val game: Game) : View(context) {
             big.color = Color.WHITE
             big.textSize = 64f
             c.drawText("${game.killerHow}   •   Kalan canı: ${game.killerHp}   •   ${kotlin.math.ceil(game.killT).toInt()} sn", vw / 2f, 760f, small)
-        } else if (s != null && s !== game.player && s.team == game.player.team) {
+        } else if (s != null && s !== game.player && (survive || s.team == game.player.team)) {
             c.drawRoundRect(vw / 2f - 330f, 672f, vw / 2f + 330f, 775f, 18f, 18f, fill)
             text.color = teamColor(0)
             c.drawText("İzlenen: ${s.name}", vw / 2f, 716f, text)
             text.color = Color.WHITE
             c.drawText(if (s.alive) "Can: ${kotlin.math.ceil(s.hp).toInt()}   •   ${s.weapon.name}" else "Öldü", vw / 2f, 757f, small)
-            if (game.phase == Game.LIVE && game.aliveCount(0) > 1) {
+            if (game.phase == Game.LIVE && (survive || game.aliveCount(0) > 1)) {
                 button(c, bPrev, "◀  ÖNCEKİ", Color.argb(210, 40, 70, 110), 28f)
                 button(c, bNext, "SONRAKİ  ▶", Color.argb(210, 40, 70, 110), 28f)
             }
         } else if (k == null) {
             c.drawRoundRect(vw / 2f - 330f, 690f, vw / 2f + 330f, 760f, 18f, 18f, fill)
-            c.drawText(if (game.diedInGas) "Zehirli gazda öldün" else if (game.mode == Game.BOMB && game.bomb.state == Bomb.EXPLODED) "Bomba patlamasında öldün" else "Kendi bombanla öldün", vw / 2f, 737f, text)
+            c.drawText(if (game.diedInGas) (if (survive) "Alanın dışında zehirlendin" else "Zehirli gazda öldün") else if (game.mode == Game.BOMB && game.bomb.state == Bomb.EXPLODED) "Bomba patlamasında öldün" else "Kendi bombanla öldün", vw / 2f, 737f, text)
         }
     }
 
@@ -1647,7 +1676,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
         // Takımsız türde sıralama iki sütuna bölünür: önce ilk yarı
         val rank = if (game.ffa) game.ranking() else null
         val race = game.mode == Game.RACE
-        val rows = game.teamSize
+        // Kalabalık türde yalnız baştakiler; oyuncu daha gerideyse son satırda kendisi
+        val rows = if (survive) min(8, (((if (game.phase == Game.MATCH_END) 760f else 890f) - top - 128f) / 62f).toInt()) else game.teamSize
+        val table = if (rank == null || rank.size <= rows * 2) rank else rank.subList(0, rows * 2).let { if (game.player in it) it else it.subList(0, rows * 2 - 1) + game.player }
         val bottom = top + 118f + rows * 62f
         fill.color = Color.argb(225, 16, 18, 24)
         c.drawRoundRect(vw / 2f - half - 16f, top - 10f, vw / 2f + half + 16f, bottom + 10f, 20f, 20f, fill)
@@ -1669,11 +1700,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
             c.drawText("İsim", l + 18f, top + 96f, small)
             small.textAlign = Paint.Align.CENTER
             c.drawText("Öldürme", cx[0], top + 96f, small)
-            c.drawText("Ölüm", cx[1], top + 96f, small)
+            c.drawText(if (survive) "" else "Ölüm", cx[1], top + 96f, small)
             c.drawText(if (race) "Silah" else "Durum", cx[2], top + 96f, small)
             small.textSize = 26f
             var y = top + 112f
-            for (f in rank?.subList(t * rows, min(rank.size, (t + 1) * rows)) ?: game.fighters.filter { it.team == t }.sortedByDescending { it.kills * 100 - it.deaths }) {
+            for (f in table?.subList(min(table.size, t * rows), min(table.size, (t + 1) * rows)) ?: game.fighters.filter { it.team == t }.sortedByDescending { it.kills * 100 - it.deaths }) {
                 fill.color = if (f === game.player) Color.argb(120, 60, 130, 210) else Color.argb(70, 255, 255, 255)
                 c.drawRoundRect(l, y, l + w, y + 56f, 10f, 10f, fill)
                 val a = if (f.alive) 255 else 130
@@ -1684,7 +1715,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 text.color = Color.WHITE; text.alpha = a
                 text.textAlign = Paint.Align.CENTER
                 c.drawText(f.kills.toString(), cx[0], y + 39f, text)
-                c.drawText(f.deaths.toString(), cx[1], y + 39f, text)
+                if (!survive) c.drawText(f.deaths.toString(), cx[1], y + 39f, text)
                 small.color = if (f.alive) Color.rgb(130, 235, 140) else Color.rgb(255, 120, 110)
                 if (race) small.color = Color.rgb(255, 210, 120)
                 c.drawText(if (race) "${min(f.level + 1, Game.LADDER.size)}/${Game.LADDER.size}" else if (f.alive) "Hayatta" else "Öldü", cx[2], y + 37f, small)
@@ -1742,6 +1773,26 @@ class HudView(context: Context, private val game: Game) : View(context) {
         stroke.color = Color.argb(200, 255, 255, 255)
 
         if (p.air > 0) { drawLeap(c); return }
+        val car = p.car
+        if (car != null || game.nearCar != null && survive) {
+            fill.color = if (car != null) Color.argb(215, 130, 44, 34) else Color.argb(225, 34, 112, 60)
+            c.drawCircle(bCar.x, bCar.y, bCar.r, fill)
+            ring(c, bCar.x, bCar.y, bCar.r, Color.WHITE)
+            sv.drawCarIcon(c, bCar.x, bCar.y - 12f, 23f, car != null)
+            small.textAlign = Paint.Align.CENTER
+            c.drawText(if (car != null) "İN" else "BİN", bCar.x, bCar.y + 40f, small)
+            if (car == null) c.drawText(Arac.NAMES[game.nearCar?.kind ?: 0], bCar.x, bCar.y - bCar.r - 10f, small)
+        }
+        if (car != null) {
+            fill.color = if (input.use) Color.argb(210, 170, 60, 30) else Color.argb(130, 20, 20, 24)
+            c.drawCircle(bFire.x, bFire.y, bFire.r, fill)
+            ring(c, bFire.x, bFire.y, bFire.r, Color.argb(220, 255, 255, 255))
+            text.textSize = 30f
+            c.drawText("EL", bFire.x, bFire.y - 6f, text)
+            c.drawText("FRENİ", bFire.x, bFire.y + 28f, text)
+            text.textSize = 34f
+            return
+        }
         // Ateş düğmeleri (mermi simgesi)
         val firing = input.fire
         fill.color = if (firing) Color.argb(200, 70, 70, 76) else Color.argb(120, 20, 20, 24)
@@ -1766,7 +1817,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         roundBtn(c, bNade, nade, has)
         nadeIcon(c, kind, bNade.x, bNade.y, 32f, has)
         badge(c, bNade.x + 38f, bNade.y + 38f, (if (nade) p.nades[kind] else p.nades.sum()).toString())
-        if (game.mode != Game.DROP) {
+        if (!game.hava) {
             roundBtn(c, bKnife, p.slot == 2)
             put(c, 10, bKnife.x, bKnife.y, 66f, 40f, 235)
         }
@@ -2097,9 +2148,11 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val prim = p.primary
         val race = game.mode == Game.RACE
         val knifeOnly = race && p.level >= Game.LADDER.size - 1
-        for (k in 0..1) {
+        val ride = p.car
+        if (ride != null) sv.drawSpeed(c, vw, ride)
+        else for (k in 0..1) {
             val r = if (k == 0) slotPrimary else slotPistol
-            val w = if (k == 0) prim else if (race && (prim != null || knifeOnly)) null else p.side
+            val w = if (k == 0) prim else if (race && (prim != null || knifeOnly)) null else p.side?.takeIf { it.slot < 2 }
             val active = (k == 0 && p.slot == 1) || (k == 1 && p.slot == 0)
             fill.color = if (active) Color.argb(185, 62, 68, 78) else Color.argb(130, 34, 37, 43)
             c.drawRect(r, fill)
@@ -2117,7 +2170,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             if (w == null) {
                 small.textAlign = Paint.Align.CENTER
                 small.color = Color.argb(120, 255, 255, 255)
-                c.drawText(if (knifeOnly && k == 0) "YALNIZ BIÇAK" else if (race) "—" else "Ana silah yok", r.centerX(), r.centerY() + 8f, small)
+                c.drawText(if (knifeOnly && k == 0) "YALNIZ BIÇAK" else if (race) "—" else if (survive) "${k + 1}. silah yok" else "Ana silah yok", r.centerX(), r.centerY() + 8f, small)
                 small.color = Color.argb(230, 255, 255, 255)
                 continue
             }
@@ -2149,7 +2202,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             }
             text.textSize = 26f
             text.textAlign = Paint.Align.RIGHT
-            val ammo = if (active && p.reloadT > 0f) "DOLUYOR" else if (game.ffa) "${p.mag[slot]} / ∞" else "${p.mag[slot]} / ${p.reserve[slot]}"
+            val ammo = if (active && p.reloadT > 0f) "DOLUYOR" else if (game.ffa && !survive) "${p.mag[slot]} / ∞" else "${p.mag[slot]} / ${p.reserve[slot]}"
             text.color = if (p.mag[slot] == 0) Color.rgb(255, 110, 100) else Color.WHITE
             c.drawText(ammo, r.right - 12f, r.centerY() + 10f, text)
             text.color = Color.WHITE
@@ -2381,7 +2434,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         val win = if (game.ffa) game.champion === game.player else game.pScore > game.bScore
         val even = !game.ffa && game.pScore == game.bScore
         val col = if (even) Color.WHITE else if (win) Color.rgb(120, 230, 140) else Color.rgb(255, 100, 90)
-        return (if (game.ffa) (if (win) "BİRİNCİ OLDUN!" else "$place. OLDUN  •  Kazanan: ${game.champion?.name}") else if (even) "MAÇ BERABERE" else if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN") to col
+        return (if (game.ffa) (if (survive) sv.title() else if (win) "BİRİNCİ OLDUN!" else "$place. OLDUN  •  Kazanan: ${game.champion?.name}") else if (even) "MAÇ BERABERE" else if (win) "MAÇI KAZANDIN!" else "MAÇI KAYBETTİN") to col
     }
 
     private fun drawEarned(c: Canvas, g: Career.Gain) { val v = verdict(); careerView.drawGain(c, g, v.first, v.second) }
@@ -2423,6 +2476,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun drawMiniMap(c: Canvas) {
+        if (survive) { sv.drawMini(c); miniArea.set(sv.mini); return }
         val k = min(10f, 290f / game.world.W)
         val ox = 20f
         val oy = 95f
@@ -2468,7 +2522,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
                 c.drawCircle(ox + game.bomb.x * k, oy + game.bomb.z * k, 7f, fill)
             }
         }
-        if (game.mode == Game.DROP) {
+        if (game.hava) {
             fill.color = Color.rgb(120, 235, 130)
             for (m in game.meds) if (m.wait <= 0f && m.kind < Hava.GEAR) c.drawCircle(ox + m.x * k, oy + m.z * k, 2.6f, fill)
             // Kask ve yelekler

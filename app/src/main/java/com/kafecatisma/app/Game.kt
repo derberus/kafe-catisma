@@ -553,7 +553,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         fun isSolo(m: Int) = m == FFA || m == RACE || m == DROP || m == SURVIVE
         /** Gazda ölenin öldürme satırındaki simgesi. */
         const val I_GAS = 13
-        const val I_CAR = 14
+        const val I_CAR = 19
         /** Yerden eşya alırken eğilme süresi ve eşyanın ele geçtiği an. */
         const val TAKE_LEN = 0.5f
         const val TAKE_AT = 0.24f
@@ -4912,7 +4912,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         fun cut(v: Float) = if (abs(v) < 0.12f) 0f else ((abs(v) - 0.12f) / 0.62f).coerceAtMost(1f) * (if (v < 0f) -1f else 1f)
         if (carStart > 0f) carStart -= dt
         val on = carStart <= 0.15f
-        a.update(world, dt, if (on) cut(-input.moveY) else 0f, cut(input.moveX), false)
+        a.update(world, dt, if (on) cut(-input.moveY) else 0f, cut(input.moveX), input.use)
         val seat = if (a.moto) 0f else -0.36f
         p.x = a.x - a.fz * seat
         p.z = a.z + a.fx * seat

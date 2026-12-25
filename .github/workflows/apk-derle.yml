@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harita: [1, 2, 3, mod, hava, ag]
+        harita: [1, 2, 3, mod, hava, hayat, ag]
     steps:
       - uses: actions/checkout@v5
       - name: Bomba denemesi
@@ -102,7 +102,7 @@ jobs:
       - name: Arayüz denemesi
         run: |
           K=app/src/main/java/com/kafecatisma/app
-          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Map5.kt $K/Map6.kt $K/Hava.kt $K/Hayatta.kt $K/Arac.kt $K/Weapons.kt $K/Effects.kt $K/Beden.kt $K/SoundQueue.kt $K/Netlik.kt $K/Kariyer.kt $K/Net.kt $K/Game.kt $K/HudView.kt $K/KariyerEkran.kt $K/LobiEkran.kt $K/Menu.kt $K/Models.kt $K/Durus.kt $K/Surface.kt araclar/sim/BotSim.kt araclar/sim/hud -include-runtime -d hud.jar
+          kotlinc $K/World.kt $K/Map2.kt $K/Map3.kt $K/Map4.kt $K/Map5.kt $K/Map6.kt $K/Hava.kt $K/Hayatta.kt $K/Arac.kt $K/Weapons.kt $K/Effects.kt $K/Beden.kt $K/SoundQueue.kt $K/Netlik.kt $K/Kariyer.kt $K/Net.kt $K/Game.kt $K/HudView.kt $K/HayattaEkran.kt $K/KariyerEkran.kt $K/LobiEkran.kt $K/Menu.kt $K/Models.kt $K/Durus.kt $K/Surface.kt araclar/sim/BotSim.kt araclar/sim/hud -include-runtime -d hud.jar
           timeout 160 java -Djava.awt.headless=true -cp hud.jar com.kafecatisma.app.HudSimKt
       - uses: actions/upload-artifact@v4
         if: always()

@@ -29,7 +29,8 @@ for i, (ad, renk, ser, (w, h, d), cap, kov, uc, (nx, nz)) in enumerate(T):
     # iç taban ve geriye açılmış kapak
     y = h * .62; dort([(-x, y, z), (x, y, z), (x, y, -z), (-x, y, -z)], (0, 1, 0), dz)
     kx, ky = d * .75, d * .62; n = np.array((0, kx, ky)) / math.hypot(kx, ky)
-    dort([(-x, h, -z), (x, h, -z), (x, h + ky, -z - kx), (-x, h + ky, -z - kx)], (0, n[1], n[2]), yz); dort([(x, h, -z), (-x, h, -z), (-x, h + ky, -z - kx), (x, h + ky, -z - kx)], (0, -n[1], -n[2]), dz)
+    e = n * .003; ust = lambda s: [(s * x, h, -z), (-s * x, h, -z), (-s * x, h + ky, -z - kx), (s * x, h + ky, -z - kx)]
+    dort(ust(-1), (0, n[1], n[2]), dz); dort([tuple(np.array(q) - e) for q in ust(1)], (0, -n[1], -n[2]), yz)
     def fisek(o, e1, e2, e3, m):   # e2: eksen
         o, e1, e2, e3 = (np.array(q, float) for q in (o, e1, e2, e3)); R = cap / 2
         prof = [(0, R, 0), (kov, R, 0)] + ([(kov, R * .8, 1), (kov + uc * .55, R * .62, 1), (kov + uc, .0004, 1)] if uc else [])

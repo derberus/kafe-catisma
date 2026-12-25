@@ -106,6 +106,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     val lobby = LobbyView(game, prefs) { mapPic(it) }
     private val cards = Array(World.COUNT) { RectF() }
     private val modes = Array(Game.MODES) { RectF() }
+    private val big50 = RectF(70f, 612f, 572f, 692f)
     private val teams = Array(4) { RectF() }
     private val diffs = Array(3) { RectF() }
     private val bStart = RectF()
@@ -192,6 +193,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     }
 
     /** Büyük ada iki üç kişiyle boş kalır: kişi sayısı da yükselir (oyuncu yine değiştirebilir). */
+    private fun toSurvive() { game.wantMode = Game.SURVIVE }
     private fun toDrop() {
         if (game.wantMode != Game.DROP && game.teamSize < 3) game.teamSize = 4
         game.wantMode = Game.DROP
@@ -200,14 +202,14 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private fun tapPlay(x: Float, y: Float) {
         for (i in cards.indices) if (cards[i].contains(x, y)) {
             game.wantMap = i
-            // Zehirli Ada yalnız paraşüt türünde oynanır, o tür de yalnız orada
-            if (i == World.ADA) toDrop() else if (game.wantMode == Game.DROP) game.wantMode = Game.NORMAL
+            // Karayel Adası yalnız hayatta kalma, Zehirli Ada yalnız paraşüt türünde oynanır, o tür de yalnız orada
+            if (i == World.ADA) toDrop() else if (i == World.KARAYEL) toSurvive() else if (game.wantMode == Game.DROP || game.wantMode == Game.SURVIVE) game.wantMode = Game.NORMAL
             // İlk haritada bomba bölgesi yok: seçilirse tür takım savaşına döner
             if (i == World.CARSI && game.wantMode == Game.BOMB) game.wantMode = Game.NORMAL
             chosen()
         }
         for (i in modes.indices) if (modes[i].contains(x, y)) { if (i == Game.DROP) toDrop() else game.wantMode = i; game.wantMap = game.nextMap; chosen() }
-        for (i in 0..3) if (teams[i].contains(x, y)) { game.teamSize = i + 1; chosen() }
+        if (game.wantMode != Game.SURVIVE) for (i in 0..3) if (teams[i].contains(x, y)) { game.teamSize = i + 1; chosen() }
         for (i in 0..2) if (diffs[i].contains(x, y)) { diff = i; chosen() }
         if (bStart.contains(x, y)) {
             game.uiClick()
@@ -381,7 +383,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
     }
 
     /** Takım boyu yazısı; takımsız türlerde sahadaki kişi sayısı. */
-    private fun crowd(n: Int) = if (Game.isSolo(game.wantMode)) "${n * 2} kişi" else "${n}v$n"
+    private fun crowd(n: Int) = if (game.wantMode == Game.SURVIVE) "50 kişi" else if (Game.isSolo(game.wantMode)) "${n * 2} kişi" else "${n}v$n"
 
     private fun drawPlay(c: Canvas) {
         head(c, "OYUN KUR")
@@ -399,7 +401,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             line.color = if (on) ORANGE else Color.argb(90, 255, 255, 255)
             c.drawRect(q.left, q.top, q.right, q.bottom, line)
             // Köşe etiketi
-            val tag = if (i == World.CARSI && bomb) "BOMBA MODU YOK" else if (i == World.ADA) "PARAŞÜT MODU" else World.SIZES[i]
+            val tag = if (i == World.CARSI && bomb) "BOMBA MODU YOK" else if (i == World.ADA) "PARAŞÜT MODU" else if (i == World.KARAYEL) "50 KİŞİ" else World.SIZES[i]
             font.textSize = 22f
             val tw = font.measureText(tag) + 28f
             fill.color = Color.argb(200, 10, 12, 18)
@@ -411,13 +413,15 @@ class Menu(private val context: Context, private val game: Game, private val pre
         say(c, if (solo) "KAÇ KİŞİ" else "TAKIM", 70f, 598f, 24f, GREY)
         say(c, "ZORLUK", 640f, 598f, 24f, GREY)
         for (i in modes.indices) choice(c, modes[i], Game.MODE_NAMES[i].uppercase(TR), game.wantMode == i, 31f)
-        for (i in 0..3) choice(c, teams[i], if (solo) "${i * 2 + 2}" else "${i + 1}v${i + 1}", game.teamSize == i + 1, 36f)
+        if (game.wantMode == Game.SURVIVE) { choice(c, big50, "50 KİŞİ  •  TEK BAŞINA", true, 34f) }
+        else for (i in 0..3) choice(c, teams[i], if (solo) "${i * 2 + 2}" else "${i + 1}v${i + 1}", game.teamSize == i + 1, 36f)
         for (i in 0..2) choice(c, diffs[i], arrayOf("KOLAY", "ORTA", "ZOR")[i], diff == i, 32f)
         val note = when (game.wantMode) {
             Game.BOMB -> arrayOf("10 round oynanır: 5'inde sen kurarsın, 5'inde rakip kurar.", "Kuran takım bombayı patlatırsa, savunan takım imha ederse roundu alır.")
             Game.FFA -> arrayOf("Takım yok, herkes birbirine rakip. Ölen birkaç saniye sonra yeniden doğar.", "Bütün silahlar bedava. İlk ${5 + game.teamSize * 5} öldürmeye ulaşan kazanır.")
             Game.PISTOL -> arrayOf("Takım savaşı, ama yalnız tabanca ve bomba var.", "5 roundu ilk alan takım maçı kazanır.")
             Game.DROP -> arrayOf("Uçaktan atla, paraşütle istediğin yere in. Adanın çevresi zehirli gaz!", "Gökten altın silahlı sandık iner. İlk ${Hava.GOAL} öldürme ya da 10 dakikanın lideri kazanır.")
+            Game.SURVIVE -> arrayOf("50 kişi uçaktan yalnız kıyafetiyle atlar. Silah, mermi, kask, çanta: hepsi evlerde.", "Alan gittikçe daralır, dışında kalan zehirlenir. Araba ve motosiklet sürebilirsin. Son kalan kazanır!")
             Game.RACE -> arrayOf("Herkes birbirine rakip. Her öldürmede eline sıradaki silah gelir.", "${Game.LADDER.size} silahın hepsini bitiren kazanır; sonuncusu bıçak!")
             else -> arrayOf("Rakip takımın hepsini vuran roundu alır.", "5 roundu ilk alan takım maçı kazanır.")
         }

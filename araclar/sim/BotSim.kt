@@ -63,6 +63,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); hayatKurallari(); hayatMaclari(); return }
     if (args.isNotEmpty() && args[0] == "ag") { agOyunu(); return }
     if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
@@ -1021,4 +1022,87 @@ private fun agOyunu() {
     }
     // Kuran kapanınca katılan menüye döner
     h.net.start(); until(10f) { b.phase != Game.MENU }; h.net.leave(); ok(until(4f) { b.phase == Game.MENU && b.net.role == Net.OFF }, "kuran gidince menu: ${b.net.error}")
+}
+
+/** Hayatta kalma türü: kapılar, eşya alma, araç sürme. */
+private fun hayatKurallari() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG hayat ${if (b) "tamam" else "HATA"}: $n")
+    val snd = Sounds(); val g = Game(snd)
+    g.input.commands.add(Input.MODE + Game.SURVIVE); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+    val p = g.player; val w = g.world
+    ok(w.id == World.KARAYEL && g.fighters.size == 50 && g.phase == Game.LIVE && p.air == Hava.IN_PLANE, "50 kisi ucakta")
+    ok(g.fighters.all { it.primary == null && it.side === Weapons.fist && it.ammo.sum() == 0 && it.meds.sum() == 0 && it.helmet == 0 && it.vest == 0 && it.bag == 0 && it.nades.sum() == 0 }, "herkes yalniz kiyafetli")
+    println("DBG hayat yerde silah=${g.drops.size} malzeme=${g.meds.size} " + (0 until Hayatta.KINDS).joinToString(" ") { k -> "$k:${g.meds.count { it.kind == k }}" } + " | " + g.drops.groupingBy { it.w.name }.eachCount())
+    fun hold(n: Int, each: () -> Unit = {}) = repeat(n) { for (f in g.fighters) if (f !== p) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.hp = 100f; f.vy = 0f }; p.hp = 100f; p.air = 0; g.update(dt); each() }
+    p.air = 0; p.landT = 0f; g.input.moveY = 0f
+    // Her kapidan iki yone gecilir
+    var gecti = 0; val kaldi = ArrayList<String>(); var acan = 0
+    for ((i, d) in w.doors.withIndex()) for (yon in intArrayOf(-1, 1)) {
+        p.x = d.x + (if (d.alongZ) yon * 1.75f else 0f); p.z = d.z + (if (d.alongZ) 0f else yon * 1.75f); p.y = w.groundAt(p.x, p.z, 0.3f, 1f); p.vx = 0f; p.vz = 0f; p.vy = 0f
+        if (w.blocked(p.x, p.z, 0.3f, p.y + 0.4f, p.y + 1.7f)) { kaldi.add("$i:$yon dolu"); continue }
+        p.yaw = if (d.alongZ) (if (yon < 0) 1.5708f else -1.5708f) else (if (yon < 0) 3.1416f else 0f)
+        g.input.moveY = 0f; hold(2); g.input.moveY = -1f; g.input.run = true; var ac = false
+        hold(75) { if (d.k > 0.5f) ac = true }
+        if (ac) acan++
+        val o = if (d.alongZ) p.x - d.x else p.z - d.z
+        if (o * yon < -0.5f) gecti++ else kaldi.add("$i:$yon (%.1f,%.1f) %.2f".format(d.x, d.z, o * yon))
+        g.input.moveY = 0f; p.x = 160f; p.z = 160f; hold(1)
+    }
+    g.input.run = false; hold(60)
+    ok(kaldi.size <= 2 && acan >= gecti - 2, "kapi gecisi $gecti/${w.doors.size * 2} acilan=$acan ses=${snd.said[90]}/${snd.said[91]} kalan=$kaldi")
+    ok(w.doors.all { it.k == 0f }, "kapilar kapandi")
+    // Yerden silah, mermi, canta ve durbun alma
+    fun al(o: Any): Boolean { g.input.item = o; g.input.commands.add(Input.TAKE); hold(45); return true }
+    val d = g.drops.first { it.w.id == 2 || it.w.id == 8 || it.w.id == 4 }
+    fun yanina(x: Float, y: Float, z: Float) { p.x = x; p.z = z; p.y = y; p.vx = 0f; p.vz = 0f; p.vy = 0f; hold(20) }
+    yanina(d.x, d.y + 0.05f, d.z)
+    ok(g.around.any { it.item === d }, "yerdeki silah listede: ${g.around.map { it.name }}")
+    al(d); ok(p.primary === d.w && p.slot == 1 && d !in g.drops, "silah alindi: ${p.weapon.name} ${p.mag[1]}/${p.reserve[1]}")
+    val cal = Hayatta.cal(d.w); val m0 = p.ammo[cal]
+    val mm = g.meds.first { it.kind == Hayatta.AMMO + cal && it.wait <= 0f }; val nn = mm.n
+    yanina(mm.x, mm.y, mm.z); al(mm); ok(p.ammo[cal] == m0 + nn || p.ammo[cal] == Hayatta.room(cal, p.bag), "mermi alindi: $m0 + $nn = ${p.ammo[cal]}")
+    p.mag[1] = 1; p.sync(); g.input.commands.add(Input.RELOAD); hold(260); ok(p.mag[1] > 1 && p.ammo[cal] < m0 + nn, "doldurunca ortak mermi azaldi: ${p.mag[1]} / ${p.ammo[cal]}")
+    for (k in intArrayOf(0, 1, 2, 3, 5, 7, 9, 10, Hayatta.NADE)) {
+        val q = g.meds.firstOrNull { it.kind == k } ?: continue
+        val say = { p.meds.sum() + p.helmet * 10 + p.vest * 10 + p.bag * 10 + g.optics.sum() + p.nades.sum() }
+        val o = say(); yanina(q.x, q.y, q.z); al(q); ok(say() > o, "alindi: ${Hayatta.label(k, 1)} ($o -> ${say()})")
+    }
+    // Araclar
+    for (a in g.cars) {
+        val kind = Arac.NAMES[a.kind]
+        p.x = a.x + kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z + kotlin.math.sin(a.yaw) * (a.half + 0.75f); p.y = w.groundAt(p.x, p.z, 0.3f, a.y + 0.5f); hold(4)
+        if (g.nearCar !== a) { p.x = a.x - kotlin.math.cos(a.yaw) * (a.half + 0.75f); p.z = a.z - kotlin.math.sin(a.yaw) * (a.half + 0.75f); hold(4) }
+        if (g.nearCar == null) { ok(false, "araca yaklasildi $kind (%.0f,%.0f)".format(a.x, a.z)); continue }
+        g.input.commands.add(Input.CAR); hold(4); val bindi = p.car != null; val c = p.car ?: a
+        val x0 = c.x; val z0 = c.z; var hiz = 0f; var yol = 0f; var lx = c.x; var lz = c.z; var dur = 0; var geri = 0
+        // Takilinca geri alip donen acemi bir surucu
+        hold(60 * 24) {
+            if (geri > 0) { geri--; g.input.moveY = 0.9f; g.input.moveX = -0.8f } else { g.input.moveY = -0.95f; g.input.moveX = kotlin.math.sin(yol * 0.02f) * 0.35f }
+            hiz = maxOf(hiz, kotlin.math.abs(c.speed)); val s = hypot(c.x - lx, c.z - lz); yol += s; lx = c.x; lz = c.z
+            if (kotlin.math.abs(c.speed) < 0.3f) dur++ else if (dur > 0) dur--; if (dur > 50) { geri = 80; dur = 0 }
+        }
+        g.input.moveX = 0f; g.input.moveY = 0f; hold(200); val son = kotlin.math.abs(c.speed)
+        g.input.commands.add(Input.CAR); hold(20); val indi = p.car == null && !w.blocked(p.x, p.z, 0.28f, p.y + 0.4f, p.y + 1.6f)
+        ok(bindi && indi && hiz > 6f && yol > 50f && son < 1.5f, "$kind bindi=$bindi indi=$indi enhizli=%.0f km/sa yol=%.0f m durunca=%.1f (%.0f,%.0f)->(%.0f,%.0f) carpma=${snd.said[99]}".format(hiz * 3.6f, yol, son, x0, z0, c.x, c.z))
+    }
+}
+
+/** 50 kişilik turlar: elenme eğrisi, alan, silahlanma ve hız. */
+private fun hayatMaclari() {
+    (0..3).toList().parallelStream().forEach { no ->
+        val dt = 1f / 30f; val snd = Sounds(); val g = Game(snd)
+        g.input.commands.add(Input.MODE + Game.SURVIVE); g.input.commands.add(Input.START_EASY + no % 3); repeat(4) { g.update(dt) }
+        val p = g.player; var t = 0f; var next = 60f; val egri = ArrayList<String>(); var guard = 0; val dead = HashSet<Fighter>(); var gaz = 0; var araba = 0; var stuck = 0; var samples = 0; val pos = HashMap<Fighter, FloatArray>(); val still = HashMap<String, Int>(); var ns = 0L; var ilk = -1f; var enUzun = 0L; var dis = 0f; var top = 0f
+        while (g.phase == Game.LIVE && guard++ < 40000) {
+            // Oyuncu olmesin: alanin ortasinda, havada asili durur
+            p.hp = 100f; p.air = 0; p.x = g.zone.x; p.z = g.zone.z; p.y = 60f; p.vy = 0f; p.vx = 0f; p.vz = 0f; p.landT = 0f
+            val s0 = System.nanoTime(); g.update(dt); val s1 = System.nanoTime() - s0; ns += s1; enUzun = maxOf(enUzun, s1); t += dt
+            for (f in g.fighters) { if (f.ai == null) continue; if (!f.alive) { if (dead.add(f)) { if (ilk < 0f) ilk = t; if (f.gasT > 0f) gaz++ }; continue }; if (f.air == 0) { top += dt; if (f.gasT > 0f) dis += dt } }
+            if (guard % 150 == 0) for (f in g.fighters) { val s = f.ai ?: continue; if (!f.alive || f.air > 0) { pos.remove(f); continue }; val o = pos[f]; if (o != null) { samples++; if (hypot(f.x - o[0], f.z - o[1]) < 0.4f && s.state != Game.B_FIGHT && s.holdT <= 0f && f.healT <= 0f && f.takeT <= 0f) { stuck++; still.merge("${(f.x / 4).toInt() * 4},${(f.z / 4).toInt() * 4}", 1, Int::plus) } }; pos[f] = floatArrayOf(f.x, f.z) }
+            if (t >= next) { val a = g.fighters.filter { it.alive && it.ai != null }; egri.add("${(t / 60).toInt()}dk:${a.size} silahli=${a.count { it.primary != null || it.sidearm != null }} uzun=${a.count { it.primary?.slot == 1 }} zirh=${a.count { it.helmet > 0 || it.vest > 0 }} r=${g.zone.r.toInt()}"); next += 60f }
+        }
+        println("DBG hayatmac no=$no zorluk=${no % 3} sure=%.0f ilkolum=%.0f kalan=${g.fighters.count { it.alive }} kazanan=${g.champion?.name} enCok=${g.fighters.maxOf { it.kills }} gazolum=$gaz disarida=%%%.1f takilma=$stuck/$samples kapi=${snd.said[90]} kare=%.2fms enuzun=%.0fms".format(t, ilk, dis / maxOf(1f, top) * 100, ns / 1e6 / guard, enUzun / 1e6) + " | " + egri.joinToString(" | ") + " | " + still.entries.sortedByDescending { it.value }.take(8).map { "${it.key}=${it.value}" })
+        if (t < 300f || t > 760f || g.fighters.count { it.alive } > 1 || stuck > samples / 10) println("DBG hayatmac HATA no=$no")
+    }
 }

@@ -35,8 +35,9 @@ class LobbyView(private val game: Game, private val prefs: SharedPreferences, pr
     private val bCode = RectF()
     private val rows = Array(5) { RectF() }
     private var rooms: List<Room> = emptyList()
-    private val cards = Array(World.COUNT) { RectF() }
-    private val modes = Array(Game.MODES) { RectF() }
+    // Hayatta kalma türü ve haritası (listelerin sonuncuları) 50 kişiliktir: Wi-Fi odasında yoktur
+    private val cards = Array(World.KARAYEL) { RectF() }
+    private val modes = Array(Game.SURVIVE) { RectF() }
     private val sizes = Array(4) { RectF() }
     private val diffs = Array(3) { RectF() }
     private val seats = Array(Net.MAX) { RectF() }
