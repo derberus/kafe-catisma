@@ -47,10 +47,14 @@ class Sounds {
     fun door(open: Boolean, volume: Float) { said.merge(if (open) 90 else 91, 1, Int::plus) }
     fun pickup(kind: Int, volume: Float) { said.merge(92 + kind, 1, Int::plus) }
     fun carHit(volume: Float) { said.merge(89, 1, Int::plus) }
+    fun tyre(volume: Float) { said.merge(100, 1, Int::plus) }
+    fun ignite(volume: Float) { said.merge(101, 1, Int::plus) }
+    fun carBlast(volume: Float) { said.merge(102, 1, Int::plus) }
+    fun fire(volume: Float) {}
     fun carDoor(volume: Float) { said.merge(97, 1, Int::plus) }
     fun starter(moto: Boolean) { said.merge(98, 1, Int::plus) }
     fun crash(volume: Float, hard: Boolean) { said.merge(99, 1, Int::plus) }
-    fun engine(on: Boolean, moto: Boolean, rpm: Float, gas: Float, speed: Float, skid: Float) { motor = if (on) rpm else -1f }
+    fun engine(on: Boolean, moto: Boolean, rpm: Float, gas: Float, speed: Float, skid: Float, limp: Float = 0f) { motor = if (on) rpm else -1f }
     fun bulletPass(volume: Float) { said.merge(81, 1, Int::plus) }
     fun bulletHit(volume: Float) { said.merge(82, 1, Int::plus) }
     fun crate(volume: Float) { said.merge(73, 1, Int::plus) }
@@ -66,7 +70,7 @@ private var dbg = 0
 fun main(args: Array<String>) {
     // Bulut işlerinde aynı anda koşar: sayı verilirse o büyük harita (bomba modu + takım savaşı), boş çağrı ilk harita
     if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
-    if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); mermiVeEgilme(); hayatKurallari(); toplanma(); hayatMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); mermiVeEgilme(); hayatKurallari(); println("DBG hayat ${aractaOlum()}"); toplanma(); hayatMaclari(); return }
     if (args.isNotEmpty() && args[0] == "ag") { agOyunu(); return }
     if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
@@ -1221,12 +1225,13 @@ private fun hayatKurallari() {
         fun olc(araba: Boolean, k: Int): Float {
             val c = Arac(k, yer[0], yer[1], 0f); if (araba) { g.cars.add(c); c.driver = p; p.car = c }; p.x = yer[0] + (if (araba) (if (k == 5) -0.27f else if (k == 4) 0f else -0.36f) else 0f); p.z = yer[1]; p.y = 0f; p.crouch = if (araba) 0.9f else 0f; p.vx = 0f; p.vz = 0f; p.air = 0; p.helmet = 0; p.vest = 0
             e.x = yer[0] + 13f; e.z = yer[1]; e.y = 0f; e.air = 0; e.primary = Weapons.byId(2); e.slot = 1; var top = 0f; val s = e.ai!!
-            for (i in 0 until 400) { e.mag[1] = 30; e.spreadHeat = 0f; p.hp = 5000f; p.protT = 0f; s.aimYaw = kotlin.math.atan2(p.x - e.x, -(p.z - e.z)) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; s.aimPitch = kotlin.math.atan2(p.y + p.height * 0.7f - e.eyeY, 13f) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; m.invoke(g, e, false); top += 5000f - p.hp; if (!p.alive) break }
+            for (i in 0 until 400) { e.mag[1] = 30; e.spreadHeat = 0f; p.hp = 5000f; p.protT = 0f; c.hp = c.tough; s.aimYaw = kotlin.math.atan2(p.x - e.x, -(p.z - e.z)) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; s.aimPitch = kotlin.math.atan2(p.y + p.height * 0.7f - e.eyeY, 13f) + (kotlin.random.Random.nextFloat() - 0.5f) * 0.05f; m.invoke(g, e, false); top += 5000f - p.hp; if (!p.alive) break }
             p.car = null; g.cars.remove(c); p.hp = 100f; return top / 400f
         }
         val yaya = olc(false, 0); val s = (0..6).map { olc(true, it) }
         ok(yaya > 5f && s.withIndex().all { (k, v) -> k == 4 || v < yaya * (if (k == 5) 0.45f else 0.25f) }, "mermi basina hasar: yaya=%.1f araclar=${s.map { "%.1f".format(it) }} saca=${snd.said[89]}".format(yaya)); e.air = 1; e.y = 200f
     }
+    aracHasari(g, snd, ::ok)
     // Araclar
     g.zone.fixed(w.cx, w.cz, 400f)
     for (a in g.cars) {
@@ -1238,6 +1243,7 @@ private fun hayatKurallari() {
         val x0 = c.x; val z0 = c.z; var hiz = 0f; var yol = 0f; var lx = c.x; var lz = c.z; var dur = 0; var geri = 0
         // Takilinca geri alip donen acemi bir surucu
         hold(60 * 24) {
+            c.hp = c.tough
             // Onune bakar: bes yonden en uzaga acik olani secer
             var iyi = 0f; var ui = -1f
             for (q in intArrayOf(0, -1, 1, -2, 2)) { val e = c.yaw + q * 0.32f; var m = 1f; while (m < 16f && !w.blocked(c.x + kotlin.math.sin(e) * (m + c.len / 2 - 1f), c.z - kotlin.math.cos(e) * (m + c.len / 2 - 1f), c.half + 0.25f, c.y + 0.3f, c.y + 1.2f) && hypot(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) < w.shoreR(c.x + kotlin.math.sin(e) * (m + 4f) - w.cx, c.z - kotlin.math.cos(e) * (m + 4f) - w.cz) - 6f) m += 0.7f; if (m > ui + 0.8f) { ui = m; iyi = q.toFloat() } }
@@ -1249,6 +1255,67 @@ private fun hayatKurallari() {
         g.input.commands.add(Input.CAR); hold(20); val indi = p.car == null && !w.blocked(p.x, p.z, 0.28f, p.y + 0.4f, p.y + 1.6f)
         ok(bindi && indi && hiz > 6f && yol > 50f && son < 1.5f, "$kind bindi=$bindi indi=$indi enhizli=%.0f km/sa yol=%.0f m durunca=%.1f (%.0f,%.0f)->(%.0f,%.0f) carpma=${snd.said[99]} oyuncu=${p.x},${p.y},${p.z} arabada=${p.car != null}".format(hiz * 3.6f, yol, son, x0, z0, c.x, c.z))
     }
+}
+
+/** Araç sağlığı: mermiyle azalma, yanma, patlama, lastik ve sürüşe etkisi. */
+private fun aracHasari(g: Game, snd: Sounds, ok: (Boolean, String) -> Unit) {
+    val p = g.player; val w = g.world; val dt = 1f / 60f; val e = g.fighters.first { it !== p }; val s = e.ai!!
+    val m = Game::class.java.getDeclaredMethod("shoot", Fighter::class.java, Boolean::class.javaPrimitiveType); m.isAccessible = true
+    val r = java.util.Random(3)
+    fun bos(q: FloatArray, n: Float) = (0..15).all { k -> val a = k * 0.3927f; w.clear(q[0], 0.5f, q[1], q[0] + kotlin.math.cos(a) * n, 0.5f, q[1] + kotlin.math.sin(a) * n) } && w.openSky(q[0], q[1], 2f)
+    val yer = w.nodes.filter { hypot(it[0] - w.cx, it[1] - w.cz) < 450f && w.groundAt(it[0], it[1], 0.5f, 0.5f) < 0.05f }.let { l -> (0 until 4000).asSequence().map { l[r.nextInt(l.size)] }.first { bos(it, 26f) } }
+    fun kare(n: Int, each: () -> Unit = {}) = repeat(n) { for (f in g.fighters) if (f !== p && f !== e) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.hp = 100f }; e.hp = 100f; e.air = 1; e.y = 200f; e.x = 6f; e.z = 6f; g.phaseT = 600f; g.update(dt); each() }
+    fun ates(tx: Float, ty: Float, tz: Float, x: Float, z: Float) { e.air = 0; e.x = x; e.z = z; e.y = 0f; e.crouch = 0f; e.primary = Weapons.byId(2); e.slot = 1; e.mag[1] = 30; e.spreadHeat = 0f; s.aimYaw = kotlin.math.atan2(tx - x, -(tz - z)); s.aimPitch = kotlin.math.atan2(ty - e.eyeY, hypot(tx - x, tz - z)); m.invoke(g, e, false) }
+    g.cars.removeAll { c -> (hypot(c.x - yer[0], c.z - yer[1]) < 40f).also { if (it) c.park(w, false) } }
+    for (kind in 0..6) {
+        // Park hâlinde yandan taranır: sağlık her mermide düşer, sonda yanar ve kendiliğinden patlar
+        val c = Arac(kind, yer[0], yer[1], 0f); g.cars.add(c); c.park(w, true); p.x = yer[0] - 30f; p.z = yer[1]; p.y = 0f; p.air = 0; p.landT = 0f
+        val y = if (kind == 4) 0.5f else 0.7f; var n = 0; var iyi = true
+        while (c.health > Arac.BURN && n < 200) { val o = c.hp; ates(c.x, y, c.z + 0.1f, c.x + 12f, c.z); n++; if (c.hp >= o) iyi = false }
+        val once = snd.said[102] ?: 0; var t = 0; kare(1); while (!c.wreck && t < 1200) { kare(1); t++ }
+        val zip = c.vy; kare(260); ok(iyi && c.wreck && n in 8..90 && t in 200..700 && (snd.said[102] ?: 0) > once && c.lost != 0 && c.parked && zip > 1f, "${Arac.NAMES[kind]} mermi=$n yanma=%.1f sn enkaz=${c.wreck} durdu=${c.parked} kopan=${c.lost} teker=${g.shards.size}".format(t / 60f))
+        p.x = c.x + c.half + 0.5f; p.z = c.z; kare(3); ok(g.nearCar !== c, "enkaza binilmez")
+        c.park(w, false); g.cars.remove(c)
+    }
+    // Lastik: her tekere atılan mermi yalnız onu indirir, iki mermide patlar
+    for (kind in 0..6) for (i in 0..3) {
+        if (kind == 4 && i % 2 == 1) continue
+        val c = Arac(kind, yer[0], yer[1], 0.7f); g.cars.add(c); val tx = c.x + c.fx * c.ahead(i) - c.fz * c.aside(i); val tz = c.z + c.fz * c.ahead(i) + c.fx * c.aside(i); val yon = if (i % 2 == 0) 1f else -1f
+        for (park in listOf(true, false)) {
+            c.park(w, park); c.tyre.fill(Arac.TYRE); c.hp = c.tough; var n = 0; while (c.tyre[i] > 0f && n < 12) { ates(tx, c.rad(i) * 0.75f, tz, tx - c.fz * yon * 9f, tz + c.fx * yon * 9f); n++ }
+            if (c.tyre[i] > 0f || n > 4 || (0..3).any { it != i && c.tyre[it] < Arac.TYRE } || c.health < 0.9f) ok(false, "lastik ${Arac.NAMES[kind]} teker=$i park=$park mermi=$n kalan=${c.tyre.toList()} saglik=${c.health}")
+        }
+        c.park(w, false); g.cars.remove(c)
+    }
+    ok((snd.said[100] ?: 0) >= 50, "lastik patlama sesi=${snd.said[100]}")
+    // Düz pistte sürüş: inik lastikle yavaş ve yana çeker (dünya boş sayılır: yalnız aracın kendi hesabı)
+    val bosDunya = w; val kos = StringBuilder(); var hata = false
+    for (kind in 0..6) {
+        fun sur(pat: IntArray): FloatArray { val c = Arac(kind, bosDunya.cx, bosDunya.cz, 0f); for (i in pat) { c.tyre[i] = 0f }; var enh = 0f; var don = 0f; val x0 = yer[0]; val z0 = yer[1]
+            for (n in 0 until 60 * 14) { c.x = x0; c.z = z0; c.deflate(dt); val a = c.yaw; c.update(bosDunya, dt, 1f, 0f, false); var q = c.yaw - a; if (q > 3f) q -= 6.2832f; if (q < -3f) q += 6.2832f; don += q; enh = maxOf(enh, c.speed) }; return floatArrayOf(enh * 3.6f, don) }
+        val sag = sur(intArrayOf()); val bir = sur(intArrayOf(2)); val sol = sur(intArrayOf(3)); val dort = sur(intArrayOf(0, 1, 2, 3))
+        kos.append(" ${Arac.NAMES[kind]}: %.0f>%.0f>%.0f km/sa cekme %.2f/%.2f |".format(sag[0], bir[0], dort[0], bir[1], sol[1]))
+        if (!(bir[0] < sag[0] * 0.85f && dort[0] < bir[0] && dort[0] > 12f && kotlin.math.abs(sag[1]) < 0.05f && (kind == 4 || bir[1] > 0.4f && sol[1] < -0.4f))) hata = true
+    }
+    ok(!hata, "inik lastikle surus$kos")
+    // İçinde oyuncu varken patlarsa ölür; yandaki araç da zarar görür, uzaktaki görmez
+    val a = Arac(6, yer[0], yer[1], 0f); val y1 = Arac(5, yer[0] + 4.2f, yer[1], 0f); val y2 = Arac(5, yer[0] + 16f, yer[1], 0f); g.cars.addAll(listOf(a, y1, y2)); y1.park(w, true); y2.park(w, true)
+    p.x = yer[0] - 9f; p.z = yer[1]; p.hp = 100f; p.protT = 0f; p.air = 0
+    val hr = Game::class.java.getDeclaredMethod("harm", Arac::class.java, Float::class.javaPrimitiveType, Fighter::class.java); hr.isAccessible = true
+    hr.invoke(g, a, 9999f, null); ok(p.hp >= 100f && y1.health < 0.8f && y2.health >= 1f, "9 m uzakta can=${p.hp} yandaki=${y1.health} uzaktaki=${y2.health}")
+    kare(200); p.x = yer[0] + 18.2f; p.hp = 100f; p.protT = 0f; hr.invoke(g, y2, 9999f, null); ok(p.hp < 60f, "1 m yaninda patladi can=${p.hp}")
+    for (c in listOf(a, y1, y2)) { c.park(w, false); g.cars.remove(c) }; g.shards.clear(); p.hp = 100f
+    // Dokunulmaz oyuncu: araç patlayınca dışarı atılır, takılı kalmaz (ölüm ayrıca surviveDeath'ten geçer)
+    val z = Arac(6, yer[0], yer[1], 0f); g.cars.add(z); z.driver = p; p.car = z; p.protT = 5f; hr.invoke(g, z, 9999f, null); ok(p.alive && p.car == null && z.driver == null, "dokunulmazken disari atildi"); p.protT = 0f; kare(200); z.park(w, false); g.cars.remove(z); g.shards.clear()
+    e.air = 1; e.y = 200f; p.hp = 100f
+}
+
+/** İçindeyken araç patlarsa oyuncu ölür ve tur biter. */
+private fun aractaOlum(): String {
+    val g = Game(Sounds()); g.input.commands.add(Input.MODE + Game.SURVIVE); g.input.commands.add(Input.START_MED); repeat(4) { g.update(1f / 60f) }
+    val p = g.player; p.air = 0; p.landT = 0f; val c = g.cars.first { it.kind == 6 }; p.x = c.x; p.z = c.z; p.y = 0f; c.park(g.world, false); c.driver = p; p.car = c; p.hp = 100f; p.protT = 0f
+    c.hp = c.tough * 0.2f; var n = 0; while (p.alive && n++ < 900) g.update(1f / 60f)
+    return if (!p.alive && p.car == null && c.wreck && n > 120 && g.phase == Game.ROUND_END) "tamam: aracta yanarak oldu %.1f sn, yazi=${g.feed.lastOrNull()?.how}".format(n / 60f) else "HATA: aracta olum can=${p.hp} n=$n enkaz=${c.wreck} faz=${g.phase}"
 }
 
 /** Botlar oyuncunun indiği ve ateş ettiği yere üşüşüyor mu? */

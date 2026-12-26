@@ -116,6 +116,73 @@ class Fx {
         }
     }
 
+    /** Patlayan araç: bombanınkinin üstüne büyük benzin alevi, uzun kara duman ve savrulan saclar. */
+    fun carBlast(x: Float, y: Float, z: Float, floor: Float) {
+        for (i in 0 until 16) add().let {
+            val a = rn(0f, 6.283f); val s = rn(0.8f, 4.2f)
+            it.x = x + cos(a) * rn(0f, 1.3f); it.y = y + rn(-0.3f, 0.7f); it.z = z + sin(a) * rn(0f, 1.3f)
+            it.vx = cos(a) * s; it.vy = rn(1.5f, 6.5f); it.vz = sin(a) * s
+            it.drag = 2.6f; it.grav = -2.2f; it.wait = rn(0f, 0.12f); it.max = rn(0.6f, 1.25f); it.s0 = rn(0.8f, 1.2f); it.s1 = rn(2.0f, 3.1f)
+            it.tile = FIRE; it.rot = rn(0f, 6.28f); it.spin = rn(-1.2f, 1.2f); it.add = 0.7f
+        }
+        for (i in 0 until 12) add().let {
+            it.x = x + rn(-1f, 1f); it.y = y + rn(0f, 1.2f); it.z = z + rn(-1f, 1f)
+            it.vx = rn(-1.4f, 1.4f); it.vy = rn(2.4f, 5.4f); it.vz = rn(-1.4f, 1.4f)
+            it.drag = 0.9f; it.grav = -0.4f; it.wait = rn(0.12f, 0.45f); it.max = rn(3f, 5.2f); it.s0 = rn(0.9f, 1.3f); it.s1 = rn(3f, 4.4f)
+            it.tile = i and 1; it.rot = rn(0f, 6.28f); it.spin = rn(-0.35f, 0.35f)
+            val k = rn(0.07f, 0.15f); it.r = k; it.g = k; it.b = k; it.a = 0.9f
+        }
+        // Sac ve cam parçaları
+        for (i in 0 until 16) add().let {
+            val a = rn(0f, 6.283f); val s = rn(3f, 11f)
+            it.x = x; it.y = y; it.z = z; it.vx = cos(a) * s; it.vy = rn(4f, 11f); it.vz = sin(a) * s
+            it.grav = 9.8f; it.drag = 0.35f; it.max = rn(1.2f, 2.2f); it.s0 = rn(0.07f, 0.20f); it.s1 = it.s0; it.floor = floor
+            it.tile = CHUNK; it.rot = rn(0f, 6.28f); it.spin = rn(-11f, 11f)
+            val k = rn(0.05f, 0.16f); it.r = k; it.g = k; it.b = k
+        }
+    }
+
+    /** Tüten ya da yanan araç, her çağrıda birkaç parça. fire: alevin gücü (0 yalnız duman), dark: dumanın karalığı. */
+    fun carFire(x: Float, y: Float, z: Float, fire: Float, dark: Float, small: Boolean) {
+        val q = if (small) 0.65f else 1f
+        if (fire > 0f) for (i in 0..1) add().let {
+            it.x = x + rn(-0.22f, 0.22f) * q; it.y = y + rn(-0.05f, 0.15f); it.z = z + rn(-0.22f, 0.22f) * q
+            it.vx = rn(-0.2f, 0.4f); it.vy = rn(1.1f, 2.3f) * (0.6f + 0.4f * fire); it.vz = rn(-0.2f, 0.2f)
+            it.drag = 0.8f; it.max = rn(0.35f, 0.7f); it.s0 = rn(0.24f, 0.42f) * q * (0.5f + 0.5f * fire); it.s1 = rn(0.10f, 0.45f) * q
+            it.tile = FIRE; it.rot = rn(0f, 6.28f); it.spin = rn(-1.6f, 1.6f); it.add = 0.8f
+        }
+        if (fire <= 0f || Random.nextFloat() < 0.5f) add().let {
+            it.x = x + rn(-0.15f, 0.15f); it.y = y + (if (fire > 0f) 0.65f else 0.1f); it.z = z + rn(-0.15f, 0.15f)
+            it.vx = rn(0.2f, 0.6f); it.vy = rn(1.0f, 1.9f) + fire * 0.9f; it.vz = rn(-0.2f, 0.2f)
+            it.drag = 0.25f; it.max = rn(1.5f, 2.3f) + fire * 0.9f; it.s0 = 0.18f + 0.22f * fire; it.s1 = (rn(0.7f, 1.0f) + fire * 0.9f) * q
+            it.tile = Random.nextInt(2); it.rot = rn(0f, 6.28f); it.spin = rn(-0.5f, 0.5f)
+            val k = 0.80f - 0.70f * dark; it.r = k; it.g = k; it.b = k * 1.02f; it.a = 0.30f + 0.36f * dark
+        }
+        if (fire > 0.3f && Random.nextFloat() < 0.18f) add().let {
+            it.x = x; it.y = y + 0.4f; it.z = z; it.vx = rn(-0.8f, 1.2f); it.vy = rn(2f, 4.5f); it.vz = rn(-0.8f, 0.8f)
+            it.drag = 0.6f; it.grav = 0.5f; it.max = rn(0.6f, 1.2f); it.s0 = 0.014f; it.s1 = 0.005f
+            it.tile = GLOW; it.streak = true; it.r = 1f; it.g = 0.55f; it.b = 0.18f; it.a = 1.4f; it.add = 1f
+        }
+    }
+
+    /** Lastik patlaması: yana püsküren hava ve toz, lastik parçaları. */
+    fun tyrePop(x: Float, y: Float, z: Float, nx: Float, nz: Float) {
+        for (i in 0 until 7) add().let {
+            val s = rn(1.5f, 5f)
+            it.x = x + nx * 0.15f; it.y = y; it.z = z + nz * 0.15f
+            it.vx = nx * s + rn(-0.8f, 0.8f); it.vy = rn(0.1f, 1.2f); it.vz = nz * s + rn(-0.8f, 0.8f)
+            it.drag = 5f; it.max = rn(0.4f, 0.9f); it.s0 = 0.08f; it.s1 = rn(0.35f, 0.6f)
+            it.tile = i and 1; it.rot = rn(0f, 6.28f); it.spin = rn(-1f, 1f)
+            it.r = 0.70f; it.g = 0.67f; it.b = 0.62f; it.a = 0.45f
+        }
+        for (i in 0 until 7) add().let {
+            it.x = x + nx * 0.12f; it.y = y; it.z = z + nz * 0.12f
+            it.vx = nx * rn(1f, 5f) + rn(-1.5f, 1.5f); it.vy = rn(1f, 4f); it.vz = nz * rn(1f, 5f) + rn(-1.5f, 1.5f)
+            it.grav = 9.8f; it.drag = 0.5f; it.max = rn(0.5f, 0.9f); it.s0 = rn(0.02f, 0.05f); it.s1 = it.s0
+            it.tile = CHUNK; it.rot = rn(0f, 6.28f); it.spin = rn(-10f, 10f); it.r = 0.06f; it.g = 0.06f; it.b = 0.065f
+        }
+    }
+
     /** Kamera sisin tam içinde: perde ekranı zaten kapatır, sis parçaları çizilmez. */
     var inSmoke = false
 

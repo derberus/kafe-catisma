@@ -458,6 +458,9 @@ class Impact(var x: Float, var y: Float, var z: Float, var nx: Float, var ny: Fl
     var kind = 0
     /** Küçük eşya: iz daha küçük çizilir. */
     var item = false
+    /** Araçtaki iz: aracın kendi ekseninde durur, onunla birlikte gider. */
+    var car: Arac? = null
+    val at = FloatArray(6)
     val roll = Random.nextFloat() * 6.283f
     val size = 0.85f + Random.nextFloat() * 0.3f
 }
@@ -511,6 +514,14 @@ class Casing(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Fl
 }
 /** Patlamanın yerde bıraktığı is. */
 class Scorch(val x: Float, val y: Float, val z: Float) { var life = 20f }
+/** Patlayan araçtan fırlayan yanık teker. */
+class Shard(val kind: Int, val wheel: Int, var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float, val r: Float) {
+    var yaw = Random.nextFloat() * 6.283f
+    var spin = 0f
+    /** 0 dik yuvarlanıyor .. 1 yan yatmış. */
+    var lie = 0f
+    var life = 60f
+}
 class Blast(val x: Float, val y: Float, val z: Float) { var life = 0f }
 /** Kan damlası: havada uçar, yere ya da duvara değince leke olur. */
 class Blood(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float) {
@@ -584,6 +595,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         /** Gazda ölenin öldürme satırındaki simgesi. */
         const val I_GAS = 13
         const val I_CAR = 19
+        /** Patlayan aracın hasar verdiği uzaklık (gövdesinden). */
+        const val BLOW_R = 6.5f
         /** Yerden eşya alırken eğilme süresi ve eşyanın ele geçtiği an. */
         const val TAKE_LEN = 0.5f
         const val TAKE_AT = 0.24f
@@ -1374,6 +1387,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         input.takeLook(look)
         if (paused && phase != MENU && nm == 0) {
             if (player.car != null) sounds.engine(false, false, 0f, 0f, 0f, 0f)
+            sounds.fire(0f)
             pendX = 0f
             pendY = 0f
             return
@@ -2859,11 +2873,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 bullets.add(Bullet(ox + dx * maxT, oy + dy * maxT, oz + dz * maxT, sin(yy) * cos(up) * v, sin(up) * v - Weapons.DROP_G * leg, -cos(yy) * cos(up) * v, f, w, ghost))
                 if (bullets.size > 120) bullets.removeAt(0)
             }
-            if (struck != null && part == 0) hitCar(struck, ox, oy, oz, dx, dy, dz, wallT, show)
+            if (struck != null && part == 0) hitCar(struck, ox, oy, oz, dx, dy, dz, wallT, show, f, w, scanTyre)
             if (part > 0) {
                 val t = lastBodyT
                 var dmg = w.damage * when (part) { 3 -> w.headMul; 1 -> 0.75f; else -> 1f }
-                if (glass != null && other?.car === glass) { hitCar(glass, ox, oy, oz, dx, dy, dz, max(0.5f, t - 0.7f), show); if (part == 3) dmg = w.damage * 1.3f }
+                if (glass != null && other?.car === glass) { hitCar(glass, ox, oy, oz, dx, dy, dz, max(0.5f, t - 0.7f), show, f, w, -1, 0.3f); if (part == 3) dmg = w.damage * 1.3f }
                 if (w.pellets > 1) dmg *= (1.35f - t / 10f).coerceIn(0.2f, 1f)
                 totalDmg += dmg
                 hitAny = true
@@ -2927,6 +2941,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private var scanPart = 0
     private var scanCar: Arac? = null
     private var scanGlass: Arac? = null
+    private var scanTyre = -1
     private var scanWall = 0f
 
     private fun scan(f: Fighter, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxT: Float): Fighter? {
@@ -2935,11 +2950,24 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         // İçinde biri olan ya da yuvarlanan araç: saç mermiyi durdurur, camdan geçen mermi yavaşlar
         scanCar = null
         scanGlass = null
-        if (mode == SURVIVE) for (c in cars) {
-            if (c.parked || c.driver === f) continue
-            val q = c.ray(ox, oy, oz, dx, dy, dz)
-            if (q <= 0f || q >= wallT) continue
-            if (c.rayGlass && Random.nextFloat() < Arac.OPEN[c.kind]) scanGlass = c else { wallT = q; scanCar = c }
+        scanTyre = -1
+        if (mode == SURVIVE) {
+            scanCar = if (rh.hit) rh.box?.car else null
+            for (c in cars) {
+                if (c.driver === f) continue
+                // Işının yakınından geçmediği araçlar hemen elenir
+                val cx = c.x - ox
+                val cz = c.z - oz
+                if (abs(cx * dz - cz * dx) > 3.3f || cx * dx + cz * dz < -3.5f || cx * dx + cz * dz > wallT + 3.5f) continue
+                if (!c.parked) {
+                    val q = c.ray(ox, oy, oz, dx, dy, dz)
+                    if (q > 0f && q < wallT) { if (c.rayGlass && Random.nextFloat() < Arac.OPEN[c.kind]) scanGlass = c else { wallT = q; scanCar = c } }
+                }
+                if (c.wreck) continue
+                // Teker çamurluğun hemen içinde kalabilir
+                val q = c.tyreRay(ox, oy, oz, dx, dy, dz)
+                if (q > 0f && q < wallT + (if (scanCar === c) 0.22f else 0f)) { wallT = min(wallT, q); scanCar = c; scanTyre = c.hitWheel }
+            }
         }
         // Sadece karşı takım vurulur (takım arkadaşına mermi işlemez); en yakın gövde
         scanPart = 0
@@ -2993,7 +3021,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (part > 0 && o != null) {
             val glass = scanGlass
             var dmg = w.damage * when (part) { 3 -> w.headMul; 1 -> 0.75f; else -> 1f }
-            if (glass != null && o.car === glass) { hitCar(glass, ox, oy, oz, dx, dy, dz, max(0f, end - 0.7f), show); if (part == 3) dmg = w.damage * 1.3f }
+            if (glass != null && o.car === glass) { hitCar(glass, ox, oy, oz, dx, dy, dz, max(0f, end - 0.7f), show, f, w, -1, 0.3f); if (part == 3) dmg = w.damage * 1.3f }
             hitPX = ox + dx * end; hitPY = oy + dy * end; hitPZ = oz + dz * end
             hitDX = dx; hitDY = dy; hitDZ = dz
             hitWhere = part
@@ -3005,7 +3033,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             ghost = g
             return true
         }
-        if (car != null) { hitCar(car, ox, oy, oz, dx, dy, dz, end, show); return true }
+        if (car != null) { hitCar(car, ox, oy, oz, dx, dy, dz, end, show, f, w, scanTyre); return true }
         if (rh.hit) {
             if (show) {
                 impacts.add(Impact(ox + dx * end, oy + dy * end, oz + dz * end, rh.nx, rh.ny, rh.nz, dx, dy, dz, rh.t, rh.box.let { it != null && it.color == 0 && it.mat == Mat.PLAIN }, rh.box?.mat ?: 0f))
@@ -3063,12 +3091,204 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (want == 0f && abs(f.peek) < 0.01f) f.peek = 0f
     }
 
-    /** Mermi araca çarptı: kıvılcım, saçta tok ses, içindeki sarsılır. */
-    private fun hitCar(c: Arac, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, t: Float, show: Boolean) {
-        if (show) { fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx, 0.35f - dy, -dz, 1); fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx + dz * 0.6f, 0.7f, -dz - dx * 0.6f, 1) }
+    /** Mermi araca çarptı: kıvılcım, saçta tok ses ve delik, içindeki sarsılır; sağlığı düşer, lastiği patlar. */
+    private fun hitCar(c: Arac, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, t: Float, show: Boolean, by: Fighter, w: Weapon, wheel: Int, k: Float = 1f) {
+        if (show) {
+            val kind = if (wheel >= 0) 0 else 1
+            fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx, 0.35f - dy, -dz, kind)
+            if (wheel < 0) {
+                fx.chip(ox + dx * t, oy + dy * t, oz + dz * t, -dx + dz * 0.6f, 0.7f, -dz - dx * 0.6f, 1)
+                if (!c.moto && !c.wreck) {
+                    impacts.add(Impact(ox + dx * t, oy + dy * t, oz + dz * t, -dx, -dy, -dz, dx, dy, dz, t, true, Mat.PLAIN).also { it.car = c })
+                    if (impacts.size > 90) impacts.removeAt(0)
+                }
+            }
+        }
         val v = 1f - earDist(c.x, c.z) / 40f
         if (v > 0.04f && carHitT <= 0f) { carHitT = 0.07f; sounds.carHit(if (c.driver === player) 0.9f else v * v * 0.7f) }
         if (c.driver === player) { shake = max(shake, 0.14f); buzz(20, 90) }
+        if (c.wreck) return
+        if (by === player) { shotCar = c; shotCarT = 2.6f; if (hitMark <= 0f) { hitMark = 0.16f; hitKill = false; hitHead = false } }
+        // Botlar arabayı daha geç bitirir: kaçmaya zaman kalır
+        val d = w.damage * k * (if (w.scope) 1.6f else 1f) * (if (by.ai != null) 0.6f else 1f)
+        if (wheel >= 0) {
+            if (c.hitTyre(wheel, d)) burst(c, wheel)
+            harm(c, d * 0.12f, by)
+        } else harm(c, d, by)
+    }
+
+    /** Oyuncunun az önce vurduğu araç: sağlığı ekranda kısa süre görünür. */
+    @Volatile var shotCar: Arac? = null
+    @Volatile var shotCarT = 0f
+    val shards = ArrayList<Shard>()
+
+    /** Lastik patladı. */
+    private fun burst(c: Arac, i: Int) {
+        val x = c.x + c.fx * c.ahead(i) - c.fz * c.aside(i)
+        val z = c.z + c.fz * c.ahead(i) + c.fx * c.aside(i)
+        val v = 1f - earDist(x, z) / 70f
+        if (v > 0.03f) sounds.tyre(v * v)
+        if (v > 0f) fx.tyrePop(x, c.y + 0.25f, z, -c.fz * (if (c.aside(i) < 0f) -1f else 1f), c.fx * (if (c.aside(i) < 0f) -1f else 1f))
+        c.rollV += if (c.aside(i) < 0f) 0.9f else -0.9f
+        if (c.driver === player) { shake = max(shake, 0.4f); buzz(120, 200); showMsg("LASTİK PATLADI!") }
+    }
+
+    /** Aracın sağlığını düşürür; biterse patlar. */
+    private fun harm(c: Arac, d: Float, by: Fighter?) {
+        if (c.wreck || d <= 0f) return
+        val was = c.health
+        c.hp -= d
+        if (by != null) c.lastBy = by
+        if (c.hp <= 0f) { blow(c); return }
+        if (was >= Arac.BURN && c.health < Arac.BURN) {
+            val v = 1f - earDist(c.x, c.z) / 60f
+            if (v > 0.03f) sounds.ignite(v * v)
+            if (c.driver === player) { showMsg("ARAÇ YANIYOR! HEMEN İN!"); sounds.beep(0.8f, 1.2f); buzz(200, 220) }
+        }
+    }
+
+    /** Araç patlar: alev topu, fırlayan tekerler; içindeki ölür, yakındakiler ve yakındaki araçlar hasar alır. */
+    private fun blow(c: Arac) {
+        c.wreck = true
+        c.hp = 0f
+        c.burnT = 24f + Random.nextFloat() * 8f
+        c.park(world, false)
+        c.vy = if (c.moto) 5f else 4.2f
+        c.rollV = (if (Random.nextBoolean()) 1f else -1f) * 3.4f
+        c.tiltV = 2.5f
+        c.vx *= 0.5f
+        c.vz *= 0.5f
+        val cy = c.y + 0.7f
+        blasts.add(Blast(c.x, cy, c.z))
+        val d = earDist(c.x, c.z)
+        if (d < 260f) sounds.carBlast((1.05f - d / 240f).coerceIn(0.08f, 1f))
+        shake = max(shake, (1.1f - d / 26f).coerceIn(0f, 1f))
+        fx.explosion(c.x, cy, c.z, c.y)
+        fx.carBlast(c.x, cy, c.z, c.y)
+        for (i in -1..1) scorches.add(Scorch(c.x + c.fx * i * c.len * 0.3f, c.y, c.z + c.fz * i * c.len * 0.3f))
+        impacts.removeAll { it.car === c }
+        for (i in 0..3) {
+            c.tyre[i] = 0f
+            if (c.moto && i % 2 == 1 || Random.nextFloat() < 0.45f && !(i == 3 && c.lost == 0)) continue
+            c.lost = c.lost or (1 shl i)
+            val sx = -c.fz * (if (c.aside(i) < 0f) -1f else 1f)
+            val sz = c.fx * (if (c.aside(i) < 0f) -1f else 1f)
+            val s = 3f + Random.nextFloat() * 4f
+            shards.add(Shard(c.kind, i, c.x + c.fx * c.ahead(i) - c.fz * c.aside(i), c.y + 0.5f, c.z + c.fz * c.ahead(i) + c.fx * c.aside(i), sx * s + c.vx + (Random.nextFloat() - 0.5f) * 3f, 5f + Random.nextFloat() * 5f, sz * s + c.vz + (Random.nextFloat() - 0.5f) * 3f, c.rad(i)))
+        }
+        while (shards.size > 14) shards.removeAt(0)
+        val by = c.lastBy
+        val drv = c.driver
+        if (drv != null) {
+            blown(drv, 500f, by ?: drv, c)
+            // Dokunulmazken patladıysa dışarı atılır
+            if (c.driver != null) { if (drv === player) leaveCar() else { drv.car = null; c.driver = null } }
+        }
+        if (phase == LIVE) {
+            botHear(c.x, c.z, -1)
+            for (f in fighters.toList()) {
+                if (!f.alive || f.air > 0 || f === drv || phase != LIVE) continue
+                val fy = f.y + f.height * 0.5f
+                val dy = fy - cy
+                val r = sqrt(max(0f, c.gap(f.x, f.z)).let { it * it } + dy * dy)
+                if (r > BLOW_R) continue
+                var dmg = 170f * (1f - r / BLOW_R).let { it * it * 0.5f + it * 0.5f }
+                if (!world.clear(c.x, cy + 0.4f, c.z, f.x, fy, f.z) && !world.clear(c.x, cy + 0.4f, c.z, f.x, f.y + f.height - 0.1f, f.z)) dmg *= 0.2f
+                if (dmg < 1f) continue
+                if (f === player) { shake = 1f; buzz(260, 255) } else if (earDist(f.x, f.z) < 60f) bleed(f.x, fy, f.z, 0f, 0.4f, 0f, 8)
+                blown(f, dmg, by ?: f, c)
+            }
+        }
+        for (o in cars) if (o !== c && !o.wreck && dist(o.x, o.z, c.x, c.z) < 11f) shock(o, c.x, c.z, 0.6f, BLOW_R, by)
+    }
+
+    /** Patlamanın yakındaki araca etkisi: k en çok ne kadar sağlık götüreceği. */
+    private fun shock(o: Arac, x: Float, z: Float, k: Float, r: Float, by: Fighter?) {
+        val q = 1f - o.gap(x, z) / r
+        if (q <= 0f || o.wreck) return
+        for (i in 0..3) if (!(o.moto && i % 2 == 1) && dist(o.x + o.fx * o.ahead(i) - o.fz * o.aside(i), o.z + o.fz * o.ahead(i) + o.fx * o.aside(i), x, z) < 2.4f && o.hitTyre(i, 999f)) burst(o, i)
+        harm(o, o.tough * k * q, by)
+    }
+
+    private fun blown(f: Fighter, dmg: Float, from: Fighter, c: Arac) {
+        byCar = true
+        byBlast = true
+        damage(f, dmg, from, false, true, f.x - c.x + 0.01f, f.z - c.z)
+        byCar = false
+        byBlast = false
+    }
+    private var byBlast = false
+    private var fireHurt = 0f
+
+    /** Hasarlı araçlar tüter, yanar, sonunda patlar; enkaz bir süre daha yanar. */
+    private fun tickCars(dt: Float) {
+        if (shotCarT > 0f) shotCarT -= dt
+        if (fireHurt > 0f) fireHurt -= dt
+        var loud = 0f
+        for (n in cars.indices) {
+            val c = cars[n]
+            c.deflate(dt)
+            if (!c.wreck && c.health >= Arac.SMOKE) continue
+            val d = earDist(c.x, c.z)
+            if (!c.wreck && c.health < Arac.BURN) {
+                harm(c, c.tough * 0.034f * dt, null)
+                if (!c.wreck) loud = max(loud, (1f - d / 30f) * 0.7f)
+            } else if (c.wreck) {
+                c.deadT += dt
+                if (c.burnT > 0f) {
+                    c.burnT -= dt
+                    loud = max(loud, (1f - d / 34f) * min(1f, c.burnT / 6f))
+                    // Alevin dibinde duran yanar
+                    val p = player
+                    if (c.deadT > 1.5f && fireHurt <= 0f && p.alive && p.air == 0 && p.car == null && abs(p.y - c.y) < 2.6f && c.gap(p.x, p.z) < 0.75f) { fireHurt = 0.6f; blown(p, 5f, c.lastBy ?: p, c) }
+                }
+            }
+            if (d > 150f) continue
+            // Duman ve alev: uzakta daha seyrek
+            c.fxT -= dt
+            if (c.fxT > 0f) continue
+            val hood = if (c.moto) 0.1f else if (c.kind == 5) -c.len * 0.32f else c.len * 0.34f
+            val top = c.y + (if (c.moto) 0.6f else Arac.BODY[c.kind] - 0.05f)
+            if (c.wreck) {
+                val k = (c.burnT / 10f).coerceIn(0f, 1f)
+                if (c.burnT <= 0f && c.deadT > 75f) continue
+                c.fxT = (if (k > 0f) 0.07f else 0.35f) * (if (d > 60f) 2f else 1f)
+                val a = (Random.nextFloat() - 0.5f) * c.len * 0.75f
+                val b = (Random.nextFloat() - 0.5f) * c.half * 1.3f
+                fx.carFire(c.x + c.fx * a - c.fz * b, top - 0.15f, c.z + c.fz * a + c.fx * b, k, 1f, c.moto)
+            } else {
+                val fire = c.health < Arac.BURN
+                c.fxT = (if (fire) 0.085f else 0.16f) * (if (d > 60f) 2f else 1f)
+                val b = (Random.nextFloat() - 0.5f) * c.half
+                fx.carFire(c.x + c.fx * hood - c.fz * b, top, c.z + c.fz * hood + c.fx * b, if (fire) 0.45f + 0.4f * (1f - c.health / Arac.BURN) else 0f, ((Arac.SMOKE - c.health) / (Arac.SMOKE - Arac.BURN)).coerceIn(0f, 1f), c.moto)
+            }
+        }
+        sounds.fire(loud.coerceIn(0f, 1f))
+        var i = 0
+        while (i < shards.size) {
+            val s = shards[i]
+            s.life -= dt
+            if (s.life <= 0f) { shards.removeAt(i); continue }
+            i++
+            val v = sqrt(s.vx * s.vx + s.vz * s.vz)
+            if (s.lie >= 1f && v < 0.05f) continue
+            val nx = s.x + s.vx * dt
+            val nz = s.z + s.vz * dt
+            if (world.blocked(nx, nz, 0.2f, s.y + 0.1f, s.y + 0.5f)) { s.vx *= -0.35f; s.vz *= -0.35f } else { s.x = nx; s.z = nz }
+            s.vy -= 11f * dt
+            s.y += s.vy * dt
+            val g = world.groundAt(s.x, s.z, 0.1f, s.y + 0.2f)
+            if (s.y <= g) {
+                s.y = g
+                if (s.vy < -2f) { val q = 1f - earDist(s.x, s.z) / 40f; if (q > 0.05f) sounds.crash(q * q * 0.4f, false) }
+                s.vy = if (s.vy < -1.5f) -s.vy * 0.42f else 0f
+                val k = max(0f, 1f - 0.9f * dt)
+                s.vx *= k; s.vz *= k
+                // Yavaşlayınca yana devrilir
+                if (v < 2.2f) { s.lie = min(1f, s.lie + dt * 1.7f); s.vx *= max(0f, 1f - 3f * dt); s.vz *= max(0f, 1f - 3f * dt) }
+            }
+            if (v > 0.3f) { s.yaw = atan2(s.vx, -s.vz); s.spin += v / s.r * dt }
+        }
     }
     private var carHitT = 0f
 
@@ -3334,7 +3554,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             fb[3] = if (nade) 2.6f else if (gun.pellets > 1 || gun.scope) 0.35f else 0f
             fb[4] = if (gas) 0.55f else if (nade || head) 0.05f else 0.22f + Random.nextFloat() * 0.18f
             fb[5] = f.vx; fb[6] = f.vz
-            val how = if (gas) "Zehirli gaz" else if (byCar) (if (from === f) "Kaza" else "Araçla çarptı") else if (nade) "El bombası" else from.weapon.name + if (head) " • kafa" else ""
+            val how = if (byBlast) "Araç patlaması" else if (gas) "Zehirli gaz" else if (byCar) (if (from === f) "Kaza" else "Araçla çarptı") else if (nade) "El bombası" else from.weapon.name + if (head) " • kafa" else ""
             feed.add(Feed(if (from === f) "" else from.name, from.team, how, f.name, f.team, if (gas) I_GAS else if (byCar) I_CAR else if (nade) 5 else from.weapon.id, head && !nade))
             if (feed.size > 5) feed.removeAt(0)
             if (f === player) {
@@ -4002,6 +4222,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         fx.explosion(g.x, g.y + 0.1f, g.z, floor)
         if (g.y - floor < 1.2f) scorches.add(Scorch(g.x, floor, g.z))
         botHear(g.x, g.z, -1)
+        if (mode == SURVIVE) for (c in cars) if (!c.wreck && dist(c.x, c.z, g.x, g.z) < 8f && abs(c.y - g.y) < 3f) shock(c, g.x, g.z, 0.62f, 4.8f, g.owner)
         val radius = 5.5f
         for (f in fighters.toList()) {
             if (!f.alive || (phase != LIVE)) continue
@@ -4992,6 +5213,10 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun clearSurvive() {
         for (a in cars) { a.park(world, false); a.driver = null }
         cars.clear()
+        shards.clear()
+        shotCar = null
+        shotCarT = 0f
+        sounds.fire(0f)
         nearCar = null
         nearGap = null
         vaultT = 0f
@@ -5082,6 +5307,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             peace = now < want - 0.5f && now > 2
         }
         updateDoors(dt)
+        tickCars(dt)
         for (a in cars) if (a.driver == null && !a.parked) {
             a.coast(world, dt)
             if (a.parked) for (f in fighters) if (f.alive && f.air == 0 && f.car == null && dist(f.x, f.z, a.x, a.z) < 4f && world.blocked(f.x, f.z, R, f.y, f.y + f.height)) unstick(f)
@@ -5092,7 +5318,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (p.alive && p.air == 0 && p.landT <= 0f && p.car == null && vaultT <= 0f) {
             var bd = 1.5f
             for (a in cars) {
-                if (a.driver != null || abs(a.speed) > 1f || abs(a.y - p.y) > 1.3f) continue
+                if (a.wreck || a.driver != null || abs(a.speed) > 1f || abs(a.y - p.y) > 1.3f) continue
                 val g = a.gap(p.x, p.z)
                 if (g < bd) { bd = g; near = a }
             }
@@ -5445,7 +5671,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Düğmeye basılınca doğrudan direksiyonun başındadır: kapı ve oturma beklemesi yok. */
     private fun enterCar(a: Arac) {
         val p = player
-        if (a.driver != null || p.air > 0 || p.landT > 0f) return
+        if (a.wreck || a.driver != null || p.air > 0 || p.landT > 0f) return
         cancelNade()
         stopHeal(p)
         taking = null
@@ -5544,6 +5770,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             shake = max(shake, min(1f, a.hit / 14f))
             buzz(90, min(255, 90 + (a.hit * 10f).toInt()))
             for (i in 0..5) { val q = i * 1.047f; fx.chip(a.x + a.fx * a.len / 2, a.y + 0.6f, a.z + a.fz * a.len / 2, sin(q), 0.8f, cos(q), 0) }
+            if (a.hit > 5f) harm(a, (a.hit - 4f) * a.tough * 0.011f, null)
+            if (a.wreck || p.car == null) return
             if (a.hit > 9f) hitByCar(p, (a.hit - 8f) * 3.2f, p, a)
             if (!p.alive) return
         }
@@ -5564,7 +5792,21 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val q = if (frameN % 2 == 0) a.half * 0.8f else -a.half * 0.8f
             fx.gunSmoke(a.x + a.fx * b - a.fz * q, a.y + 0.12f, a.z + a.fz * b + a.fx * q, 0f, 0.4f, 0f, 1.5f * a.skid)
         }
-        if (on) sounds.engine(true, a.moto, a.rpm, a.gas, v / 24f, a.skid)
+        // İnik lastikle gitmek: jant yeri döver, sert yerde kıvılcım, toprakta toz çıkar
+        val bad = a.limp
+        if (bad > 0.5f && v > 1.5f) {
+            shake = max(shake, min(0.2f, 0.05f * bad * (v / 10f)))
+            if (v > 4f && frameN % 3 == 0) {
+                val i = Random.nextInt(4)
+                if (a.flat[i] > 0.6f && !(a.moto && i % 2 == 1)) {
+                    val wx = a.x + a.fx * a.ahead(i) - a.fz * a.aside(i)
+                    val wz = a.z + a.fz * a.ahead(i) + a.fx * a.aside(i)
+                    val soil = world.under(wx, wz, a.y)
+                    if (soil == 0) { if (v > 7f) fx.chip(wx, a.y + 0.03f, wz, -a.fx, 0.5f, -a.fz, 1) } else fx.kick(wx, a.y, wz, a.fx * 2f, a.fz * 2f, if (soil == 1) 1 else 2)
+                }
+            }
+        }
+        if (on) sounds.engine(true, a.moto, a.rpm, a.gas, v / 24f, a.skid, if (v > 1f) min(1f, bad) else 0f)
     }
 
     private fun hitByCar(f: Fighter, dmg: Float, from: Fighter, a: Arac) {

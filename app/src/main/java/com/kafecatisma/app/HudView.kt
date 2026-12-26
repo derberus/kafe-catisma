@@ -987,6 +987,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             cross.strokeWidth = 3f
         }
 
+        if (survive && p.alive) sv.drawShotCar(c, vw)
         if (survive) { if (p.alive && p.air == 0 && p.car == null && !mapOpen && !bagOpen) sv.drawList(c, vw) }
         drawPick(c)
         drawAward(c)

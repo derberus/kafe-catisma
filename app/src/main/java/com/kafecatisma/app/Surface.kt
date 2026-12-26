@@ -180,6 +180,13 @@ class Surfaces(private val cars: Array<TexModel>) {
                 out[o + 5] = k
             }
         }
+        /** Araçtaki iz araçla birlikte gider. */
+        fun follow(i: Impact, a: Arac) {
+            val c = cos(Math.PI.toFloat() - a.yaw)
+            val s = sin(Math.PI.toFloat() - a.yaw)
+            i.x = a.x + i.at[0] * c + i.at[2] * s; i.y = a.y + i.at[1]; i.z = a.z - i.at[0] * s + i.at[2] * c
+            i.nx = i.at[3] * c + i.at[5] * s; i.ny = i.at[4]; i.nz = -i.at[3] * s + i.at[5] * c
+        }
         fun wants(flag: Int) = flag == 0 || flag == 2 || flag == 10 || flag == 20 || flag == 23 || flag == 24
     }
     private val carMesh = cars.map { m -> m.parts.map { HitMesh.of(it) } }
@@ -209,25 +216,10 @@ class Surfaces(private val cars: Array<TexModel>) {
         }
         for (p in w.props) {
             if (abs(p.x - i.x) > 4.5f || abs(p.z - i.z) > 4.5f) continue
-            // Işın aracın kendi eksenine çevrilir
-            val a = Math.toRadians(p.yaw.toDouble()).toFloat()
-            val c = cos(a)
-            val s = sin(a)
-            val rx = ox - p.x
-            val rz = oz - p.z
-            val list = carMesh[p.model]
-            for (k in list.indices) {
-                val m = list[k] ?: continue
-                val t = m.ray(rx * c - rz * s, oy, rx * s + rz * c, i.dx * c - i.dz * s, i.dy, i.dx * s + i.dz * c, from, best)
-                if (t < 0f) continue
-                best = t
-                hit = true
-                val nx = m.normal[0]
-                val nz = m.normal[2]
-                i.nx = nx * c + nz * s; i.ny = m.normal[1]; i.nz = -nx * s + nz * c
-                i.item = false
-                i.kind = if (oy + i.dy * t > cars[p.model].maxY * 0.65f && i.ny < 0.86f && glass(cars[p.model], k, m)) GLASS else METAL
-            }
+            val t = onCar(i, p.model, p.x, 0f, p.z, Math.toRadians(p.yaw.toDouble()).toFloat(), from, best)
+            if (t < 0f) continue
+            best = t
+            hit = true
         }
         if (hit) {
             i.x = ox + i.dx * best
@@ -242,6 +234,47 @@ class Surfaces(private val cars: Array<TexModel>) {
             Mat.GLASS, Mat.SCREEN, Mat.LAMP -> GLASS
             else -> kindOf(boxTex.getOrNull(i.mat.toInt() - 20) ?: "")
         }
+        return true
+    }
+
+    /** Merminin geldiği ışının araç modeline değdiği uzaklık (yoksa -1); iz varsa yönünü ve türünü yazar. a: modelin dönüşü. */
+    private fun onCar(i: Impact, model: Int, px: Float, py: Float, pz: Float, a: Float, from: Float, most: Float): Float {
+        val c = cos(a)
+        val s = sin(a)
+        val oy = i.y - i.dy * i.t - py
+        val rx = i.x - i.dx * i.t - px
+        val rz = i.z - i.dz * i.t - pz
+        val list = carMesh[model]
+        var best = -1f
+        for (k in list.indices) {
+            val m = list[k] ?: continue
+            val role = cars[model].parts[k].mat / 10
+            // Işın aracın kendi eksenine çevrilir
+            val t = m.ray(rx * c - rz * s, oy, rx * s + rz * c, i.dx * c - i.dz * s, i.dy, i.dx * s + i.dz * c, from, if (best > 0f) best else most)
+            if (t < 0f) continue
+            best = t
+            val nx = m.normal[0]
+            val nz = m.normal[2]
+            i.nx = nx * c + nz * s; i.ny = m.normal[1]; i.nz = -nx * s + nz * c
+            i.item = false
+            i.kind = if (model > 3) (if (role == 2) GLASS else if (role == 7) STONE else METAL)
+                else if (oy + i.dy * t > cars[model].maxY * 0.65f && i.ny < 0.86f && glass(cars[model], k, m)) GLASS else METAL
+        }
+        return best
+    }
+
+    /** Sürülebilen araçtaki iz: gerçek saca oturur, aracın ekseninde saklanır. */
+    fun settleCar(i: Impact, a: Arac): Boolean {
+        val turn = Math.PI.toFloat() - a.yaw
+        val t = onCar(i, if (a.kind > 4) a.kind - 1 else a.kind, a.x, a.y, a.z, turn, max(0.02f, i.t - 0.5f), i.t + 1.4f)
+        if (t < 0f) return false
+        val c = cos(turn)
+        val s = sin(turn)
+        val x = i.x + i.dx * (t - i.t) - a.x
+        val z = i.z + i.dz * (t - i.t) - a.z
+        i.at[0] = x * c - z * s; i.at[1] = i.y + i.dy * (t - i.t) - a.y; i.at[2] = x * s + z * c
+        i.at[3] = i.nx * c - i.nz * s; i.at[4] = i.ny; i.at[5] = i.nx * s + i.nz * c
+        follow(i, a)
         return true
     }
 

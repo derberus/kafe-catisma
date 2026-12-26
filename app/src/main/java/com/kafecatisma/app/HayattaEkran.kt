@@ -569,7 +569,26 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
     fun drawSpeed(c: Canvas, vw: Float, a: Arac) {
         val m = vw / 2f
         fill.color = Color.argb(160, 14, 17, 23)
-        c.drawRoundRect(m - 200f, 742f, m + 200f, 834f, 16f, 16f, fill)
+        c.drawRoundRect(m - 200f, 716f, m + 200f, 834f, 16f, 16f, fill)
+        carBar(c, m - 184f, 724f, 368f, 14f, a)
+        // Lastikler: üstten bakışta dört teker; patlayan kızarır
+        val tx = m + 96f
+        fill.color = Color.argb(110, 255, 255, 255)
+        if (a.moto) c.drawRect(tx - 2.5f, 758f, tx + 2.5f, 804f, fill) else c.drawRoundRect(tx - 11f, 752f, tx + 11f, 810f, 7f, 7f, fill)
+        for (i in 0..3) {
+            if (a.moto && i % 2 == 1) continue
+            val x = if (a.moto) tx else if (i % 2 == 0) tx + 17f else tx - 17f
+            val y = if (i >= 2) (if (a.moto) 757f else 764f) else if (a.moto) 805f else 798f
+            fill.color = if (a.flat[i] > 0f) Color.rgb(255, 60, 45) else Color.rgb(225, 230, 235)
+            c.drawRoundRect(x - 4.5f, y - 10f, x + 4.5f, y + 10f, 3f, 3f, fill)
+        }
+        if (!a.wreck && a.health < Arac.BURN && System.nanoTime() / 260000000L % 2L == 0L) {
+            font.textSize = 30f
+            val w = font.measureText("YANIYOR, İN!") + 36f
+            fill.color = Color.argb(225, 190, 30, 20)
+            c.drawRoundRect(m - w / 2f, 664f, m + w / 2f, 708f, 12f, 12f, fill)
+            say(c, "YANIYOR, İN!", m, 696f, 30f, at = Paint.Align.CENTER)
+        }
         val v = (abs(a.speed) * 3.6f + 0.3f).toInt()
         say(c, "$v", m - 20f, 806f, 60f, at = Paint.Align.RIGHT)
         say(c, "km/sa", m - 8f, 804f, 25f, Color.argb(210, 255, 255, 255), bold = false)
@@ -581,6 +600,24 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         val q = a.rpm.coerceIn(0f, 1f)
         fill.color = if (q > 0.88f) Color.rgb(255, 90, 60) else Color.rgb(255, 180, 70)
         c.drawRect(m - 184f, 820f, m - 184f + 368f * (0.08f + 0.92f * q), 826f, fill)
+    }
+
+    /** Aracın sağlık çubuğu: yeşilden kırmızıya. */
+    private fun carBar(c: Canvas, x: Float, y: Float, w: Float, h: Float, a: Arac) {
+        val k = if (a.wreck) 0f else a.health
+        fill.color = Color.argb(170, 0, 0, 0)
+        c.drawRoundRect(x, y, x + w, y + h, h / 2f, h / 2f, fill)
+        fill.color = if (k > Arac.SMOKE) Color.rgb(96, 210, 110) else if (k > Arac.BURN) Color.rgb(255, 176, 52) else Color.rgb(255, 66, 46)
+        if (k > 0.01f) c.drawRoundRect(x + 2f, y + 2f, x + 2f + (w - 4f) * k, y + h - 2f, h / 2f, h / 2f, fill)
+    }
+
+    /** Vurduğun aracın kalan sağlığı, nişangâhın altında kısa süre. */
+    fun drawShotCar(c: Canvas, vw: Float) {
+        val a = game.shotCar ?: return
+        if (game.shotCarT <= 0f || a === game.player.car) return
+        val m = vw / 2f
+        carBar(c, m - 90f, 556f, 180f, 13f, a)
+        say(c, if (a.wreck) "PATLADI" else Arac.NAMES[a.kind], m, 548f, 20f, Color.argb(235, 255, 255, 255), Paint.Align.CENTER)
     }
 
     /** Direksiyon (BİN) ve kapıdan çıkan ok (İN) simgeleri. */

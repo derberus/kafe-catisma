@@ -84,7 +84,10 @@ class Box(
     val x0: Float, val y0: Float, val z0: Float,
     val x1: Float, val y1: Float, val z1: Float,
     val color: Int, val mat: Float, val solid: Boolean = true, val roof: Roof? = null
-)
+) {
+    /** Park etmiş aracın kutusuysa o araç. */
+    var car: Arac? = null
+}
 
 /** Beşik çatı: uzunluğu a0..a1, genişliği b0..b1 (alongZ: uzunluk z boyunca), saçak h, mahya t. Üstünde eğimli yüzey boyunca yürünür. */
 class Roof(val a0: Float, val b0: Float, val a1: Float, val b1: Float, val h: Float, val t: Float, val alongZ: Boolean) {

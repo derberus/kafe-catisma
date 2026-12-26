@@ -43,6 +43,71 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     /** Bu karede çarptığı hız (0: çarpmadı) ve lastiğin kayması (0..1). */
     var hit = 0f
     var skid = 0f
+    // ---- Hasar ----
+    val tough get() = TOUGH[kind]
+    @Volatile var hp = TOUGH[kind]
+    /** Sağlığın kalanı, 0..1. */
+    val health get() = (hp / tough).coerceIn(0f, 1f)
+    /** Patlamış, yanmış enkaz: binilmez. */
+    @Volatile var wreck = false
+    /** Enkazın alev alacağı süre (sn) ve patlamadan beri geçen zaman. */
+    var burnT = 0f
+    var deadT = 0f
+    var fxT = 0f
+    var hurtT = 0f
+    /** Son vuran: patlarsa öldürme onundur. */
+    var lastBy: Fighter? = null
+    /** Lastikler: 0 sağ arka, 1 sol arka, 2 sağ ön, 3 sol ön (motosiklette 0 arka, 2 ön). Dayanıklılığı ve inmişliği (0 sağlam .. 1 yere yapışık). */
+    val tyre = FloatArray(4) { TYRE }
+    val flat = FloatArray(4)
+    /** Patlamada yerinden fırlayan tekerler (bit). */
+    @Volatile var lost = 0
+    /** İnmiş lastik sayısı (motosiklette her biri iki sayılır). */
+    val limp get() = if (moto) (flat[0] + flat[2]) * 2f else flat[0] + flat[1] + flat[2] + flat[3]
+    private var wob = 0f
+
+    /** i numaralı tekerin ortası: ileri ve sağa uzaklık. */
+    fun ahead(i: Int) = if (i >= 2) FRONT[kind] else REAR[kind]
+    fun aside(i: Int) = if (moto) 0f else if (i % 2 == 0) TRACK[kind] else -TRACK[kind]
+    fun rad(i: Int) = if (kind == 5) (if (i >= 2) 0.33f else 0.36f) else WHEEL[kind]
+
+    /** Lastiğe mermi: patladıysa true. */
+    fun hitTyre(i: Int, dmg: Float): Boolean {
+        if (tyre[i] <= 0f) return false
+        tyre[i] -= dmg
+        return tyre[i] <= 0f
+    }
+
+    /** Patlayan lastik yarım saniyede iner. */
+    fun deflate(dt: Float) { for (i in 0..3) if (tyre[i] <= 0f && flat[i] < 1f) flat[i] = min(1f, flat[i] + dt * 2.4f) }
+
+    /** Işının (birim yön) değdiği teker (hitWheel) ve uzaklığı; yoksa -1. */
+    var hitWheel = -1
+    fun tyreRay(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float): Float {
+        val px = -(ox - x) * fz + (oz - z) * fx
+        val pz = (ox - x) * fx + (oz - z) * fz
+        val qx = -dx * fz + dz * fx
+        val qz = dx * fx + dz * fz
+        var best = -1f
+        hitWheel = -1
+        val w = if (moto) 0.075f else 0.13f
+        for (i in 0..3) {
+            if (moto && i % 2 == 1 || lost shr i and 1 == 1) continue
+            val r = rad(i)
+            val cx = aside(i)
+            val cz = ahead(i)
+            val t = slab(px, oy - y, pz, qx, dy, qz, cx - w, 0f, cz - r, cx + w, r * 2f, cz + r)
+            if (t <= 0f || best > 0f && t >= best) continue
+            // Köşeler tekerin dışında kalır
+            val hy = oy - y + dy * (t + 0.05f) - r
+            val hz = pz + qz * (t + 0.05f) - cz
+            if (hy * hy + hz * hz > r * r) continue
+            best = t
+            hitWheel = i
+        }
+        return best
+    }
+
     /** Dururken yolu kapatan kutular. */
     private val boxes = ArrayList<Box>()
     var parked = false
@@ -71,7 +136,7 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
             // Kabin: önden bir buçuk metre kaput, arkada bagaj
             if (!moto && a > -len / 2 + CAB[kind] && a < len / 2 - HOOD[kind]) boxes.add(Box(px - s, y + BODY[kind], pz - s, px + s, y + ROOF[kind], pz + s, 0, Mat.PLAIN))
         }
-        for (b in boxes) w.put(b, true)
+        for (b in boxes) { b.car = this; w.put(b, true) }
     }
 
     /** Gövdenin çemberleri bu duruşta bir şeye değiyor mu? */
@@ -98,7 +163,11 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     /** throttle: 1 gaz .. -1 fren/geri; wheelIn: -1 sol .. 1 sağ. */
     fun update(w: World, dt: Float, throttle: Float, wheelIn: Float, brakeHard: Boolean) {
         hit = 0f
-        val top = TOP[kind]
+        // İnik lastik: yavaşlar, o yana çeker, az tutunur, titrer. Motoru ölmek üzere olan araç da çekmez
+        val bad = limp
+        val lame = 1f / (1f + 0.42f * bad)
+        val top = TOP[kind] * lame * (if (health < BURN) 0.8f else 1f)
+        val pull0 = PULL[kind] * (0.35f + 0.65f * lame)
         var vf = vx * fx + vz * fz
         var vl = -vx * fz + vz * fx
         val old = vf
@@ -107,23 +176,25 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         var acc = 0f
         if (throttle > 0.05f) {
             if (vf < -0.4f) { acc = BRAKE; braking = true }
-            else acc = PULL[kind] * throttle * (1f - (vf / (top * (0.35f + 0.65f * throttle))).coerceIn(0f, 1.2f).let { it * it }) * (if (shiftT > 0f) 0.35f else 1f)
+            else acc = pull0 * throttle * (1f - (vf / (top * (0.35f + 0.65f * throttle))).coerceIn(0f, 1.2f).let { it * it }) * (if (shiftT > 0f) 0.35f else 1f)
         } else if (throttle < -0.05f) {
             if (vf > 0.6f) { acc = BRAKE * throttle; braking = true }
-            else { gas = -throttle * 0.7f; acc = PULL[kind] * 0.8f * throttle * (1f - (-vf / 8f).coerceIn(0f, 1f)) }
+            else { gas = -throttle * 0.7f; acc = pull0 * 0.8f * throttle * (1f - (-vf / 8f).coerceIn(0f, 1f)) }
         }
         if (brakeHard) acc = -sign(vf) * BRAKE * 0.8f
         val was = vf
         vf += acc * dt
         if (brakeHard && was * vf < 0f) vf = 0f
         // Motor freni, yuvarlanma ve hava direnci
-        val drag = (if (abs(throttle) < 0.05f) 2.4f else 0.12f) + 0.0022f * vf * vf
+        val drag = (if (abs(throttle) < 0.05f) 2.4f else 0.12f) + 0.0022f * vf * vf + 0.55f * bad
         vf = if (abs(vf) < drag * dt) 0f else vf - sign(vf) * drag * dt
         // Direksiyon parmağı hemen izler; hız arttıkça yalnız biraz daha az kırılır
         val most = (if (moto) 0.66f else 0.64f) / (1f + Math.pow((abs(vf) / 13.0), 1.3).toFloat())
         steer += (wheelIn * most - steer) * min(1f, dt * (if (abs(wheelIn) < 0.05f) 14f else 10f))
-        var turn = vf * tan(steer) / BASE[kind]
-        val grip = if (moto) 13f else 12f
+        wob += dt * (3f + abs(vf) * 0.9f)
+        val pullTo = if (moto) (flat[0] + flat[2]) * 0.05f * sin(wob * 1.3f) else (flat[2] - flat[3]) * 0.060f + (flat[0] - flat[1]) * 0.026f + min(bad, 2f) * 0.012f * sin(wob * 2.1f)
+        var turn = vf * tan(steer * (1f - 0.12f * min(bad, 3f)) + pullTo) / BASE[kind]
+        val grip = (if (moto) 13f else 12f) * (1f - 0.13f * min(bad, 3f))
         val side = abs(vf * turn)
         var slide = 0f
         // Lastik tutunur, araç savrulmaz; yalnız el freniyle kıçını kaydırarak daha keskin döner
@@ -207,7 +278,7 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         if (parked) return
         update(w, dt, 0f, 0f, true)
         gas = 0f
-        if (abs(speed) < 0.15f && abs(slip) < 0.15f) { vx = 0f; vz = 0f; speed = 0f; steer *= 0.5f; tilt = 0f; tiltV = 0f; roll = 0f; rollV = 0f; park(w, true) }
+        if (abs(speed) < 0.15f && abs(slip) < 0.15f && vy == 0f && (!wreck || abs(roll) < 0.012f && abs(rollV) < 0.1f)) { vx = 0f; vz = 0f; speed = 0f; steer *= 0.5f; tilt = 0f; tiltV = 0f; roll = 0f; rollV = 0f; park(w, true) }
     }
 
     /** (px, pz) noktasının araca uzaklığı (gövdenin kenarından). */
@@ -225,11 +296,12 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     /** Işının (birim yön) dönük gövdeye uzaklığı; değmiyorsa -1. Cam ya da açık yerden giriyorsa rayGlass doğru olur. */
     fun ray(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float): Float {
         rayGlass = false
-        if (moto) return -1f
         val px = -(ox - x) * fz + (oz - z) * fx
         val pz = (ox - x) * fx + (oz - z) * fz
         val qx = -dx * fz + dz * fx
         val qz = dx * fx + dz * fz
+        // Motosikletin yalnız motoru ve deposu mermi tutar, sürücü açıktadır
+        if (moto) return slab(px, oy - y, pz, qx, dy, qz, -0.15f, 0.22f, -0.75f, 0.15f, 0.72f, 0.75f)
         val low = slab(px, oy - y, pz, qx, dy, qz, -half, 0.18f, -len / 2, half, BODY[kind], len / 2)
         val top = slab(px, oy - y, pz, qx, dy, qz, -half + 0.08f, BODY[kind], -len / 2 + CAB[kind], half - 0.08f, ROOF[kind], len / 2 - HOOD[kind])
         if (top > 0f && (low <= 0f || top < low)) { rayGlass = true; return top }
@@ -263,6 +335,16 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         val WHEEL = floatArrayOf(0.367f, 0.446f, 0.307f, 0.37f, 0.315f, 0.36f, 0.385f)
         val BASE = floatArrayOf(2.8f, 2.72f, 2.43f, 3.16f, 1.43f, 2.35f, 2.38f)
         val TOP = floatArrayOf(24f, 21f, 20f, 18f, 27f, 26f, 22f)
+        /** Tekerlerin yeri (araclar/build_arac.py ile aynı): yana, arkaya, öne. */
+        val TRACK = floatArrayOf(0.787f, 0.834f, 0.70f, 0.85f, 0f, 0.77f, 0.755f)
+        val REAR = floatArrayOf(-1.348f, -1.292f, -1.299f, -1.432f, -0.70f, -1.10f, -1.18f)
+        val FRONT = floatArrayOf(1.459f, 1.432f, 1.131f, 1.727f, 0.735f, 1.25f, 1.20f)
+        /** Dayanıklılık: piyade tüfeğiyle kabaca 25-42 mermi, motosiklete 13. */
+        val TOUGH = floatArrayOf(1000f, 1250f, 850f, 1200f, 420f, 900f, 1400f)
+        const val TYRE = 55f
+        /** Bu kalanın altında motor alev alır ve sağlık kendiliğinden biter. */
+        const val BURN = 0.25f
+        const val SMOKE = 0.55f
         val PULL = floatArrayOf(6.6f, 6.0f, 5.8f, 4.8f, 8.2f, 7.8f, 6.2f)
         const val BRAKE = 15f
         /** Cama ya da açık yana gelen merminin içeri girme olasılığı. */

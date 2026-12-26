@@ -70,8 +70,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     // Hayatta kalma türü (kendi modellerimiz: araclar/build_mermi.py, build_motor.py)
     private val ammoModels = Array(4) { ModelLoader.loadMdl(ctx, "mermi$it") }
     private val motorModel = ModelLoader.loadMdl(ctx, "motor")
+    /** Şehir arabalarının tekerleri (araclar/build_teker.py): 0 binek, 10 arazi, 20 küçük, 30 minibüs; ortası sıfırda, dış yüzü +x. */
+    private val wheelModel = ModelLoader.loadMdl(ctx, "teker")
     private val doorModel = ModelLoader.loadMdl(ctx, "kapi")
-    private val airModels: List<TexModel> = listOf(motorModel, doorModel) + ammoModels + listOf(planeModel, propeller, chuteModel, crateChute, crateModel, pillTool, rollTool, needleTool, capTool, wrapTool) + medModels
+    private val airModels: List<TexModel> = listOf(motorModel, wheelModel, doorModel) + ammoModels + listOf(planeModel, propeller, chuteModel, crateChute, crateModel, pillTool, rollTool, needleTool, capTool, wrapTool) + medModels
     private val bombDigits = Array(10) { n -> bombModel.parts.firstOrNull { it.mat == 100 + n } }
     private val fxBmp: Bitmap = ctx.assets.open("tex/fx.png").use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().also { o -> o.inPremultiplied = false })!!
@@ -152,6 +154,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uniform mat4 uMVP;
         uniform mat4 uModel;
         uniform float uMat;
+        // Tekerin altındaki yer (kendi ekseninde düzlem): inik lastiğin altı yere yapışır, yanağı dışarı taşar
+        uniform vec4 uEz;
         attribute vec3 aPos;
         attribute vec3 aNrm;
         attribute vec3 aCol;
@@ -164,12 +168,17 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         varying vec2 vUV;
         void main() {
             vUV = aUV;
-            vec4 w = uModel * vec4(aPos, 1.0);
+            vec3 q = aPos;
+            float ez = min(dot(uEz.xyz, q) + uEz.w, 0.0);
+            q -= uEz.xyz * ez;
+            q.x -= sign(aPos.x) * ez * 0.7;
+            vec4 w = uModel * vec4(q, 1.0);
             vW = w.xyz;
             vN = normalize((uModel * vec4(aNrm, 0.0)).xyz);
-            vC = aCol;
+            // Araçlarda normalin boyu köşenin ne kadar kuytuda kaldığını taşır (araclar/arac_golge.py)
+            vC = aCol * (uMat > 17.5 && uMat < 18.5 ? length(aNrm) : 1.0);
             vM = aMat < -0.5 ? uMat : aMat;
-            gl_Position = uMVP * vec4(aPos, 1.0);
+            gl_Position = uMVP * vec4(q, 1.0);
         }
     """
 
@@ -321,7 +330,23 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                 base *= uTint.rgb * 1.25;
                 spec = 0.35;
                 // Boyalı yüzey; koyu mavi cam göğü daha çok yansıtır
-                if (m == 18.0) refl = 0.10 + 0.30 * smoothstep(1.25, 1.6, base.b / max(base.r, 0.01)) * (1.0 - step(0.26, base.b));
+                if (m == 18.0) {
+                    // uTint.a: yüzeyin parlaklığı (boya 1, bez ve lastik 0'a yakın, cam 3); eksi: yanmış enkaz
+                    float pk = uTint.a;
+                    if (pk < 0.0) {
+                        float yn = vnoise(vUV * 34.0) * 0.6 + vnoise(vUV * 127.0) * 0.4;
+                        float is = dot(base, vec3(0.333));
+                        base = mix(vec3(0.045, 0.042, 0.040), mix(vec3(0.27, 0.140, 0.075), vec3(0.36, 0.34, 0.32), smoothstep(0.60, 0.78, yn)), smoothstep(0.36, 0.62, yn)) * (0.55 + 0.9 * is);
+                        spec = 0.04;
+                    } else {
+                        spec = 0.35 * pk;
+                        refl = min(0.45, 0.10 * pk + 0.30 * pk * smoothstep(1.25, 1.6, base.b / max(base.r, 0.01)) * (1.0 - step(0.26, base.b)));
+                        // Yakından bakınca boyada toz ve ince pürüz
+                        if (uGer > 0.5 && pk < 2.0) base *= mix(0.80 + 0.342 * texture2D(uKum, vUV * 6.0).g, 1.0, min(pk, 1.0) * 0.5);
+                    }
+                    base *= vC.r;
+                    refl *= vC.r;
+                }
             } else if (m == 14.0 || m == 22.0) {
                 base = texture2D(uTex, vUV, -0.5).rgb * vC * uTint.rgb * (uGer > 0.5 ? 1.08 : 1.3);
                 spec = 0.06;
@@ -702,6 +727,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     private var uMatU = 0
     private var uKap = 0
     private var uTint = 0
+    private var uEz = 0
     private var worldVbo = 0
     private var worldCount = 0
     private var cubeVbo = 0
@@ -742,6 +768,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         uMatU = GLES20.glGetUniformLocation(prog, "uMat")
         uKap = GLES20.glGetUniformLocation(prog, "uKap")
         uTint = GLES20.glGetUniformLocation(prog, "uTint")
+        uEz = GLES20.glGetUniformLocation(prog, "uEz")
         uBlobU = GLES20.glGetUniformLocation(prog, "uBlob")
         fxProg = link(FX_VS, FX_FS)
         fxTex = texture(fxBmp, false)
@@ -1811,10 +1838,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, pr.x, 0f, pr.z)
             Matrix.rotateM(model, 0, pr.yaw, 0f, 1f, 0f)
-            drawGun(propModels[pr.model], vp, 0.9f, bodyMat = 18f, lod = lodAt(pr.x, pr.z, 9f, 24f))
+            val lod = lodAt(pr.x, pr.z, 9f, 24f)
+            drawGun(propModels[pr.model], vp, 0.9f, bodyMat = 18f, lod = lod)
+            if (pr.model < 4) {
+                System.arraycopy(model, 0, carBase, 0, 16)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, wheelModel.tex)
+                for (i in 0..3) drawWheel(pr.model, i, 0f, 0f, 0f, 0.05f, lod)
+                bindVbo(cubeVbo)
+            }
         }
         if (wd.doors.isNotEmpty()) drawDoors(wd)
         for (a in game.cars) drawCar(a)
+        if (game.shards.isNotEmpty()) drawShards()
         drawCity(GROUND, 1e9f)
         drawSky()
 
@@ -2516,6 +2551,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val i = list[k]
             if (i.ready) continue
             i.ready = true
+            val on = i.car
+            if (on != null) { if (on.wreck || !surfaces.settleCar(i, on)) list.removeAt(k); continue }
             if (!surfaces.settle(i, game.world, texFiles)) { list.removeAt(k); continue }
             if (inView(i.x, i.y, i.z, 0.5f)) game.fx.chip(i.x, i.y, i.z, i.nx, i.ny, i.nz, i.kind)
         }
@@ -2523,6 +2560,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         var solid = 0
         for (pass in 0..1) {
             for (i in list) {
+                if (pass == 0) i.car?.let { Surfaces.follow(i, it) }
                 if ((i.kind == Surfaces.GLASS) != (pass == 1) || n + Surfaces.QUAD > izOut.size || !inView(i.x, i.y, i.z, 0.2f)) continue
                 Surfaces.quad(i, izOut, n)
                 n += Surfaces.QUAD
@@ -2864,11 +2902,12 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    // Tekerlerin ortası: x, y, arka z, ön z (araclar/build_arac.py)
-    private val AXLE = arrayOf(floatArrayOf(0.787f, 0.368f, -1.348f, 1.459f), floatArrayOf(0.834f, 0.447f, -1.292f, 1.432f), floatArrayOf(0.70f, 0.308f, -1.299f, 1.131f), floatArrayOf(0.85f, 0.37f, -1.432f, 1.727f), floatArrayOf(0f, 0.315f, -0.70f, 0.735f), floatArrayOf(0.77f, 0.345f, -1.10f, 1.25f), floatArrayOf(0.755f, 0.385f, -1.18f, 1.20f))
     private val carBase = FloatArray(16)
     private val carBody = FloatArray(16)
     private val carPart = FloatArray(16)
+
+    /** İ numaralı tekerin inmesi (metre): inik lastikte jant yere yaklaşır, teker kopmuşsa araç dingilinin üstüne oturur. */
+    private fun sag(a: Arac, i: Int) = if (a.lost shr i and 1 == 1) a.rad(i) * 0.62f else a.flat[i] * a.rad(i) * (if (a.moto) 0.17f else 0.25f)
 
     /** Aracın yerdeki duruşu (carBase) ve yatmış gövdesi (carBody). */
     private fun carPose(a: Arac) {
@@ -2877,28 +2916,61 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         Matrix.rotateM(carBase, 0, 180f - Math.toDegrees(a.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
         System.arraycopy(carBase, 0, carBody, 0, 16)
         val h = if (a.moto) 0f else 0.42f
-        Matrix.translateM(carBody, 0, 0f, h, 0f)
-        Matrix.rotateM(carBody, 0, -a.roll * 57.3f, 0f, 0f, 1f)
-        Matrix.rotateM(carBody, 0, a.tilt * 57.3f, 1f, 0f, 0f)
+        // İnik lastiğin köşesi çöker
+        val d0 = sag(a, 0); val d1 = if (a.moto) d0 else sag(a, 1)
+        val d2 = sag(a, 2); val d3 = if (a.moto) d2 else sag(a, 3)
+        val side = if (a.moto) 0f else (d0 + d2 - d1 - d3) / (4f * a.aside(0))
+        val nose = (d2 + d3 - d0 - d1) / (2f * (a.ahead(2) - a.ahead(0)))
+        Matrix.translateM(carBody, 0, 0f, h - (d0 + d1 + d2 + d3) / 4f, 0f)
+        Matrix.rotateM(carBody, 0, (side - a.roll) * 57.3f, 0f, 0f, 1f)
+        Matrix.rotateM(carBody, 0, (nose + a.tilt) * 57.3f, 1f, 0f, 0f)
         Matrix.translateM(carBody, 0, 0f, -h, 0f)
     }
+
+    /** carPart'taki tekerin altı yerin (dünyada ground) altına inmez. */
+    private fun flatten(ground: Float) = GLES20.glUniform4f(uEz, carPart[1], carPart[5], carPart[9], carPart[13] - ground)
+
+    /** Şehir arabasının tekeri (dokusu bağlı olmalı); carBase'e göre. a: parlaklık. */
+    private fun drawWheel(kind: Int, i: Int, turn: Float, spin: Float, drop: Float, a: Float, lod: Int, k: Float = 0.95f) {
+        val p = wheelModel.parts[kind]
+        System.arraycopy(carBase, 0, carPart, 0, 16)
+        Matrix.translateM(carPart, 0, if (i % 2 == 0) -Arac.TRACK[kind] else Arac.TRACK[kind], Arac.WHEEL[kind] - drop, if (i >= 2) Arac.FRONT[kind] else Arac.REAR[kind])
+        if (i >= 2) Matrix.rotateM(carPart, 0, turn, 0f, 1f, 0f)
+        Matrix.rotateM(carPart, 0, spin, 1f, 0f, 0f)
+        if (i % 2 == 0) Matrix.rotateM(carPart, 0, 180f, 0f, 1f, 0f)
+        setModel(carPart, vp)
+        bindTexVbo(p.vbo)
+        GLES20.glUniform1f(uMatU, 18f)
+        GLES20.glUniform4f(uTint, k, k, k, a)
+        if (drop > 0f) flatten(carBase[13])
+        drawModelPart(p, lod)
+        if (drop > 0f) GLES20.glUniform4f(uEz, 0f, 0f, 0f, 0f)
+    }
+
+    /** Parçaların parlaklığı: sabit parça, boya, cam, tekerler, bez. */
+    private fun gloss(a: Arac, role: Int) = if (a.wreck) -1f else if (a.kind < 4) 1f else if (role == 2) 2.6f else if (role == 1) (if (a.kind == 6) 0.32f else 0.75f) else if (a.moto) (if (role in 3..6) 0.12f else 0.7f) else 0.08f
 
     private fun drawCar(a: Arac) {
         if (!inView(a.x, a.y + 1f, a.z, 3.2f) || tooFar(a.x, a.z, if (a.moto) 95f else 135f)) return
         val m = carModel(a)
         val lod = if (a.moto) lodAt(a.x, a.z, 6f, 16f) else lodAt(a.x, a.z, 9f, 24f)
         // Altındaki gölge
-        if (!tooFar(a.x, a.z, 70f)) for (i in -1..1) drawDisc(a.x + a.fx * a.len * 0.27f * i, a.y + 0.014f + 0.001f * i, a.z + a.fz * a.len * 0.27f * i, if (a.moto) 0.5f else a.half * 1.35f, if (a.moto) 0.45f else 0.5f)
+        if (!tooFar(a.x, a.z, 70f)) {
+            for (i in -1..1) drawDisc(a.x + a.fx * a.len * 0.27f * i, a.y + 0.014f + 0.001f * i, a.z + a.fz * a.len * 0.27f * i, if (a.moto) 0.5f else a.half * 1.35f, if (a.moto) 0.45f else 0.5f)
+            // Tekerin yere değdiği yer koyudur
+            if (!a.moto && lod == 0) for (i in 0..3) if (a.lost shr i and 1 == 0) drawDisc(a.x + a.fx * a.ahead(i) - a.fz * a.aside(i), a.y + 0.018f + 0.0006f * i, a.z + a.fz * a.ahead(i) + a.fx * a.aside(i), 0.30f, 0.6f)
+        }
         carPose(a)
-        val x = AXLE[a.kind]
         val spin = (a.wheel * 57.29578f) % 360f
         val turn = -a.steer * 57.3f
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
         for (p in m.parts) {
             val role = p.mat / 10
-            if (role < 3) setModel(carBody, vp)
-            else if (role >= 8 && !a.moto) setModel(carBody, vp)
+            // Yanan aracın camı patlamış, bezi kül olmuştur
+            if (a.wreck && !a.moto && (role == 2 || role == 7)) continue
+            var soft = false
+            if (role < 3 || role >= 7 && !a.moto) setModel(carBody, vp)
             else {
                 // Arabanın tekerleri yerde kalır, motosikletinkiler gövdeyle yatar
                 System.arraycopy(if (a.moto) carBody else carBase, 0, carPart, 0, 16)
@@ -2909,22 +2981,57 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     Matrix.translateM(carPart, 0, 0f, -1.0f, -0.415f)
                 }
                 if (role < 7) {
-                    val front = role >= 5
-                    val cx = if (a.moto) 0f else if (role % 2 == 1) -x[0] else x[0]
-                    val cz = if (front) x[3] else x[2]
-                    // Buggy'nin ön tekeri arkadakinden küçüktür
-                    val cy = if (a.kind == 5) (if (front) 0.33f else 0.36f) else x[1]
-                    Matrix.translateM(carPart, 0, cx, cy, cz)
+                    val i = role - 3
+                    if (a.lost shr i and 1 == 1) continue
+                    val front = i >= 2
+                    val cx = -a.aside(i)
+                    val cy = a.rad(i)
+                    val cz = a.ahead(i)
+                    val d = sag(a, i)
+                    soft = d > 0f
+                    Matrix.translateM(carPart, 0, cx, if (a.moto) cy else cy - d, cz)
                     if (front && !a.moto) Matrix.rotateM(carPart, 0, turn, 0f, 1f, 0f)
                     Matrix.rotateM(carPart, 0, spin, 1f, 0f, 0f)
                     Matrix.translateM(carPart, 0, -cx, -cy, -cz)
+                    if (soft) flatten(a.y)
                 }
                 setModel(carPart, vp)
             }
             bindTexVbo(p.vbo)
             GLES20.glUniform1f(uMatU, 18f)
-            if (role == 1 && a.kind > 4) { val q = PAINT[a.paint.coerceIn(0, 4)]; GLES20.glUniform4f(uTint, q[0], q[1], q[2], 1f) } else GLES20.glUniform4f(uTint, 0.95f, 0.95f, 0.95f, 1f)
+            val g = gloss(a, role)
+            if (role == 1 && a.kind > 4 && !a.wreck) { val q = PAINT[a.paint.coerceIn(0, 4)]; GLES20.glUniform4f(uTint, q[0], q[1], q[2], g) } else GLES20.glUniform4f(uTint, 0.95f, 0.95f, 0.95f, g)
             drawModelPart(p, lod)
+            if (soft) GLES20.glUniform4f(uEz, 0f, 0f, 0f, 0f)
+        }
+        if (a.kind < 4) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, wheelModel.tex)
+            for (i in 0..3) if (a.lost shr i and 1 == 0) drawWheel(a.kind, i, turn, spin, sag(a, i), if (a.wreck) -1f else 0.05f, lod)
+        }
+        bindVbo(cubeVbo)
+    }
+
+    /** Patlayan araçtan kopan tekerler. */
+    private fun drawShards() {
+        for (s in game.shards) {
+            if (!inView(s.x, s.y + 0.3f, s.z, 0.6f) || tooFar(s.x, s.z, 80f)) continue
+            val own = s.kind > 3
+            val m = if (s.kind == 4) motorModel else if (own) propModels[s.kind - 1] else wheelModel
+            val p = (if (own) m.parts.firstOrNull { it.mat / 10 == s.wheel + 3 } else m.parts[s.kind]) ?: continue
+            Matrix.setIdentityM(carPart, 0)
+            val e = smooth(s.lie)
+            Matrix.translateM(carPart, 0, s.x, s.y + s.r * (1f - e) + 0.11f * e, s.z)
+            Matrix.rotateM(carPart, 0, 180f - s.yaw * 57.3f, 0f, 1f, 0f)
+            Matrix.rotateM(carPart, 0, e * 88f, 0f, 0f, 1f)
+            Matrix.rotateM(carPart, 0, (s.spin * 57.3f) % 360f, 1f, 0f, 0f)
+            if (own) Matrix.translateM(carPart, 0, if (s.kind == 4) 0f else if (s.wheel % 2 == 0) Arac.TRACK[s.kind] else -Arac.TRACK[s.kind], -s.r, if (s.wheel >= 2) -Arac.FRONT[s.kind] else -Arac.REAR[s.kind])
+            setModel(carPart, vp)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, m.tex)
+            bindTexVbo(p.vbo)
+            GLES20.glUniform1f(uMatU, 18f)
+            GLES20.glUniform4f(uTint, 0.95f, 0.95f, 0.95f, -1f)
+            drawModelPart(p, 1)
         }
         bindVbo(cubeVbo)
     }
@@ -3062,6 +3169,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     best = d
                     x = f.x + sin(f.yaw) * 0.8f; y = f.eyeY - 0.05f; z = f.z - cos(f.yaw) * 0.8f
                     k = 1.3f * (f.flash / 0.06f).coerceIn(0f, 1f); fall = 0.55f
+                }
+                // Yanan araç çevresini titrek turuncu aydınlatır
+                if (k == 0f) for (a in game.cars) {
+                    if (!(a.wreck && a.burnT > 0f || !a.wreck && a.health < Arac.BURN)) continue
+                    val dx = a.x - eye[0]
+                    val dz = a.z - eye[2]
+                    val d = dx * dx + dz * dz
+                    if (d >= best * 4f) continue
+                    best = d / 4f
+                    val t = System.nanoTime() / 1000000L % 100000L * 0.001f
+                    x = a.x; y = a.y + 1.5f; z = a.z
+                    k = (1.15f + 0.22f * sin(t * 13f) + 0.16f * sin(t * 29f + 1f)) * (if (a.wreck) min(1f, a.burnT / 8f) else 0.6f); fall = 0.14f
                 }
             }
         }
