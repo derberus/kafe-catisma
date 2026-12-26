@@ -486,6 +486,8 @@ class Drop(val w: Weapon, var x: Float, var y: Float, var z: Float, var yaw: Flo
     var side = 90f
     var spin = 0f
     var rest = false
+    /** Paraşüt adasında evin içinde duran silah. */
+    var house = false
     /** Üstündeki dürbün (-1: yok). */
     var optic = -1
     /** Ağdaki numarası ve son bildirilen mermisi. */
@@ -663,9 +665,13 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         const val TP_UP = 0.30f
         /** Köşeden eğilince başın yana kayması. */
         const val PEEK = 0.44f
-        /** Mermi bu kadarını atıldığı anda alır; ötesini kendi hızıyla uçar. */
-        const val LEG = 60f
+        /** Mermi bu kadarını atıldığı anda alır; ötesini kendi hızıyla uçar: koşan uzak hedefin biraz önüne sıkılır. */
+        const val LEG = 32f
         const val BULLET_FAR = 450f
+        /** Paraşüt türünde inilen silahlar ve evlerde bulunanlar. */
+        private val KIT_NEAR = intArrayOf(1, 21, 1, 21, 22, 23)
+        private val KIT_FAR = intArrayOf(4, 24)
+        private val HOUSE_GUNS = intArrayOf(20, 22, 21, 23, 24, 2, 3, 8, 9, 6)
         /** Sürünme hızı (m/sn; araclar/surunme.py HIZ, Renderer.GAIT_V). */
         const val CRAWL = 0.95f
         const val TP_SIDE = 0.58f
@@ -696,7 +702,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         private val RACK_HM9 = floatArrayOf(0.30f, 0.62f)
         private val RACK_PM12 = floatArrayOf(0.40f, 0.76f)
         private val RACK_KARTAL = floatArrayOf(0.25f, 0.55f)
-        fun rackEv(w: Weapon) = if (w.scope) RACK_KARTAL else if (w.pellets > 1) RACK_PM12 else if (w.id == 1) RACK_HM9 else RACK
+        fun rackEv(w: Weapon) = if (w.scope) RACK_KARTAL else if (w.pellets > 1) RACK_PM12 else if (w.like == 1) RACK_HM9 else RACK
         const val FLASH_R = 17f
 
         // Telsiz konuşmaları
@@ -1324,7 +1330,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     fun buy(i: Int) {
         if (!canBuy) return
         val w = Weapons.byId(i) ?: return
-        if (w.slot == 2) return
+        if (w.slot == 2 || w.wild) return
         if (mode == PISTOL && w.slot != 0) { showMsg("Bu türde yalnız tabanca var"); return }
         if (w === player.side || player.primary === w) {
             player.slot = w.slot
@@ -1438,6 +1444,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (streakT > 0f) { streakT -= dt; if (streakT <= 0f) streak = 0 }
         updateDrops(dt)
         findDrop()
+        if (mode == DROP && phase == LIVE && nm != 2) { houseT -= dt; if (houseT <= 0f) { houseT = 30f; stockHouses(false) } }
         indoorT -= dt
         if (indoorT <= 0f && phase != MENU) { indoorT = 0.3f; feelRoom() }
         painT -= dt
@@ -2006,7 +2013,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     // ---- Dürbünler ----
 
     /** Oyuncunun silah türlerine taktığı dürbünler (paraşüt dışındaki türler; HudView kaydeder). */
-    val myOptic = IntArray(20) { i -> Weapons.byId(i)?.let { Weapons.stockOptic(it) } ?: -1 }
+    val myOptic = IntArray(25) { i -> Weapons.byId(i)?.let { Weapons.stockOptic(it) } ?: -1 }
     /** Paraşüt türünde çantadaki dürbün sayıları. */
     val optics = IntArray(6)
     var onOptic: (Int, Int) -> Unit = { _, _ -> }
@@ -2675,7 +2682,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                     if (vol > 0f) when (f.reloadStage) { 5 -> sounds.rackBack(1.05f, vol); 6 -> sounds.slideForward(1.05f, vol); else -> sounds.magIn(1.35f, vol) }
                 }
             } else {
-                val ev = reloadEv(w.id)
+                val ev = reloadEv(w.like)
                 val f0 = frac - dt / w.reload
                 fun at(k: Int) = ev[k] > f0 && ev[k] <= frac
                 if (vol > 0f) {
@@ -3659,12 +3666,20 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             it.side = if (Random.nextBoolean()) 88f else -88f
         if (nm == 2) { net.send(Net.pack(Net.DROP_REQ) { o -> putDrop(o, it) }); return }
         drops.add(it)
-        if (drops.size > (if (mode == SURVIVE) 900 else 16)) drops.removeAt(0)
+        trimDrops()
+    }
+
+    private fun trimDrops() {
+        if (drops.size <= (if (mode == SURVIVE) 900 else if (mode == DROP) 44 else 16)) return
+        // Önce ölenlerden kalanlar gider, evlerdeki silahlar yerinde kalır
+        val i = drops.indexOfFirst { !it.house }
+        drops.removeAt(if (i >= 0) i else 0)
     }
 
     /** Yakındaki silahlardan oyuncunun baktığına en yakın olanı bulur. */
     private fun findDrop() {
         if (mode == SURVIVE && phase == LIVE) { lookAround(); return }
+        if (mode == DROP) { val p = player; nearGap = if (phase == LIVE && p.alive && p.air == 0 && p.landT <= 0f && p.onGround && !input.prone && p.prone < 0.1f) gapAhead(p) else null }
         if (around.isNotEmpty()) around = emptyList()
         val p = player
         var best: Drop? = null
@@ -3990,7 +4005,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private fun eject(f: Fighter) {
         if (f !== player && earDist(f.x, f.z) > 16f) return
         val w = f.weapon
-        val kind = if (w.pellets > 1) 2 else if (w.scope) 3 else if (w.id == 2 || w.id == 8 || w.id == 9) 1 else 0
+        val kind = if (w.pellets > 1) 2 else if (w.scope) 3 else if (w.like == 2 || w.id == 8 || w.id == 9) 1 else 0
         val yaw = f.yaw
         val fx = sin(yaw)
         val fz = -cos(yaw)
@@ -4328,10 +4343,42 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         marks[4].show = false
     }
 
-    /** Herkese aynı takım: hafif makineli, keskin nişancı, bir el bombası ve sağlık malzemesi. */
+    /** Paraşüt adasındaki evlerin içi: pencerelerin iç yanındaki boş yerler. */
+    private val indoorSpots: List<FloatArray> by lazy {
+        val l = ArrayList<FloatArray>()
+        for (g in world.gaps) for (s in floatArrayOf(-1.15f, 1.15f)) {
+            val x = if (g.alongZ) g.x + s else g.x
+            val z = if (g.alongZ) g.z else g.z + s
+            if (world.openSky(x, z, 0.3f) || world.blocked(x, z, 0.35f, 0.15f, 1f)) continue
+            if (l.none { dist(it[0], it[1], x, z) < 1.6f }) l.add(floatArrayOf(x, z))
+        }
+        l
+    }
+    private var houseT = 0f
+    /** Deneme için: paraşütte herkes HM-9 ve Kartal ile iner. */
+    var sameKit = false
+
+    /** Evlere silah koyar; alınanın yerine bir süre sonra yenisi gelir. */
+    private fun stockHouses(first: Boolean) {
+        val p = indoorSpots
+        for (i in p.indices) {
+            if (!first && (drops.any { it.house && dist(it.x, it.z, p[i][0], p[i][1]) < 1.2f } || fighters.any { it.alive && dist(it.x, it.z, p[i][0], p[i][1]) < 14f })) continue
+            val w = Weapons.byId(HOUSE_GUNS[(i + Random.nextInt(3)) % HOUSE_GUNS.size])!!
+            val d = Drop(w, p[i][0], 0.06f, p[i][1], Random.nextFloat() * 360f, w.mag, w.mag * 2)
+            d.y = world.groundAt(d.x, d.z, 0.05f, 0.3f)
+            d.side = if (Random.nextBoolean()) 88f else -88f
+            d.roll = d.side
+            d.rest = true
+            d.house = true
+            d.optic = Weapons.stockOptic(w)
+            drops.add(d)
+        }
+    }
+
+    /** Herkese denk bir takım: yakın için seri bir silah, uzak için keskin nişancı, bir el bombası ve sağlık malzemesi. */
     private fun kit(f: Fighter) {
-        f.sidearm = Weapons.byId(1)
-        f.primary = Weapons.byId(4)
+        f.sidearm = Weapons.byId(if (sameKit) 1 else KIT_NEAR.random())
+        f.primary = Weapons.byId(if (sameKit) 4 else KIT_FAR.random())
         f.refill()
         f.slot = 0
         f.nades.fill(0)
@@ -4348,6 +4395,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun startDrop() {
+        if (mode == DROP && nm != 2) { stockHouses(true); houseT = 45f }
         lift.speed = world.planeV
         lift.y = world.planeY
         lift.launch(world.cx, world.cz, Random.nextFloat() * 6.2832f, world.edge + 8f, world.edge + 160f)
@@ -5026,7 +5074,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             val d = if (fight) dist(b.x, b.z, s.lastX, s.lastZ) else 15f
             val gold = if (b.primary?.gold == true) 1 else if (b.side.gold) 0 else -1
             val far = b.primary?.scope == true && d > 28f
-            val w = if (gold >= 0 && !(far && b.side.id == 3)) gold else if (far) 1 else if (b.primary?.scope == true) 0 else 1
+            val w = if (gold >= 0 && !(far && b.side.like == 3)) gold else if (far) 1 else if (b.primary?.scope == true) 0 else 1
             if (b.slot != w) select(b, w)
         }
         s.dangerT -= dt
@@ -5184,9 +5232,19 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     private fun startSurvive() {
-        // Eşyalar
-        for (p in world.loot) {
-            val k = Hayatta.pick(p[3].toInt())
+        // Eşyalar: her evde en az bir silah vardır, büyük yapılarda iki (yerler ev ev sıralıdır)
+        val loot = world.loot
+        val sure = BooleanArray(loot.size)
+        var a = 0
+        while (a < loot.size) {
+            var b = a + 1
+            while (b < loot.size && dist(loot[b][0], loot[b][2], loot[b - 1][0], loot[b - 1][2]) < 9f) b++
+            val n = b - a
+            if (n >= 3) { val i = a + Random.nextInt(n); sure[i] = true; if (n >= 10) sure[a + (i - a + n / 2) % n] = true }
+            a = b
+        }
+        for ((i, p) in loot.withIndex()) {
+            val k = if (sure[i]) 100 else Hayatta.pick(p[3].toInt())
             if (k < 0) continue
             if (k == 100) {
                 val w = Hayatta.gun(p[3] > 1.5f)
@@ -5943,7 +6001,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     }
 
     /** Silahın bot için değeri. */
-    private fun worth(w: Weapon?) = when (w?.id) { null, 17 -> 0; 0 -> 1; 6 -> 2; 7 -> 3; 3 -> 4; 1 -> 5; 8 -> 7; 9 -> 7; 4 -> 7; 2 -> 8; else -> 0 } + (if (w?.gold == true) 4 else 0)
+    private fun worth(w: Weapon?) = when (w?.id) { null, 17 -> 0; 0 -> 1; 6, 20 -> 2; 7 -> 3; 3 -> 4; 1, 23 -> 5; 21 -> 6; 8 -> 7; 9 -> 7; 4 -> 7; 2, 24 -> 8; 22 -> 9; else -> 0 } + (if (w?.gold == true) 4 else 0)
 
     private fun loaded(b: Fighter, s: Int): Boolean = (if (s == 1) b.primary else b.sidearm) != null && b.mag[s] + b.reserve[s] > 0
 
@@ -6756,7 +6814,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 drops.remove(g)
                 net.sendTo(m.from, Net.pack(Net.GIVE) { o -> o.writeByte(NetState.code(g.w)); o.writeShort(g.mag); o.writeShort(g.reserve); o.writeByte(g.optic) })
             }
-            Net.DROP_REQ -> readDrop(d)?.let { it.id = 0; drops.add(it); if (drops.size > 16) drops.removeAt(0) }
+            Net.DROP_REQ -> readDrop(d)?.let { it.id = 0; drops.add(it); trimDrops() }
             Net.DROP_SET -> { val id = d.readInt(); drops.firstOrNull { it.id == id }?.let { it.mag = d.readShort().toInt(); it.reserve = d.readShort().toInt() } }
             Net.HEALED -> { val k = d.readUnsignedByte(); if (k in 0..2 && f.alive) cured(f, k) }
             Net.CRATE_REQ -> openCrate(f)

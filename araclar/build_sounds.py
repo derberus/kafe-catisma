@@ -55,6 +55,12 @@ for k in (1, 2):
     save(f's_mk10_{k}', shot(j('UMP', ['UMP-1.ogg', 'UMP-2.ogg'][k - 1]), j('Mp5', f'Mp5_Reflection_Ext_Base_0{1 + k % 2}.ogg'), j('9mm', f'9mm_Ext_Close-00{k + 2}.ogg'), 0.5, gr=0.3, gc=0.45, low=0.45, bp=1.12, fade=0.2))
     save(f's_kt21_{k}', shot(j('g36c', f'g36c_fire_0{k}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer01-{k + 1}.ogg'), j('556', f'556_Ext_Close-00{k + 1}.ogg'), 0.75, gr=0.45, gc=0.35, low=0.4, bp=0.94, fade=0.3))
     save(f's_md14_{k}', shot(j('m14', f'm14_fire_0{k + 3}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer03-{k}.ogg'), j('762', f'762_Ext_Close-00{k + 1}.ogg'), 1.1, gr=0.55, gc=0.4, low=0.6, bp=0.92, drive=1.4, fade=0.4))
+    # Yeni silahlar: ZK-17, SM-12, KR-7, SP-8, Kuzgun
+    save(f's_zk17_{k}', shot(j('M9', f'M9-{k + 1}.ogg'), j('Glock', f'Glock-{k}.ogg'), j('9mm', f'9mm_Ext_Close-00{k + 1}.ogg'), 0.8, gr=0.35, gc=0.6, low=0.25, bp=1.14, fade=0.3))
+    save(f's_sm12_{k}', shot(j('UMP', ['UMP-2.ogg', 'UMP-1.ogg'][k - 1]), j('M9', f'M9-ExteriorReflectionLayer01-{k}.ogg'), j('Mp5', f'mp5_punch_02_0{k}.ogg'), 0.6, gr=0.35, gc=0.4, low=0.6, bp=0.88, drive=1.4, fade=0.25))
+    save(f's_kr7_{k}', shot(j('HK416', f'HK416-{k + 1}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer03-{k}.ogg'), j('762', f'762_Ext_Close-00{k + 1}.ogg'), 0.8, gr=0.5, gc=0.45, low=0.6, bp=0.88, drive=1.45, fade=0.3))
+    save(f's_sp8_{k}', shot(j('m14', f'm14_fire_0{k}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer01-{k + 1}.ogg'), j('762', f'762_Ext_Close-00{k}.ogg'), 1.2, gr=0.5, gc=0.6, low=0.95, bp=0.60, rp=0.75, drive=1.7, fade=0.4))
+    save(f's_kuzgun_{k}', shot(j('m14', f'm14_fire_0{k + 2}.ogg'), j('HK416', f'HK416-ExteriorReflectionLayer03-{k}.ogg'), j('762', f'762_Ext_Close-00{k + 2}.ogg'), 1.8, gr=0.8, gc=0.6, low=0.9, bp=0.74, rp=0.62, drive=1.8, fade=0.8))
 def gurultu(n, seed): return np.random.default_rng(seed).normal(0, 1, int(n * SR))
 # Bıçak: havayı kesen hışırtı; isabette kumaş ve et sesi. Tamamı hesapla üretilir.
 for k in (1, 2):

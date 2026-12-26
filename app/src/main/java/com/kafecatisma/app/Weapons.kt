@@ -1,7 +1,7 @@
 package com.kafecatisma.app
 
 /**
- * Silah özellikleri. sound: 0 tabanca, 1 makineli, 2 piyade tüfeği, 3 pompalı, 4 keskin nişancı, 5 TK-9, 6 MK-10, 7 KT-21, 8 MD-14.
+ * Silah özellikleri. sound: 0 tabanca, 1 makineli, 2 piyade tüfeği, 3 pompalı, 4 keskin nişancı, 5 TK-9, 6 MK-10, 7 KT-21, 8 MD-14, 9-13 yeni silahlar.
  * id: el tutuşunun ve simgenin numarası (araclar/handpose.py); 5 el bombasına ayrılmıştır.
  * spread/moveSpread: derece cinsinden sapma (durunca / koşunca eklenen). kick: her atışta namlunun kalkması (derece).
  * slot: 0 tabanca (yedek), 1 ana silah, 2 bıçak. zoomFov: nişan alınca görüş açısı.
@@ -29,18 +29,27 @@ class Weapon(
     val slot: Int,
     val range: Float,
     /** Yardım sandığından çıkan altın silah. */
-    val gold: Boolean = false
-)
+    val gold: Boolean = false,
+    /** Elleri, kurması, doldurması ve sırttaki yeri bu silahınkiyle aynıdır. */
+    val like: Int = id
+) {
+    /** Yalnız paraşüt ve hayatta kalma türlerinde bulunur, satılmaz. */
+    val wild get() = id >= Weapons.WILD
+    /** Modeli ve ölçüleri tabloda kaçıncı sırada (Renderer). */
+    val row get() = if (wild) id - Weapons.WILD + 11 else id
+}
 
 object Weapons {
+    /** Yeni silahların ilk numarası (araclar/build_yenisilah.py). */
+    const val WILD = 20
     // Dürbünler: 0 kırmızı nokta (1x), 1: 2x, 2: 3x, 3: 4x, 4: 6x, 5: 8x; -1: yok
     val ZOOM = intArrayOf(1, 2, 3, 4, 6, 8)
     /** Dürbünde camın çapı, ekranın yüksekliğine oranla: çevresinde dürbünün kendisi ve ortalık görünür. */
     val LENS = floatArrayOf(0f, 0.47f, 0.48f, 0.62f, 0.65f, 0.67f)
     /** Silaha takılabilen en güçlü dürbün: tabancaya yalnız 1x, makinelilere en çok 6x, tek tek atan uzun tüfeklere hepsi. */
-    fun maxOptic(w: Weapon) = if (w.slot == 0) 0 else if (w.slot > 1) -1 else if (w.id == 4 || w.id == 9) 5 else 4
+    fun maxOptic(w: Weapon) = if (w.slot == 0) 0 else if (w.slot > 1) -1 else if (w.like == 4 || w.id == 9) 5 else 4
     /** Silahla birlikte gelen dürbün. */
-    fun stockOptic(w: Weapon) = if (w.id == 4) 3 else if (w.id == 8) 0 else -1
+    fun stockOptic(w: Weapon) = if (w.like == 4) 3 else if (w.id == 8) 0 else -1
     val all = arrayOf(
         Weapon(0, "P-9", "Tabanca. Her roundda bedava.", 0, 0, 27f, 3.8f, 12, 36, 0.16f, false,
             0.7f, 2.2f, 1.8f, 1.7f, 1, 55f, false, 1f, 0, 40f),
@@ -61,7 +70,17 @@ object Weapons {
         Weapon(9, "MD-14", "Tek tek atar. Uzakta çok isabetli.", 8, 3300, 52f, 2.6f, 20, 60, 0.21f, false,
             0.4f, 4.5f, 2.3f, 2.7f, 1, 34f, false, 0.9f, 1, 110f),
         Weapon(10, "Bıçak", "Sessiz ve hızlı. Arkadan tek vuruş.", 0, 0, 55f, 1f, 1, 0, 0.5f, true,
-            0f, 0f, 0f, 1f, 1, 72f, false, 1.1f, 2, 2f)
+            0f, 0f, 0f, 1f, 1, 72f, false, 1.1f, 2, 2f),
+        Weapon(20, "ZK-17", "Yeni tabanca. 17 mermi, çabuk ve isabetli.", 9, 0, 31f, 3.6f, 17, 51, 0.135f, false,
+            0.55f, 1.9f, 1.5f, 1.55f, 1, 52f, false, 1f, 0, 45f, like = 0),
+        Weapon(21, "SM-12", "Yeni hafif makineli. Sert vurur, az sallanır.", 10, 0, 26f, 3.3f, 35, 105, 0.088f, true,
+            1.1f, 2.0f, 0.72f, 2.2f, 1, 48f, false, 0.97f, 1, 38f, like = 1),
+        Weapon(22, "KR-7", "Yeni piyade tüfeği. Ağır atar, güçlü vurur.", 11, 0, 38f, 3.8f, 30, 90, 0.118f, true,
+            0.38f, 3.4f, 1.1f, 2.45f, 1, 42f, false, 0.92f, 1, 90f, like = 2),
+        Weapon(23, "SP-8", "Yeni pompalı. 8 fişek, saçması daha toplu.", 12, 0, 17f, 1.8f, 8, 32, 0.76f, false,
+            3.5f, 1.4f, 4.4f, 3.1f, 9, 52f, false, 0.94f, 1, 18f, like = 3),
+        Weapon(24, "Kuzgun", "Yeni ağır keskin nişancı. Zırhı deler geçer.", 13, 0, 140f, 2.5f, 5, 20, 1.55f, false,
+            7f, 6.5f, 6.2f, 3.3f, 1, 18f, true, 0.82f, 1, 150f, like = 4)
     )
     /** Yardım sandığının silahları: aynı modelin altın kaplama ve daha güçlü hâli. */
     val gold = arrayOf(
@@ -75,11 +94,12 @@ object Weapons {
             4f, 1.2f, 3.4f, 2.8f, 8, 55f, false, 0.98f, 1, 18f, true)
     )
     /** Merminin hızı (m/sn), silah numarasına göre: tabanca ve makineli yavaş, tüfekler hızlı. */
-    private val SPEED = floatArrayOf(260f, 300f, 500f, 260f, 640f, 260f, 260f, 270f, 470f, 560f)
-    const val DROP_G = 9.8f
-    fun muzzle(w: Weapon) = SPEED[w.id.coerceIn(0, 9)]
+    private val SPEED = floatArrayOf(208f, 240f, 400f, 208f, 512f, 208f, 208f, 216f, 376f, 448f, 208f, 215f, 235f, 410f, 208f, 560f)
+    /** Yerçekimi, yavaşlayan mermi eskisi kadar düşsün diye azaltılmıştır: uzakta yalnız önüne nişan almak gerekir. */
+    const val DROP_G = 6.3f
+    fun muzzle(w: Weapon) = SPEED[w.row.coerceIn(0, 15)]
     /** Nişangâhın ayarlandığı uzaklık: mermi buradan geçerken tam ortadadır, ötesinde aşağı iner. */
-    fun zero(w: Weapon) = if (w.id == 2 || w.id == 4 || w.id == 8 || w.id == 9) 100f else 50f
+    fun zero(w: Weapon) = if (w.like == 2 || w.like == 4 || w.id == 8 || w.id == 9) 100f else 50f
     /** Namlunun nişan çizgisinden yukarı bakması (radyan). */
     fun rise(w: Weapon): Float { val v = muzzle(w); return DROP_G * zero(w) / (2f * v * v) }
     /** d metrede merminin nişan noktasının kaç radyan altında kaldığı (eksiyse üstünde). */

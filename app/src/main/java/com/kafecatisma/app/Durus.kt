@@ -67,7 +67,7 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         if (sw) twist(f)
         var loose = 0f
         if (f.carry > 0.002f) {
-            val short = shown.id == 0 || shown.id == 6 || shown.id == 7
+            val short = shown.like == 0 || shown.id == 6 || shown.id == 7
             val u = smooth(((f.runK - 0.35f) / 0.65f).coerceIn(0f, 1f))
             put(if (short) LOW else PORT)
             // Koşarken silah karın hizasına kalkar; gövde öne yattıkça namlu yere sarkmaz, yatay kalır
@@ -109,8 +109,8 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             val k = smooth((q / 0.18f).coerceIn(0f, 1f)) * (1f - smooth(((q - 0.72f) / 0.28f).coerceIn(0f, 1f)))
             val pull = 0.13f * (ramp(q, ev[0] - 0.13f, ev[0]) - ramp(q, ev[1], ev[1] + 0.05f))
             boltZ = min(pull, 0.09f)
-            if (w.id == 3) soldier.slideL = boltZ
-            else { val h = KOL[w.id]; if (h != null) aimAt(if (h[0] > 0f) soldier.grabR else soldier.grabL, h[0], h[1], h[2] + boltZ, k) }
+            if (w.like == 3) soldier.slideL = boltZ
+            else { val h = KOL[w.like]; if (h != null) aimAt(if (h[0] > 0f) soldier.grabR else soldier.grabL, h[0], h[1], h[2] + boltZ, k) }
             fast = 30f
         } else if (f.pumping && f.reloadT <= 0f && f.slot < 2) {
             // Atıştan sonra kurma: pompada sol el kundağı çeker, Kartal'da sağ el kolu geri alıp iter (anlar: Game.tickWeapon)
@@ -509,7 +509,7 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             floatArrayOf(0.45f, -0.36f, 1.24f, -0.06f, -52f, 58f, 0f),
             floatArrayOf(0.50f, 0.32f, 1.12f, -0.12f, -60f, 0f, 0f))
 
-        fun isLong(w: Weapon) = w.slot < 2 && w.id != 0 && w.id != 6
+        fun isLong(w: Weapon) = w.slot < 2 && w.like != 0 && w.id != 6
         fun sideOf(f: Fighter, w: Weapon) = if (!isLong(w)) HIP else if (w === f.primary || w !== f.side && f.slot == 0) RIGHT else LEFT
 
         /** Yer * Rz * Ry * Rx (derece). */

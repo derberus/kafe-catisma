@@ -73,7 +73,12 @@ class Sounds(context: Context) {
         intArrayOf(pool.load(context, R.raw.s_tk9_1, 1), pool.load(context, R.raw.s_tk9_2, 1)),
         intArrayOf(pool.load(context, R.raw.s_mk10_1, 1), pool.load(context, R.raw.s_mk10_2, 1)),
         intArrayOf(pool.load(context, R.raw.s_kt21_1, 1), pool.load(context, R.raw.s_kt21_2, 1)),
-        intArrayOf(pool.load(context, R.raw.s_md14_1, 1), pool.load(context, R.raw.s_md14_2, 1))
+        intArrayOf(pool.load(context, R.raw.s_md14_1, 1), pool.load(context, R.raw.s_md14_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_zk17_1, 1), pool.load(context, R.raw.s_zk17_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_sm12_1, 1), pool.load(context, R.raw.s_sm12_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_kr7_1, 1), pool.load(context, R.raw.s_kr7_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_sp8_1, 1), pool.load(context, R.raw.s_sp8_2, 1)),
+        intArrayOf(pool.load(context, R.raw.s_kuzgun_1, 1), pool.load(context, R.raw.s_kuzgun_2, 1))
     )
     private val knifeIds = intArrayOf(pool.load(context, R.raw.s_bicak_1, 1), pool.load(context, R.raw.s_bicak_2, 1))
     private val knifeHitId = pool.load(context, R.raw.s_bicak_et, 1)
@@ -86,7 +91,7 @@ class Sounds(context: Context) {
         pool.load(context, R.raw.s_rifle_far, 1),
         pool.load(context, R.raw.s_shotgun_far, 1),
         pool.load(context, R.raw.s_sniper_far, 1)
-    ).let { it + intArrayOf(it[0], it[1], it[2], it[4]) }
+    ).let { it + intArrayOf(it[0], it[1], it[2], it[4], it[0], it[1], it[2], it[3], it[4]) }
     // Gerçek insan sesleri, İngilizce (Kenney, CC0; araclar/kenney_ses.py)
     private val voiceIds: Array<IntArray> = arrayOf(
         // 0 vurdum, 1 vuruldum, 2 yardım, 3 bomba
@@ -388,7 +393,7 @@ class Sounds(context: Context) {
         val gap = if (indoor > 0.5f) 170L else 330L
         if (now - tailAt in 0L until gap) return
         tailAt = now
-        val heavy = if (kind == 2 || kind == 3 || kind == 4 || kind == 7 || kind == 8) 1 else 0
+        val heavy = if (kind == 2 || kind == 3 || kind == 4 || kind == 7 || kind == 8 || kind >= 11) 1 else 0
         val v = volume.coerceAtMost(1f) * (if (indoor > 0.5f) 0.62f else 0.4f)
         pool.play((if (indoor > 0.5f) roomTail else openTail)[heavy], v, v, 1, 0, 0.95f + Random.nextFloat() * 0.1f)
     }

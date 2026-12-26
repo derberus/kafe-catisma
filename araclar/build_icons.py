@@ -16,7 +16,7 @@ def oku(yol):   # MDL1: düz köşe listesi, MDL2: sıralı (yakın hâl)
             m, c, n0, n1, n2 = struct.unpack_from('<5i', b, o); o += 20; V = np.frombuffer(b, '<f4', c * 8, o).reshape(-1, 8); o += c * 32
             T.append(V[np.frombuffer(b, '<u2', n0, o)].reshape(-1, 3, 8)); o += (n0 + n1 + n2) * 2
     return np.concatenate(T)
-for i, n in ((0, 'm1911'), (1, 'mp5'), (2, 'ak47'), (3, 'pm12'), (4, 'm700'), (6, 'tec9'), (7, 'mac10'), (8, 'bullpup'), (9, 'm14'), (10, 'bicak'), (11, 'sis'), (12, 'flas')):
+for i, n in ((0, 'm1911'), (1, 'mp5'), (2, 'ak47'), (3, 'pm12'), (4, 'm700'), (6, 'tec9'), (7, 'mac10'), (8, 'bullpup'), (9, 'm14'), (10, 'bicak'), (11, 'sis'), (12, 'flas'), (20, 'zk17'), (21, 'sm12'), (22, 'kr7'), (23, 'sp8'), (24, 'kuzgun')):
     T = oku(f'{A}/models/{n}.mdl').copy()
     if i == 10:   # bıçak: ucu sağa bakacak biçimde yatırılır, namlunun geniş yüzü görünür
         c, s = math.cos(math.radians(125)), math.sin(math.radians(125)); X, Z = c * T[:, :, 0] - s * T[:, :, 2], s * T[:, :, 0] + c * T[:, :, 2]; Y = T[:, :, 1].copy(); T[:, :, 0], T[:, :, 1], T[:, :, 2] = X, Z, -Y

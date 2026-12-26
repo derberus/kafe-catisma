@@ -3,9 +3,10 @@
 # Sahne: {"klip","t","silah","bendE","bendD","aim","carry"(0..1),"run"(0..1),"sol"(düzeltme payı),"kam":[yaw,pitch,uzaklık],"bak":[x,y,z]}
 import sys, struct, json, math, numpy as np
 from math import sin, cos, radians
-SILAH = {0: 'm1911', 1: 'mp5', 2: 'ak47', 3: 'pm12', 4: 'm700', 6: 'tec9', 7: 'mac10', 8: 'bullpup', 9: 'm14'}
+SILAH = {0: 'm1911', 1: 'mp5', 2: 'ak47', 3: 'pm12', 4: 'm700', 6: 'tec9', 7: 'mac10', 8: 'bullpup', 9: 'm14', 20: 'zk17', 21: 'sm12', 22: 'kr7', 23: 'sp8', 24: 'kuzgun'}
 GY = {0: -.01, 1: -.045, 2: -.02, 3: -.03, 6: .015, 7: .03, 8: -.01, 9: -.01}; GZ = {0: .075, 1: .055, 2: .2, 3: .195, 4: .265, 6: .1, 7: .015, 8: .035, 9: .305}
-HOLD = {1: '_m', 8: '_m', 2: '_r', 9: '_r', 3: '_g', 4: '_s'}
+for _k in range(5): GY[20 + _k] = GY[_k]; GZ[20 + _k] = GZ[_k]
+HOLD = {21: '_m', 22: '_r', 23: '_g', 24: '_s', 1: '_m', 8: '_m', 2: '_r', 9: '_r', 3: '_g', 4: '_s'}
 def oku_skn(p):
     b = open(p, 'rb').read(); nv, nb, ni, nc = struct.unpack_from('<4i', b, 4); lod = struct.unpack_from('<3i', b, 20); gr = struct.unpack_from('<36i', b, 32); o = 176
     V = np.frombuffer(b, '<f4', nv * 19, o).reshape(nv, 19).astype(float); o += nv * 76; I = np.frombuffer(b, '<u2', ni, o).astype(int); o += ni * 2; K = {}
@@ -68,7 +69,7 @@ def durus(K, q):
     if be or bd or by: s.bend(be, bd, by)
     if q.get('aim'): s.aim(q['aim'])
     if q.get('carry'):
-        kisa = w in (0, 6, 7); r = q.get('run', 0.)
+        kisa = w in (0, 6, 7, 20); r = q.get('run', 0.)
         e = max(0, min(1, (r - .35) / .65)); e = e * e * (3 - 2 * e); lean = math.degrees(be)
         if kisa: c = LOW + (LRUN - LOW) * e; c[3] += lean * .6 * e
         else: c = PORT + (PRUN - PORT) * e; c[3] = 4 * (1 - e) + (-20 + lean) * e

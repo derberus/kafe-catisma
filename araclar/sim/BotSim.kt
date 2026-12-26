@@ -72,7 +72,7 @@ fun main(args: Array<String>) {
     if (args.isNotEmpty() && args[0] == "mod") { kariyer(); modKurallari(); modMaclari(); return }
     if (args.isNotEmpty() && args[0] == "hayat") { harita = World.KARAYEL; izgara(World(harita)); mermiVeEgilme(); hayatKurallari(); println("DBG hayat ${aractaOlum()}"); toplanma(); hayatMaclari(); return }
     if (args.isNotEmpty() && args[0] == "ag") { agOyunu(); return }
-    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
+    if (args.isNotEmpty() && args[0] == "hava") { harita = World.ADA; izgara(World(harita)); parasutYenilik(); havaKurallari(); ucuncuSahis(); (0 until 8).toList().parallelStream().forEach { havaKurallari() }; kitler(); inisler(); havaMaclari(); return }
     if (args.isNotEmpty()) { harita = args[0].toInt(); izgara(World(harita)); haritaDenetimi(); bombaKurallari(); bombaMaclari(); takim(); return }
     izgara(World())
     bomba()
@@ -696,7 +696,7 @@ private fun havaKurallari() {
     fun ok(b: Boolean, n: String) = println("DBG hava ${if (b) "tamam" else "HATA"}: $n")
     fun start(size: Int, seed: Int = 0): Game {
         val g = Game(Sounds()); g.teamSize = size
-        g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+        g.sameKit = true; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
         return g
     }
     fun hurt(g: Game, f: Fighter, d: Float, by: Fighter) { val m = Game::class.java.declaredMethods.first { it.name == "damage" }; m.isAccessible = true; m.invoke(g, f, d, by, false, false, 1f, 0f, 2, false) }
@@ -764,11 +764,35 @@ private fun havaKurallari() {
     ok(d2[0] > 12f && d2[1] < 40f && d2[2] < 0.05f, "karsiya bakip ileri: %.0f m asagi, %.0f m ileri".format(d2[1], d2[0]))
     var out = 0; val rd = Game::class.java.getDeclaredMethod("redrop", Fighter::class.java); rd.isAccessible = true; repeat(300) { rd.invoke(g, p); if (rad(p) > Hava.EJECT_R + 0.1f) out++ }; ok(out == 0, "300 yeniden dogus gazin disinda ($out)")
 }
+/** Paraşüt adası: pencereden geçme, evlerdeki silahlar, yeni silahların rastgele takımı ve uzakta öne nişan. */
+private fun parasutYenilik() {
+    val dt = 1f / 60f
+    fun ok(b: Boolean, n: String) = println("DBG yeni ${if (b) "tamam" else "HATA"}: $n")
+    val g = Game(Sounds()); g.teamSize = 4; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+    val p = g.player; val w = g.world
+    val ev = g.drops.count { it.house }; ok(ev >= 12 && g.drops.all { !it.house || !w.openSky(it.x, it.z, 0.05f) && it.y < 0.4f }, "evlerde $ev silah: ${g.drops.groupingBy { it.w.name }.eachCount()}")
+    ok(g.fighters.all { it.side.slot == 1 && it.primary!!.scope && it.mag[0] == it.side.mag }, "takimlar ${g.fighters.map { it.side.name + "+" + it.primary!!.name }}")
+    fun hold(n: Int) = repeat(n) { for (f in g.fighters) if (f !== p) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.hp = 100f; f.vy = 0f }; p.hp = 100f; p.air = 0; p.landT = 0f; g.phaseT = 600f; g.update(dt) }
+    var gecen = 0; var deneme = 0; val takilan = ArrayList<String>(); var gordu = 0
+    for ((i, q) in w.gaps.withIndex()) for (yon in intArrayOf(-1, 1)) {
+        p.x = q.x + (if (q.alongZ) yon * 0.7f else 0f); p.z = q.z + (if (q.alongZ) 0f else yon * 0.7f); p.y = w.groundAt(p.x, p.z, 0.25f, 0.6f); p.vx = 0f; p.vz = 0f; p.vy = 0f; p.crouch = 0f; g.input.crouch = false; g.input.prone = false
+        if (w.blocked(p.x, p.z, 0.3f, p.y + 0.4f, p.y + 1.7f)) { takilan.add("$i:$yon dolu"); continue }
+        deneme++; p.yaw = if (q.alongZ) (if (yon < 0) 1.5708f else -1.5708f) else (if (yon < 0) 3.1416f else 0f); hold(10); if (g.nearGap != null) gordu++
+        g.input.commands.add(Input.JUMP); hold(130)
+        val o = if (q.alongZ) p.x - q.x else p.z - q.z
+        if (o * yon < -0.4f && p.y < 0.4f) gecen++ else takilan.add("$i:$yon (%.1f,%.1f) %.2f y=%.1f".format(q.x, q.z, o * yon, p.y))
+    }
+    ok(gecen > deneme * 0.9f && gordu > deneme * 0.9f, "pencere $gecen/$deneme gordu=$gordu ${takilan.take(8)}")
+    // Uzakta koşan hedefe ne kadar öne sıkılır
+    for ((id, d) in listOf(22 to 60f, 22 to 100f, 22 to 200f, 24 to 200f, 21 to 80f)) { val a = Weapons.byId(id)!!; val t = maxOf(0f, d - 32f) / Weapons.muzzle(a); ok(t * 4.8f in 0.2f..3.2f, "${a.name} %.0f m: mermi %.2f sn gec varir, kosan adamin %.1f m onune".format(d, t, t * 4.8f)) }
+    // Alınan silahın yerine yenisi gelir
+    p.x = 6f; p.z = 6f; g.drops.removeAll { it.house }; repeat(3200) { hold(1); p.x = 80f; p.z = 20f }; ok(g.drops.count { it.house } >= 10, "evlere yeniden silah kondu ${g.drops.count { it.house }}")
+}
 /** 3. şahıs: mermi ekranın ortasındaki rakibe gider, duvar arkasından görülür, nişanda göze inilir, kamera duvara girmez; kask ve yelek. */
 private fun ucuncuSahis() {
     val dt = 1f / 60f
     fun ok(b: Boolean, n: String) = println("DBG sahis ${if (b) "tamam" else "HATA"}: $n")
-    val g = Game(Sounds()); g.teamSize = 1; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+    val g = Game(Sounds()); g.teamSize = 1; g.sameKit = true; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
     val p = g.player; val e = g.fighters[1]; val w = g.world; var px = 80f; var pz = 98f; var ex = 80f; var ez = 80f
     fun ang(a: Float, b: Float): Float { var d = a - b; while (d > 3.1416f) d -= 6.2832f; while (d < -3.1416f) d += 6.2832f; return d }
     fun step(sec: Float, hp: Boolean = true) { var t = 0f; while (t < sec) { g.phaseT = 500f; e.x = ex; e.z = ez; e.y = 0f; e.vx = 0f; e.vz = 0f; e.crouch = 0f; e.blindT = 1f; e.cooldown = 1f; e.nades.fill(0); e.protT = 0f; if (hp) { e.hp = 100f; e.vest = 0; e.helmet = 0; p.hp = 100f }; p.x = px; p.z = pz; p.vx = 0f; p.vz = 0f; p.regen = 0f; g.update(dt); t += dt } }
@@ -835,7 +859,7 @@ private fun ucuncuSahis() {
 private fun kitler() {
     val dt = 1f / 60f; val bad = java.util.Collections.synchronizedList(ArrayList<String>()); val died = java.util.concurrent.atomic.AtomicInteger()
     (0 until 60).toList().parallelStream().forEach { _ ->
-        val g = Game(Sounds()); g.teamSize = 4; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
+        val g = Game(Sounds()); g.teamSize = 4; g.sameKit = true; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(4) { g.update(dt) }
         fun calm(sec: Float) { var t = 0f; while (t < sec) { for (f in g.fighters) if (f.ai != null) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f }; g.update(dt); t += dt } }
         val p = g.player; var w = 0; while (p.air > 0 && w++ < 60) calm(1f); calm(2f)
         for (k in 0 until 4) {
@@ -853,7 +877,7 @@ private fun kitler() {
 private fun inisler() {
     val dt = 1f / 30f; val bad = java.util.Collections.synchronizedList(ArrayList<String>()); val n = java.util.concurrent.atomic.AtomicInteger(); val roof = java.util.concurrent.atomic.AtomicInteger(); val stay = java.util.concurrent.atomic.AtomicInteger()
     (0 until 40).toList().parallelStream().forEach { _ ->
-        val g = Game(Sounds()); g.teamSize = 4; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(3) { g.update(dt) }
+        val g = Game(Sounds()); g.teamSize = 4; g.sameKit = true; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_MED); repeat(3) { g.update(dt) }
         val was = HashMap<Fighter, Int>(); val at = HashMap<Fighter, FloatArray>(); val far = HashMap<Fighter, Float>(); val dead = HashMap<Fighter, Int>()
         repeat(1500) {
             for (f in g.fighters) { f.blindT = 1f; f.cooldown = 1f; if (f.alive) f.hp = 100f }; g.update(dt)
@@ -879,7 +903,7 @@ private fun havaMaclari() {
     val jobs = ArrayList<IntArray>(); for (s in 1..4) for (d in 0..2) jobs.add(intArrayOf(s, d))
     jobs.parallelStream().forEach { (size, diff) ->
         val g = Game(Sounds()); g.teamSize = size
-        g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY + diff); repeat(4) { g.update(dt) }
+        g.sameKit = true; g.input.commands.add(Input.MODE + Game.DROP); g.input.commands.add(Input.START_EASY + diff); repeat(4) { g.update(dt) }
         var t = 0f; var guard = 0; var stuck = 0; var samples = 0; var gas = 0f; var gasDead = 0; var heals = 0; var opened = 0; var crates = 0; var goldT = 0f; var far = 0f; var all = 0f; var roof = 0f; var first = -1f; var last: Crate? = null; var wasOpen = false; val heal = HashMap<Fighter, Boolean>(); val dead = HashMap<Fighter, Boolean>()
         val pos = HashMap<Fighter, FloatArray>(); val still = HashMap<String, Int>(); var contact = 0f; var maxQuiet = 0f; var quiet = 0f
         while (g.phase != Game.MATCH_END && guard++ < 30000) {

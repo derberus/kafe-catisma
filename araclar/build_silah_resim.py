@@ -28,6 +28,6 @@ def ciz(T, tx, altin):
     al = Image.fromarray(((zb > -1e8) * 255).astype('u1')); im = Image.fromarray((np.clip(C, 0, 1) ** .85 * 255).astype('u1'))
     kenar = al.filter(ImageFilter.MaxFilter(5)); g = Image.new('RGB', im.size, (196, 202, 210)); g.paste(im, (0, 0), al)   # ince açık kenar: koyu kutuda silah seçilsin
     o = Image.merge('RGBA', (*g.split(), kenar)); return o.resize((w // SS, h // SS), Image.LANCZOS)
-for i, n in ((0, 'm1911'), (1, 'mp5'), (2, 'ak47'), (3, 'pm12'), (4, 'm700'), (6, 'tec9'), (7, 'mac10'), (8, 'bullpup'), (9, 'm14')):
+for i, n in ((0, 'm1911'), (1, 'mp5'), (2, 'ak47'), (3, 'pm12'), (4, 'm700'), (6, 'tec9'), (7, 'mac10'), (8, 'bullpup'), (9, 'm14'), (20, 'zk17'), (21, 'sm12'), (22, 'kr7'), (23, 'sp8'), (24, 'kuzgun')):
     T = oku(f'{A}/models/{n}.mdl'); tx = np.asarray(Image.open(f'{A}/models/{n}.jpg').convert('RGB')) / 255.
     for a in (False, True) if i in (2, 3, 8, 9) else (False,): o = ciz(T, tx, a); o.save(f"{A}/silah/{i}{'a' if a else ''}.png", optimize=True); print(i, a, o.size)

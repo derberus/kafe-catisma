@@ -63,7 +63,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     /** Ölüm mesajındaki silah simgeleri (araclar/build_icons.py): silah numarası; 5 el bombası, 11 sis, 12 flaş, 13 gaz; 14-16 sağlık malzemeleri; 17 yumruk, 18 kuru kafa, 19 araba. */
-    private val icons = Array(20) { i -> context.assets.open("icons/w$i.png").use { android.graphics.BitmapFactory.decodeStream(it) } }
+    private val icons = Array(25) { i -> context.assets.open("icons/w$i.png").use { android.graphics.BitmapFactory.decodeStream(it) } }
     private val iconRect = RectF()
     /** Silah kutularındaki renkli silah görüntüleri (araclar/build_silah_resim.py); ilk gerektiğinde yüklenir. */
     private val files = context.assets
@@ -1870,7 +1870,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         sprite(c, "egilsag", bPeekR.x, bPeekR.y, 40f) { iconPeek(it, 0f, 0f, 24f, 1f) }
         roundBtn(c, bJump, false)
         sprite(c, "zipla", bJump.x, bJump.y, 58f) { iconJump(it, 0f, 0f, 34f) }
-        if (survive && game.nearGap != null) sv.drawGapHint(c, bJump.x, bJump.y - bJump.r - 32f)
+        if (game.hava && game.nearGap != null) sv.drawGapHint(c, bJump.x, bJump.y - bJump.r - 32f)
         if (nade) drawNade(c)
     }
 

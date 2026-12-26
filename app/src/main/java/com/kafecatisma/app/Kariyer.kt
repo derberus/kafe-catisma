@@ -33,8 +33,8 @@ class Career(private val store: Store, private val today: () -> Int = { dayOf(Sy
             if (head) heads++
             when {
                 gun.id == 10 -> knife++
-                gun.id == 4 -> sniper++
-                gun.id == 3 -> shotgun++
+                gun.like == 4 -> sniper++
+                gun.like == 3 -> shotgun++
                 gun.slot == 0 -> pistol++
             }
         }

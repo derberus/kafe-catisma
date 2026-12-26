@@ -114,7 +114,7 @@ object Hayatta {
     const val CAL12 = 3
     val CAL_NAMES = arrayOf("9 mm", "5.56 mm", "7.62 mm", "12 kalibre")
     /** Silahın yaktığı mermi; -1: bıçak, yumruk. */
-    fun cal(w: Weapon) = when (w.id) { 0, 1, 6, 7 -> MM9; 2, 8 -> MM556; 4, 9 -> MM762; 3 -> CAL12; else -> -1 }
+    fun cal(w: Weapon) = when (w.like) { 0, 1, 6, 7 -> MM9; 2, 8 -> MM556; 4, 9 -> MM762; 3 -> CAL12; else -> -1 }
     /** Yerdeki mermi yığını kaç mermi, çantanın seviyesine göre bir çeşitten en çok kaç mermi taşınır. */
     val PILE = intArrayOf(30, 30, 20, 10)
     private val ROOM = arrayOf(intArrayOf(180, 240, 300, 360), intArrayOf(180, 240, 300, 360), intArrayOf(150, 200, 250, 300), intArrayOf(50, 70, 90, 120))
@@ -146,7 +146,7 @@ object Hayatta {
     }
 
     /** Silahların çıkma ağırlığı: güçlüler seyrek. */
-    private val GUNS = intArrayOf(0, 20, 6, 11, 7, 13, 1, 14, 3, 12, 8, 12, 2, 10, 9, 6, 4, 3)
+    private val GUNS = intArrayOf(0, 11, 20, 9, 6, 9, 7, 12, 1, 11, 21, 10, 3, 8, 23, 7, 8, 11, 2, 10, 22, 8, 9, 6, 4, 4, 24, 3)
     fun gun(military: Boolean): Weapon {
         while (true) {
             var s = Random.nextInt((1 until GUNS.size step 2).sumOf { GUNS[it] })
@@ -154,7 +154,7 @@ object Hayatta {
                 s -= GUNS[i + 1]
                 if (s >= 0) continue
                 // Kışlada tabanca yerine çoğunlukla tüfek çıkar
-                if (military && GUNS[i] in intArrayOf(0, 6, 7) && Random.nextFloat() < 0.75f) break
+                if (military && GUNS[i] in intArrayOf(0, 6, 7, 20) && Random.nextFloat() < 0.75f) break
                 return Weapons.byId(GUNS[i])!!
             }
         }
@@ -166,8 +166,8 @@ object Hayatta {
     fun pick(tur: Int): Int {
         var r = Random.nextFloat()
         fun p(v: Float): Boolean { r -= v; return r < 0f }
-        if (p(if (tur == 2) 0.12f else 0.27f)) return -1
-        if (p(if (tur == 2) 0.26f else if (tur == 1) 0.14f else 0.15f)) return 100
+        if (p(if (tur == 2) 0.10f else 0.22f)) return -1
+        if (p(if (tur == 2) 0.30f else if (tur == 1) 0.20f else 0.17f)) return 100
         if (p(0.18f)) return AMMO + ammo()
         if (p(0.09f)) return Hava.BANDAGE
         if (p(0.05f)) return Hava.PAIN
