@@ -2966,7 +2966,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (c.wreck) continue
                 // Teker çamurluğun hemen içinde kalabilir
                 val q = c.tyreRay(ox, oy, oz, dx, dy, dz)
-                if (q > 0f && q < wallT + (if (scanCar === c) 0.22f else 0f)) { wallT = min(wallT, q); scanCar = c; scanTyre = c.hitWheel }
+                if (q > 0f && q < wallT + (if (scanCar === c) 0.45f else 0f)) { wallT = min(wallT, q); scanCar = c; scanTyre = c.hitWheel }
             }
         }
         // Sadece karşı takım vurulur (takım arkadaşına mermi işlemez); en yakın gövde

@@ -58,3 +58,8 @@ Türkçe kayıtlar gelince yerlerine konacak (SESLENDIRME.md, araclar/kayit_sunu
 
 - `s_yanki_*` (kapalı ve açık alan yankısı) ve `s_madalya_*`: `araclar/build_hissi.py` ile tamamen hesapla üretildi.
 - Düşüş hareketleri (`death2`..`death7`): `araclar/olum_klipleri.py` ile üretildi; `asker_giysi.py` çalışınca yeniden çalıştırılmalı.
+
+## Araç hasarı
+
+- `s_lastik_pat`, `s_alev`, `s_arac_patla`, `d_ates`, `d_jant`: `araclar/build_arachasar.py`. Patlamanın gövdesi audio.zip (CC0) kayıtlarından, kalanı hesapla üretildi.
+- Buggy, askeri cip ve bütün arabaların tekerleri: `araclar/build_savasarac.py` (kendi tasarımımız), ardından `araclar/arac_golge.py`.

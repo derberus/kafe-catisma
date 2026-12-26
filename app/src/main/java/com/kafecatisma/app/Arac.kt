@@ -343,9 +343,9 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         /** Dayanıklılık: piyade tüfeğiyle kabaca 25-42 mermi, motosiklete 13. */
         val TOUGH = floatArrayOf(1000f, 1250f, 850f, 1200f, 420f, 900f, 1400f)
         const val TYRE = 55f
-        /** Bu kalanın altında motor alev alır ve sağlık kendiliğinden biter. */
         /** Devrilmiş motosikletin yatıklığı. */
         const val LIE = 1.36f
+        /** Bu kalanın altında motor alev alır ve sağlık kendiliğinden biter. */
         const val BURN = 0.25f
         const val SMOKE = 0.55f
         val PULL = floatArrayOf(6.6f, 6.0f, 5.8f, 4.8f, 8.2f, 7.8f, 6.2f)

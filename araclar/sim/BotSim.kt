@@ -1266,7 +1266,7 @@ private fun aracHasari(g: Game, snd: Sounds, ok: (Boolean, String) -> Unit) {
     val yer = w.nodes.filter { hypot(it[0] - w.cx, it[1] - w.cz) < 450f && w.groundAt(it[0], it[1], 0.5f, 0.5f) < 0.05f }.let { l -> (0 until 4000).asSequence().map { l[r.nextInt(l.size)] }.first { bos(it, 26f) } }
     g.zone.fixed(w.cx, w.cz, 640f)
     fun kare(n: Int, each: () -> Unit = {}) = repeat(n) { p.hp = 100f; for (f in g.fighters) if (f !== p && f !== e) { f.x = 6f; f.z = 6f; f.y = 200f; f.air = 1; f.hp = 100f }; e.hp = 100f; e.air = 1; e.y = 200f; e.x = 6f; e.z = 6f; g.phaseT = 600f; g.update(dt); each() }
-    fun ates(tx: Float, ty: Float, tz: Float, x: Float, z: Float) { e.air = 0; e.x = x; e.z = z; e.y = 0f; e.crouch = 0f; e.primary = Weapons.byId(2); e.slot = 1; e.mag[1] = 30; e.spreadHeat = 0f; s.aimYaw = kotlin.math.atan2(tx - x, -(tz - z)); s.aimPitch = kotlin.math.atan2(ty - e.eyeY, hypot(tx - x, tz - z)); m.invoke(g, e, false) }
+    fun ates(tx: Float, ty: Float, tz: Float, x: Float, z: Float) { p.x = yer[0]; p.z = yer[1] - 22f; p.hp = 100f; p.protT = 9f; e.air = 0; e.x = x; e.z = z; e.y = 0f; e.crouch = 0f; e.primary = Weapons.byId(2); e.slot = 1; e.mag[1] = 30; e.spreadHeat = 0f; s.aimYaw = kotlin.math.atan2(tx - x, -(tz - z)); s.aimPitch = kotlin.math.atan2(ty - e.eyeY, hypot(tx - x, tz - z)); m.invoke(g, e, false) }
     g.cars.removeAll { c -> (hypot(c.x - yer[0], c.z - yer[1]) < 40f).also { if (it) c.park(w, false) } }
     for (kind in 0..6) {
         // Park hâlinde yandan taranır: sağlık her mermide düşer, sonda yanar ve kendiliğinden patlar
@@ -1275,7 +1275,7 @@ private fun aracHasari(g: Game, snd: Sounds, ok: (Boolean, String) -> Unit) {
         while (c.health > Arac.BURN && n < 200) { val o = c.hp; ates(c.x, y, c.z + 0.1f, c.x + 12f, c.z); n++; if (c.hp >= o) iyi = false }
         val once = snd.said[102] ?: 0; var t = 0; kare(1); while (!c.wreck && t < 1200) { kare(1); t++ }
         val zip = c.vy; kare(260); ok(iyi && c.wreck && n in 8..90 && t in 200..700 && (snd.said[102] ?: 0) > once && c.lost != 0 && c.parked && zip > 1f, "${Arac.NAMES[kind]} mermi=$n yanma=%.1f sn enkaz=${c.wreck} durdu=${c.parked} kopan=${c.lost} teker=${g.shards.size} yan=${c.roll}/${c.rollV} hiz=${c.speed}/${c.vy} faz=${g.phase}".format(t / 60f))
-        p.x = c.x + c.half + 0.5f; p.z = c.z; kare(3); ok(g.nearCar !== c, "enkaza binilmez")
+        p.x = c.x + c.half + 0.5f; p.z = c.z; p.protT = 0f; kare(3); ok(g.nearCar !== c, "enkaza binilmez")
         c.park(w, false); g.cars.remove(c)
     }
     // Lastik: her tekere atılan mermi yalnız onu indirir, iki mermide patlar
