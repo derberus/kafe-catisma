@@ -69,7 +69,7 @@ KD = f3((0, 1.085, .425)); KE = .62   # gösterge: ortası ve sürücüye doğru
 def gosterge(o, q):
     y, n = f3((0, np.sin(KE), np.cos(KE))), f3((0, np.cos(KE), -np.sin(KE))); p = lambda a, b, c: KD + f3((-a, 0, 0)) + y * b + n * c
     if q < .5: return
-    V = f3([p(-.09, -.045, 0), p(.09, -.045, 0), p(.09, .045, 0), p(-.09, .045, 0)]); o.P.setdefault(70, []).append((np.c_[V, np.tile(n, (4, 1)), f3([(PX, PY + 128), (PX + 256, PY + 128), (PX + 256, PY), (PX, PY)]) / (G * 8)], np.array([(0, 1, 2), (0, 2, 3)])))
+    V = f3([p(-.09, -.045, 0), p(.09, -.045, 0), p(.09, .045, 0), p(-.09, .045, 0)]); o.P.setdefault(92, []).append((np.c_[V, np.tile(n, (4, 1)), f3([(PX, PY + 128), (PX + 256, PY + 128), (PX + 256, PY), (PX, PY)]) / (G * 8)], np.array([(0, 1, 2), (0, 2, 3)])))
     kose = f3([p(a, b, c) for a in (-.096, .096) for b in (-.050, .050) for c in (-.030, -.0015)]); F = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]; o.add(70, kose, [f[::-1] for f in F], 'siyah', duz=True)
     for m, x in ((90, -.045), (91, .045)): o.add(m, f3([p(x - .0018, -.008, .003), p(x + .0018, -.008, .003), p(x + .0010, .031, .003), p(x - .0010, .031, .003)]), [(0, 1, 2), (0, 2, 3)], 'sinyal'); a = np.linspace(0, 2 * np.pi, 11)[:-1]; o.add(m, f3([p(x, 0, .004)] + [p(x + .005 * np.cos(t), .005 * np.sin(t), .0035) for t in a]), [(0, 1 + k, 1 + (k + 1) % 10) for k in range(10)], 'siyah')
 WR, ZR, ZF = .315, -.70, .735; EK = f3((0, .43, -.20))   # çatal ekseni (geriye yatık)

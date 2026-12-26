@@ -356,7 +356,7 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         /** Oturanın yeri. */
         val SEAT = arrayOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(0.27f, 0f, 0f), floatArrayOf(0.36f, 0.20f, -0.10f))
         /** 1. şahısta göz ve düz bakış açısı (radyan). */
-        val EYE = arrayOf(floatArrayOf(0f, 1.52f, -0.10f, -0.33f), floatArrayOf(0.27f, 1.40f, -0.17f, -0.26f), floatArrayOf(0.36f, 1.60f, -0.27f, -0.26f))
+        val EYE = arrayOf(floatArrayOf(0f, 1.52f, -0.10f, -0.36f), floatArrayOf(0.27f, 1.40f, -0.17f, -0.33f), floatArrayOf(0.36f, 1.60f, -0.27f, -0.33f))
         /** Direksiyonun ortası ve ekseni. */
         val RIM = arrayOf(floatArrayOf(0f, 1.0f, 0.415f, 0.916f, -0.401f), floatArrayOf(0.27f, 1.0f, 0.20f, 0.4104f, -0.9119f), floatArrayOf(0.36f, 1.20f, 0.10f, 0.4104f, -0.9119f))
         /** Göstergenin ortası, baktığı yön (y, z) ve ibrelerin yana uzaklığı. */

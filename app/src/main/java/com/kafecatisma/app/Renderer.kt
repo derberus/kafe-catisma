@@ -1761,7 +1761,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             fy = b[1] * lx + b[5] * ly + b[9] * lz
             fz = b[2] * lx + b[6] * ly + b[10] * lz
             // Motosiklette baş ufka göre daha dik durur
-            val q = if (cab.moto) 0.5f else 1f
+            val q = if (cab.moto) 0.3f else 1f
             ux = b[4] * q; uy = b[5] * q + 1f - q; uz = b[6] * q
         }
         // Patlama sarsıntısı
@@ -2974,7 +2974,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     }
 
     /** Parçaların parlaklığı: sabit parça, boya, cam, tekerler, bez. */
-    private fun gloss(a: Arac, role: Int) = if (a.wreck) -1f else if (a.kind < 4) 1f else if (role == 2) 2.6f else if (role == 1) (if (a.kind == 6) 0.32f else 0.75f) else if (a.moto) (if (role in 3..6) 0.12f else 0.7f) else 0.08f
+    private fun gloss(a: Arac, role: Int) = if (a.wreck) -1f else if (role == 9) 0.04f else if (a.kind < 4) 1f else if (role == 2) 2.6f else if (role == 1) (if (a.kind == 6) 0.32f else 0.75f) else if (a.moto) (if (role in 3..6) 0.12f else 0.7f) else 0.08f
 
     private fun drawCar(a: Arac) {
         if (!inView(a.x, a.y + 1f, a.z, 3.2f) || tooFar(a.x, a.z, if (a.moto) 95f else 135f)) return
@@ -3016,7 +3016,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     Matrix.rotateM(carPart, 0, -a.turnA, 0f, 0.916f, -0.401f)
                     Matrix.translateM(carPart, 0, 0f, -1.0f, -0.415f)
                 }
-                if (role == 9) {
+                if (role == 9 && p.mat < 92) {
                     // Hız (90) ve devir (91) ibresi: 270 derecelik kadran
                     val o = Arac.DIAL[a.kind - 4]
                     val on = a.driver != null && !a.wreck
@@ -3099,7 +3099,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Eller direksiyonla döner; çok çevrilince simit avucun içinde kayar
         val o = Arac.RIM[a.kind - 4]
         val turn = if (a.moto) a.turnA else 58f * kotlin.math.tanh(a.turnA / 58f)
-        soldier.steer(bones, -turn / 57.3f, (o[1] - seat[1]) / 0.96f, -(o[2] - seat[2]) / 0.96f, o[3], -o[4])
+        soldier.steer(bones, -turn / 57.3f, (o[1] - seat[1]) / 0.96f, -(o[2] - seat[2]) / 0.96f, o[3], -o[4], if (a.moto) 0f else 0.56f)
         val own = f === game.player && game.inCab
         if (own) soldier.headless(bones)
         Matrix.rotateM(model, 0, 180f, 0f, 1f, 0f)

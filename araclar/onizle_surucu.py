@@ -22,11 +22,12 @@ for q in Q:
         if (r == 2 and not q.get('dis')) or (q.get('acik') and (r == 7 or m == 21)): continue
         T = np.eye(4)
         if r == 8 or mo and r in (5, 7): T = X
-        if r == 9: k = q.get('hiz', 0) if m == 90 else q.get('devir', 0); T = (X if mo else T) @ eks(n, radians(135 - 270 * k), np.array(pan) + [dx if m == 90 else -dx, 0, 0])
+        if m == 92: T = X
+        elif r == 9: k = q.get('hiz', 0) if m == 90 else q.get('devir', 0); T = (X if mo else T) @ eks(n, radians(135 - 270 * k), np.array(pan) + [dx if m == 90 else -dx, 0, 0])
         O.append(ag((np.c_[v[:, :3], np.ones(len(v))] @ T.T)[:, :3], F, v[:, 6:8], ad))
     M, G, _ = K['surus' if mo else 'surus2']; s = Isk(M[0], G[0]); el = max(-55, min(55, q.get('don', 0))) if not mo else q.get('don', 0); a = -radians(el)
     D = eks((0, .916, .401), a, (0, 1.0 / .96, -.415 / .96)) if mo else eks((0, .45, 1), a, (0, 1.0 / .96, -.20 / .96))
-    for sol in (True, False): h = s.j(9 if sol else 13, -.706 if sol else .706, 1.465, .065); print(ad, q.get('don'), 'uzanma', round(s.ik(sol, (D @ np.r_[h, 1])[:3], True, .6, D), 2))
+    for sol in (True, False): h = s.j(9 if sol else 13, -.706 if sol else .706, 1.465, .065); print(ad, q.get('don'), 'uzanma', round(s.ik(sol, ((E := D if mo else eks((0, .45, 1), a + (-.56 if sol else .56), (0, 1.0 / .96, -.20 / .96))) @ np.r_[h, 1])[:3], True, .6, E), 2))
     if not q.get('dis'):
         b = s.j(4, 0, 1.50, .02); s.m[5] = np.zeros((4, 4)); s.m[5][:3, 3] = b; s.m[4] = s.m[5].copy()
     p, _ = derile(V, s.m); p = p * [-.96, .96, -.96] + OT[ad]; st = np.r_[0, np.cumsum(gr)]

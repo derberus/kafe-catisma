@@ -282,8 +282,13 @@ class SkinModel(
         ik(m, left, jH[0] + (jC[0] + r[0] - jH[0]) * k, jH[1] + (jC[1] + r[1] - jH[1]) * k, jH[2] + (jC[2] + r[2] - jH[2]) * k, false, k)
     }
 
-    /** Sürücünün elleri direksiyonla döner: (py, pz) direksiyonun ortası, (ay, az) ekseni, a radyan (askerin kendi ekseninde). */
-    fun steer(m: FloatArray, a: Float, py: Float, pz: Float, ay: Float, az: Float) {
+    /** Sürücünün elleri direksiyonla döner: (py, pz) direksiyonun ortası, (ay, az) ekseni, a radyan (askerin kendi ekseninde); up: ellerin simitte yukarı kayması (saat 10 ile 2). */
+    fun steer(m: FloatArray, a: Float, py: Float, pz: Float, ay: Float, az: Float, up: Float) {
+        steerHand(m, true, a - up, py, pz, ay, az)
+        steerHand(m, false, a + up, py, pz, ay, az)
+    }
+
+    private fun steerHand(m: FloatArray, left: Boolean, a: Float, py: Float, pz: Float, ay: Float, az: Float) {
         val c = kotlin.math.cos(a)
         val s = kotlin.math.sin(a)
         val t = 1f - c
@@ -296,11 +301,9 @@ class SkinModel(
         o[13] = py - (o[5] * py + o[9] * pz)
         o[14] = pz - (o[6] * py + o[10] * pz)
         o[15] = 1f
-        for (k in 0..1) {
-            joint(m, if (k == 0) 9 else 13, if (k == 0) -0.706f else 0.706f, 1.465f, 0.065f, jP)
-            val x = jP[0]; val y = jP[1]; val z = jP[2]
-            ik(m, k == 0, o[0] * x + o[4] * y + o[8] * z + o[12], o[1] * x + o[5] * y + o[9] * z + o[13], o[2] * x + o[6] * y + o[10] * z + o[14], true, 0.6f, o)
-        }
+        joint(m, if (left) 9 else 13, if (left) -0.706f else 0.706f, 1.465f, 0.065f, jP)
+        val x = jP[0]; val y = jP[1]; val z = jP[2]
+        ik(m, left, o[0] * x + o[4] * y + o[8] * z + o[12], o[1] * x + o[5] * y + o[9] * z + o[13], o[2] * x + o[6] * y + o[10] * z + o[14], true, 0.6f, o)
     }
     private val rim = FloatArray(16)
 
