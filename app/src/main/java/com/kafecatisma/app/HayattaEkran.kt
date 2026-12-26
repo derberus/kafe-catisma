@@ -615,6 +615,17 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
 
     /** Hız göstergesi (silah kutularının yerinde). */
     fun drawSpeed(c: Canvas, vw: Float, a: Arac) {
+        if (!game.inCab) { speedBox(c, vw, a); return }
+        // İçeriden bakarken direksiyonu ve elleri kapatmaz: küçülüp sağa çekilir
+        c.save()
+        c.translate(vw / 2f + 470f, 836f)
+        c.scale(0.62f, 0.62f)
+        c.translate(-vw / 2f, -834f)
+        speedBox(c, vw, a)
+        c.restore()
+    }
+
+    private fun speedBox(c: Canvas, vw: Float, a: Arac) {
         val m = vw / 2f
         fill.color = Color.argb(160, 14, 17, 23)
         c.drawRoundRect(m - 200f, 716f, m + 200f, 834f, 16f, 16f, fill)

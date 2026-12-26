@@ -41,7 +41,7 @@ t = t.replace(a, '''    private var cek = -1
             7 -> { input.moveY = -0.7f; input.moveX = if (cekT > 1.7f) 0.6f else 0f }
             8 -> { input.moveY = 0f; p.yaw = c.yaw + 2.4f; camLook = 1f }
             9 -> { val ids = intArrayOf(2, 3, 4, 8, 1, 7); var n = 0; for (f in fighters) if (f !== p && n < 6) {
-                f.air = 0; f.landT = 0f; f.open = 0f; f.hp = 100f; f.alive = true; f.ai?.let { it.aimYaw = p.yaw + 2.4f; it.aimPitch = 0f }; f.blindT = 1f; f.cooldown = 1f; val w = Weapons.byId(ids[n])!!
+                f.air = 0; f.landT = 0f; f.open = 0f; f.hp = 100f; f.ai?.let { it.aimYaw = p.yaw + 2.4f; it.aimPitch = 0f }; f.blindT = 1f; f.cooldown = 1f; val w = Weapons.byId(ids[n])!!
                 if (w.slot == 1) { f.primary = w; f.slot = 1 } else { f.sidearm = w; f.slot = 0 }; f.held = w; f.drawT = -1f; val s = (n - 2.5f) * 0.95f
                 f.x = p.x + sin(p.yaw) * 3.6f + cos(p.yaw) * s; f.z = p.z - cos(p.yaw) * 3.6f + sin(p.yaw) * s; f.y = 0f; f.vx = 0f; f.vz = 0f; f.yaw = p.yaw + (if (n % 2 == 0) 2.5f else 3.9f); f.crouch = 0f; f.prone = 0f; n++ } }
         }
