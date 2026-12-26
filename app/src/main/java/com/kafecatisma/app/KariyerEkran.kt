@@ -24,7 +24,7 @@ class CareerView(private val context: Context, private val game: Game, val caree
     private val path = Path()
     private val r = RectF()
     private val tiles = HashMap<String, Bitmap>()
-    private fun tile(l: Career.Look): Bitmap? = if (l.gun && l.index == 0) null else (if (l.gun) "s" else "k").plus(l.index).let { n -> tiles.getOrPut(n) { context.assets.open("desen/$n.jpg").use { BitmapFactory.decodeStream(it)!! } } }
+    private fun tile(l: Career.Look): Bitmap? = if (l.gun && l.index == 0) null else (if (l.gun) "s" else if (l.move) "h" else "g").plus(l.index).let { n -> tiles.getOrPut(n) { context.assets.open("desen/$n.jpg").use { BitmapFactory.decodeStream(it)!! } } }
 
     private val ORANGE = Color.rgb(255, 132, 24)
     private val GREY = Color.argb(215, 205, 212, 222)
@@ -33,8 +33,12 @@ class CareerView(private val context: Context, private val game: Game, val caree
 
     private var vw = 1600f
     val card = RectF()
-    private val boxes = Array(Career.SKINS.size + Career.KITS.size) { RectF() }
-    private val looks = Career.SKINS + Career.KITS
+    private val boxes = Array(Career.SKINS.size) { RectF() }
+    private val looks = Career.SKINS
+    private val wear = Array(Career.KITS.size) { RectF() }
+    private val moves = Array(Career.MOVES.size) { RectF() }
+    private var pickMove = Career.MOVES[0]
+    fun pic(l: Career.Look): Bitmap? = tile(l)
     val bNext = RectF()
     /** Sayfada denenen görünüm (kilitli olan da askerin üstünde görülebilir). */
     private var pickGun = Career.SKINS[0]
@@ -44,7 +48,10 @@ class CareerView(private val context: Context, private val game: Game, val caree
 
     fun layout(w: Float) {
         vw = w
-        card.set(vw - 560f, 34f, vw - 40f, 160f)
+        card.set(40f, 30f, 560f, 156f)
+        val g5 = min((right - 94f - 4 * 14f) / 5f, 200f)
+        for (i in wear.indices) { val x = 70f + (i % 5) * (g5 + 14f); val y = 122f + (i / 5) * (g5 + 48f); wear[i].set(x, y, x + g5, y + g5) }
+        for (i in moves.indices) { val x = 70f + (i % 5) * (g5 + 14f); val y = 160f + (i / 5) * (g5 + 80f); moves[i].set(x, y, x + g5, y + g5) }
         val s = (right - 70f - 24f - 9 * 12f) / 10f
         for (i in boxes.indices) { val g = looks[i].gun; val k = if (g) i else i - Career.SKINS.size; val b = min(s, 96f); boxes[i].set(70f + k * (b + 12f), if (g) 530f else 716f, 70f + k * (b + 12f) + b, (if (g) 530f else 716f) + b) }
         bNext.set(vw / 2f - 190f, 780f, vw / 2f + 190f, 866f)
@@ -135,13 +142,65 @@ class CareerView(private val context: Context, private val game: Game, val caree
         try1()
     }
 
+    // ---------------- Kıyafetler ve hareketler sayfaları (lobi) ----------------
+
+    fun tapWear(x: Float, y: Float) {
+        for (i in wear.indices) if (wear[i].contains(x, y)) { pickKit = Career.KITS[i]; career.wear(pickKit); try1(); game.uiClick(); return }
+    }
+
+    fun drawWear(c: Canvas) {
+        for (i in wear.indices) cell(c, Career.KITS[i], wear[i], Career.KITS[i] === pickKit)
+        val ok = career.open(pickKit)
+        under(c, pickKit.name, if (ok) "Giyildi" else "Seviye ${pickKit.level} olunca açılır", ok)
+    }
+
+    fun tapMoves(x: Float, y: Float) {
+        for (i in moves.indices) if (moves[i].contains(x, y)) { pickMove = Career.MOVES[i]; game.showMove(i); game.uiClick(); return }
+    }
+
+    fun drawMoves(c: Canvas) {
+        for (i in moves.indices) cell(c, Career.MOVES[i], moves[i], Career.MOVES[i] === pickMove)
+        val y = moves[9].bottom + 96f
+        say(c, "Dokun: asker hareketi gösterir.", 70f, y, 27f, Color.WHITE, w = right - 94f, p = thin)
+        say(c, "Paraşüt ve Hayatta Kalma'da üstteki gülen yüz düğmesiyle yapılır; yürüyünce biter.", 70f, y + 38f, 27f, GREY, w = right - 94f, p = thin)
+        val ok = career.open(pickMove)
+        under(c, pickMove.name, if (ok) "Açık" else "Seviye ${pickMove.level} olunca açılır", ok)
+    }
+
+    private fun cell(c: Canvas, l: Career.Look, q: RectF, on: Boolean) {
+        look(c, l, q, on)
+        say(c, l.name, q.centerX(), q.bottom + 32f, 25f, if (on) Color.rgb(255, 190, 110) else Color.WHITE, Paint.Align.CENTER, q.width())
+    }
+
+    /** Sağda duran askerin altındaki ad ve durum. */
+    private fun under(c: Canvas, name: String, note: String, ok: Boolean) {
+        val x = (right + vw) / 2f
+        box(c, x - 210f, 780f, x + 210f, 872f, Color.argb(200, 12, 14, 20))
+        say(c, name, x, 820f, 38f, Color.WHITE, Paint.Align.CENTER, 390f)
+        say(c, note, x, 856f, 26f, if (ok) GREEN else Color.rgb(255, 170, 140), Paint.Align.CENTER, 390f)
+    }
+
+    /** Lobideki günlük görevler. */
+    fun drawTasks(c: Canvas, x: Float, y: Float, w: Float) {
+        box(c, x, y, x + w, y + 226f, Color.argb(175, 12, 14, 20))
+        say(c, "GÜNÜN GÖREVLERİ", x + 18f, y + 34f, 23f, ORANGE)
+        for ((i, t) in career.tasks().withIndex()) {
+            val d = career.progress(i)
+            val ok = d >= t.goal
+            val ty = y + 50f + i * 58f
+            say(c, t.text, x + 18f, ty + 24f, 24f, if (ok) GREEN else Color.WHITE, w = w - 110f, p = thin)
+            say(c, if (ok) "TAMAM" else "$d/${t.goal}", x + w - 16f, ty + 24f, 22f, if (ok) GREEN else GREY, Paint.Align.RIGHT)
+            bar(c, x + 18f, ty + 34f, w - 34f, 7f, d / t.goal.toFloat(), if (ok) GREEN else ORANGE)
+        }
+    }
+
     private fun try1() { game.tryGun = pickGun.index; game.tryKit = pickKit.index }
     fun leave() { game.tryGun = -1; game.tryKit = -1 }
 
     fun tapPage(x: Float, y: Float) {
         for (i in boxes.indices) if (boxes[i].contains(x, y)) {
             val l = looks[i]
-            if (l.gun) pickGun = l else pickKit = l
+            pickGun = l
             career.wear(l)
             try1()
             game.uiClick()
@@ -160,7 +219,7 @@ class CareerView(private val context: Context, private val game: Game, val caree
         bar(c, 204f, 180f, x1 - 204f, 18f, Career.part(career.xp))
         say(c, points(career.xp), 204f, 228f, 24f, GREY, p = thin)
         val n = career.next
-        say(c, if (n == null) "Bütün ödüller açıldı" else "Sıradaki ödül: ${n.name} ${if (n.gun) "kaplama" else "kıyafet"} (seviye ${n.level})", x1, 228f, 24f, GREY, Paint.Align.RIGHT, x1 - 204f - 180f, thin)
+        say(c, if (n == null) "Bütün ödüller açıldı" else "Sıradaki ödül: ${n.name} ${n.kind} (seviye ${n.level})", x1, 228f, 24f, GREY, Paint.Align.RIGHT, x1 - 204f - 180f, thin)
 
         say(c, "GÜNÜN GÖREVLERİ", 70f, 284f, 24f, ORANGE)
         for ((i, t) in career.tasks().withIndex()) {
@@ -176,8 +235,10 @@ class CareerView(private val context: Context, private val game: Game, val caree
         }
 
         row(c, "SİLAH KAPLAMASI", 512f, pickGun, x1)
-        row(c, "ASKER KIYAFETİ", 698f, pickKit, x1)
-        for (i in boxes.indices) look(c, looks[i], boxes[i], if (looks[i].gun) looks[i] === pickGun else looks[i] === pickKit)
+        for (i in boxes.indices) look(c, looks[i], boxes[i], looks[i] === pickGun)
+        val soon = career.coming(10)
+        say(c, if (soon.isEmpty()) "BÜTÜN ÖDÜLLER AÇILDI" else "SIRADAKİ ÖDÜLLER", 70f, 698f, 24f, ORANGE)
+        for ((i, u) in soon.withIndex()) { val q = boxes[i]; r.set(q.left, 716f, q.right, 716f + q.height()); look(c, u, r, false) }
         val rate = if (career.matches == 0) 0 else career.wins * 100 / career.matches
         say(c, "Maç ${career.matches}   •   Galibiyet ${career.wins} (%$rate)   •   Öldürme ${career.kills}   •   Kafadan ${career.heads}", 70f, 868f, 24f, GREY, w = w, p = thin)
     }
@@ -269,15 +330,15 @@ class CareerView(private val context: Context, private val game: Game, val caree
                 r.set(rx + i * 150f, 508f, rx + i * 150f + 130f, 638f)
                 look(c, u, r, true)
                 say(c, u.name, r.centerX(), 672f, 24f, align = Paint.Align.CENTER, w = 140f)
-                say(c, if (u.gun) "kaplama" else "kıyafet", r.centerX(), 700f, 21f, GREY, Paint.Align.CENTER, p = thin)
+                say(c, u.kind, r.centerX(), 700f, 21f, GREY, Paint.Align.CENTER, p = thin)
             }
-            say(c, "Ana menüde KARİYER'den takabilirsin", rx, 742f, 24f, GREY, w = rw, p = thin)
+            say(c, "Lobide KIYAFETLER, HAREKETLER ve KARİYER sayfalarında", rx, 742f, 24f, GREY, w = rw, p = thin)
         } else if (k >= 1f) career.next?.let { u ->
             say(c, "SIRADAKİ ÖDÜL", rx, 492f, 26f, ORANGE)
             r.set(rx, 508f, rx + 130f, 638f)
             look(c, u, r, false)
             say(c, u.name, rx + 154f, 566f, 34f, w = rw - 160f)
-            say(c, (if (u.gun) "Silah kaplaması" else "Asker kıyafeti") + "  •  seviye ${u.level}", rx + 154f, 606f, 26f, GREY, w = rw - 160f, p = thin)
+            say(c, (if (u.gun) "Silah kaplaması" else if (u.move) "Hareket" else "Kıyafet") + "  •  seviye ${u.level}", rx + 154f, 606f, 26f, GREY, w = rw - 160f, p = thin)
         }
         box(c, bNext.left, bNext.top, bNext.right, bNext.bottom, Color.rgb(36, 140, 62))
         say(c, "DEVAM", bNext.centerX(), bNext.centerY() + 15f, 42f, align = Paint.Align.CENTER)

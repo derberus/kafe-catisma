@@ -785,6 +785,12 @@ private fun parasutYenilik() {
     ok(gecen > deneme * 0.9f && gordu > deneme * 0.9f, "pencere $gecen/$deneme gordu=$gordu ${takilan.take(8)}")
     // Uzakta koşan hedefe ne kadar öne sıkılır
     for ((id, d) in listOf(22 to 60f, 22 to 100f, 22 to 200f, 24 to 200f, 21 to 80f)) { val a = Weapons.byId(id)!!; val t = maxOf(0f, d - 32f) / Weapons.muzzle(a); ok(t * 4.8f in 0.2f..3.2f, "${a.name} %.0f m: mermi %.2f sn gec varir, kosan adamin %.1f m onune".format(d, t, t * 4.8f)) }
+    // Hareketler: her biri klibi kadar sürer, yürüyünce ve vurulunca yarıda kalır
+    g.thirdPerson = false; p.x = 80f; p.z = 98f; p.y = 0f; g.input.moveY = 0f; hold(40); var tam = 0
+    for (i in Career.MOVES.indices) { g.input.commands.add(Input.EMOTE + i); hold(3); val b = p.emote == i && g.tpOut; var n = 3; while (p.emote >= 0 && n < 900) { hold(1); n++ }; if (b && kotlin.math.abs(n * dt - Game.MOVE_T[i]) < 0.1f) tam++ }
+    hold(30); ok(tam == 10 && !g.tpOut, "hareketler $tam/10, sonra goze doner"); g.thirdPerson = true; hold(30)
+    g.input.commands.add(Input.EMOTE + 5); hold(20); g.input.moveY = -1f; hold(3); ok(p.emote < 0, "yuruyunce hareket biter"); g.input.moveY = 0f; hold(20)
+    g.input.commands.add(Input.EMOTE + 6); hold(20); p.hp = 60f; g.update(dt); ok(p.emote < 0, "vurulunca hareket biter"); hold(5)
     // Alınan silahın yerine yenisi gelir
     p.x = 6f; p.z = 6f; g.drops.removeAll { it.house }; repeat(3200) { hold(1); p.x = 80f; p.z = 20f }; ok(g.drops.count { it.house } >= 10, "evlere yeniden silah kondu ${g.drops.count { it.house }}")
 }
@@ -810,7 +816,7 @@ private fun ucuncuSahis() {
         // Geçişin her karesinde ekranın ortası hedefte kalır, dürbün göze varmadan açılmaz
         fun kay(): Float { val tx = ex - g.camX; val ty = 1.05f - g.camY; val tz = ez - g.camZ; val l = kotlin.math.sqrt(tx * tx + ty * ty + tz * tz); return kotlin.math.acos(((tx * g.camDX + ty * g.camDY + tz * g.camDZ) / l).coerceIn(-1f, 1f)) }
         val k0 = kay(); g.input.aim = true; repeat(18) { step(dt); if (g.spec === p) kayma = maxOf(kayma, kay() - k0) }; val ay = kotlin.math.abs(ang(kotlin.math.atan2(ex - px, -(ez - pz)), p.yaw)) * d; far = maxOf(far, ay); val goz = g.spec == null
-        p.mag[0] = 30; g.input.fire = true; step(dt); g.input.fire = false; if (e.hp >= 100f) { /* can her adımda dolar; isabet işaretine bakılır */ }; val hit = g.hitMark > 0f
+        p.mag[0] = 30; g.input.fire = true; step(dt); g.input.fire = false; if (e.hp >= 100f) { /* can her adımda dolar; isabet işaretine bakılır */ }; if (d > 30f) step(0.06f); val hit = g.hitMark > 0f
         shots++; if (hit && goz) hits++ else println("DBG sahis iska d=%.1f goz=$goz sapma=%.2f duvar=${g.tpWall} (%.1f,%.1f)".format(d, ay, px, pz)); step(0.4f); g.hitMark = 0f
         p.pitch = q0 - (q0 - p.pitch); g.input.aim = false; repeat(24) { step(dt); if (g.spec === p) kayma = maxOf(kayma, kay() - k0) }; if (g.spec === p && kotlin.math.abs(ang(p.yaw, y0)) < 0.05f) back++ else println("DBG sahis donus d=%.1f fark=%.3f".format(d, ang(p.yaw, y0)))
     }

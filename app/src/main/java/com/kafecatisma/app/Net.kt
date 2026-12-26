@@ -76,7 +76,7 @@ class Lobby(val map: Int, val mode: Int, val size: Int, val diff: Int, val seats
  */
 class Net {
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         /** Oda aramasının bağlantı noktaları: ilki doluysa sıradaki kullanılır, arayan hepsine sorar. */
         private val UDP_PORTS = intArrayOf(21853, 47853, 25853)
         const val MAX = 8
@@ -599,6 +599,9 @@ class NetState {
     var helmetHp = 0f
     var vestHp = 0f
     var bag = 1
+    /** Kıyafeti ve yaptığı hareket (-1: yok). */
+    var look = 0
+    var emote = -1
     val fit = IntArray(2)
     val mag = IntArray(2)
     val reserve = IntArray(2)
@@ -622,6 +625,7 @@ class NetState {
         hp = f.hp
         helmet = f.helmet; vest = f.vest; helmetHp = f.helmetHp; vestHp = f.vestHp
         bag = f.bag
+        look = f.look; emote = f.emote
         for (i in 0..1) { fit[i] = f.fit[i]; mag[i] = f.mag[i]; reserve[i] = f.reserve[i] }
         for (i in 0..2) meds[i] = f.meds[i]
         sky[0] = f.open; sky[1] = f.airYaw; sky[2] = f.leanF; sky[3] = f.leanR; sky[4] = f.tilt; sky[5] = f.dive
@@ -632,7 +636,7 @@ class NetState {
         for (x in v) o.writeFloat(x)
         o.writeByte(slot); o.writeByte(code(primary)); o.writeByte(code(sidearm)); o.writeByte(heal)
         o.writeShort((hp * 100f).toInt().let { if (it == 0 && hp > 0f) 1 else it })
-        o.writeByte(helmet); o.writeByte(vest); o.writeShort(helmetHp.toInt()); o.writeShort(vestHp.toInt()); o.writeByte(bag)
+        o.writeByte(helmet); o.writeByte(vest); o.writeShort(helmetHp.toInt()); o.writeShort(vestHp.toInt()); o.writeByte(bag); o.writeByte((look and 15) or ((emote + 1) shl 4))
         for (i in 0..1) { o.writeByte(fit[i]); o.writeShort(mag[i]); o.writeShort(reserve[i]) }
         for (m in meds) o.writeByte(m)
         if (air > 0) for (x in sky) o.writeFloat(x)
@@ -644,6 +648,7 @@ class NetState {
         slot = d.readUnsignedByte().coerceIn(0, 3); primary = gun(d.readUnsignedByte()); sidearm = gun(d.readUnsignedByte()); heal = d.readByte().toInt().coerceIn(-1, 2)
         hp = d.readShort() / 100f
         helmet = d.readUnsignedByte().coerceIn(0, 3); vest = d.readUnsignedByte().coerceIn(0, 3); helmetHp = d.readShort().toFloat(); vestHp = d.readShort().toFloat(); bag = d.readUnsignedByte().coerceIn(1, 3)
+        val l = d.readUnsignedByte(); look = (l and 15).coerceAtMost(Career.KITS.size - 1); emote = ((l shr 4) - 1).coerceAtMost(Career.MOVES.size - 1)
         for (i in 0..1) { fit[i] = d.readByte().toInt().coerceIn(-1, 5); mag[i] = d.readShort().toInt().coerceIn(0, 200); reserve[i] = d.readShort().toInt().coerceIn(0, 999) }
         for (i in 0..2) meds[i] = d.readUnsignedByte()
         if (air > 0) for (i in sky.indices) sky[i] = num(d.readFloat())

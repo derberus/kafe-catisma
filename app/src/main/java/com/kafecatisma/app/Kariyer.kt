@@ -49,7 +49,9 @@ class Career(private val store: Store, private val today: () -> Int = { dayOf(Sy
     }
 
     /** Ödül: kaplama ya da kıyafet; index resim dosyasının numarası. */
-    class Look(val gun: Boolean, val index: Int, val name: String, val level: Int)
+    class Look(val gun: Boolean, val index: Int, val name: String, val level: Int, val move: Boolean = false) {
+        val kind get() = if (gun) "kaplama" else if (move) "hareket" else "kıyafet"
+    }
 
     @Volatile var xp = store.get("k_puan", 0f).toInt()
         private set
@@ -80,9 +82,9 @@ class Career(private val store: Store, private val today: () -> Int = { dayOf(Sy
     }
 
     fun open(l: Look) = level >= l.level
-    fun worn(l: Look) = if (l.gun) skin == l.index else kit == l.index
+    fun worn(l: Look) = if (l.move) false else if (l.gun) skin == l.index else kit == l.index
     fun wear(l: Look): Boolean {
-        if (!open(l)) return false
+        if (!open(l) || l.move) return false
         if (l.gun) skin = l.index else kit = l.index
         store.put(mapOf("k_kaplama" to skin.toFloat(), "k_kiyafet" to kit.toFloat()))
         return true
@@ -133,7 +135,7 @@ class Career(private val store: Store, private val today: () -> Int = { dayOf(Sy
         val from = xp
         val old = level
         xp = min(from + total, 9_000_000)
-        val news = (SKINS + KITS).filter { it.level in old + 1..level }.sortedBy { it.level }
+        val news = (SKINS + KITS + MOVES).filter { it.level in old + 1..level }.sortedBy { it.level }
         if (news.isNotEmpty()) fresh = true
         kills += t.kills
         heads += t.heads
@@ -144,7 +146,9 @@ class Career(private val store: Store, private val today: () -> Int = { dayOf(Sy
     }
 
     /** Sıradaki ödül; hepsi açıldıysa null. */
-    val next: Look? get() = (SKINS + KITS).filter { it.level > level }.minByOrNull { it.level }
+    val next: Look? get() = (SKINS + KITS + MOVES).filter { it.level > level }.minByOrNull { it.level }
+    /** Sırayla açılacak ödüller. */
+    fun coming(n: Int) = (SKINS + KITS + MOVES).filter { it.level > level }.sortedBy { it.level }.take(n)
 
     companion object {
         const val MAX_LEVEL = 40
@@ -165,7 +169,15 @@ class Career(private val store: Store, private val today: () -> Int = { dayOf(Sy
         val SKINS = listOf(Look(true, 0, "Fabrika", 1), Look(true, 1, "Orman", 2), Look(true, 2, "Çöl", 5), Look(true, 3, "Kar", 8), Look(true, 4, "Kızıl Kaplan", 12),
             Look(true, 5, "Dijital Gece", 16), Look(true, 6, "Karbon", 20), Look(true, 7, "Buz", 25), Look(true, 8, "Ejder", 31), Look(true, 9, "Nexus", 40))
         val KITS = listOf(Look(false, 0, "Lacivert", 1), Look(false, 1, "Orman", 3), Look(false, 2, "Çöl", 7), Look(false, 3, "Kar", 10), Look(false, 5, "Şehir", 14),
-            Look(false, 4, "Gece", 22), Look(false, 6, "Altın Birlik", 35))
+            Look(false, 4, "Gece", 22), Look(false, 6, "Altın Birlik", 35),
+            Look(false, 7, "Sokak", 2), Look(false, 8, "Eşofman", 4), Look(false, 9, "Yaz Tatili", 6), Look(false, 10, "Deri Ceket", 9), Look(false, 11, "Oduncu", 12),
+            Look(false, 12, "Takım Elbise", 17), Look(false, 13, "Kutup Montu", 20), Look(false, 14, "Altın Smokin", 28)).sortedBy { it.level }
+        /** Sivil kıyafetlerin dosya adları (araclar/sivil_giysi.py): 7. kıyafetten başlar. */
+        val CIVIL = arrayOf("sokak", "esofman", "yaz", "deri", "oduncu", "takim", "parka", "altin")
+        const val FIRST_CIVIL = 7
+        /** Hareketler (araclar/hareketler.py): h_0 .. h_9. */
+        val MOVES = listOf(Look(false, 0, "El Salla", 1, true), Look(false, 1, "Alkış", 1, true), Look(false, 2, "Öpücük", 2, true), Look(false, 3, "Asker Selamı", 4, true), Look(false, 4, "Reverans", 6, true),
+            Look(false, 5, "Şınav", 8, true), Look(false, 6, "Dans", 11, true), Look(false, 7, "Öne Takla", 15, true), Look(false, 8, "Ters Takla", 19, true), Look(false, 9, "Çift Çark", 26, true))
 
         private val EASY = listOf(
             Task("15 rakip vur", 15, 150) { t, _, _, _ -> t.kills },

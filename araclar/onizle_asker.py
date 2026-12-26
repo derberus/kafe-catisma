@@ -5,7 +5,7 @@ import sys, struct, json, math, numpy as np
 from math import sin, cos, radians
 SILAH = {0: 'm1911', 1: 'mp5', 2: 'ak47', 3: 'pm12', 4: 'm700', 6: 'tec9', 7: 'mac10', 8: 'bullpup', 9: 'm14', 20: 'zk17', 21: 'sm12', 22: 'kr7', 23: 'sp8', 24: 'kuzgun'}
 GY = {0: -.01, 1: -.045, 2: -.02, 3: -.03, 6: .015, 7: .03, 8: -.01, 9: -.01}; GZ = {0: .075, 1: .055, 2: .2, 3: .195, 4: .265, 6: .1, 7: .015, 8: .035, 9: .305}
-for _k in range(5): GY[20 + _k] = GY[_k]; GZ[20 + _k] = GZ[_k]
+for _k in range(5): GY[20 + _k] = GY.get(_k, 0); GZ[20 + _k] = GZ[_k]
 HOLD = {21: '_m', 22: '_r', 23: '_g', 24: '_s', 1: '_m', 8: '_m', 2: '_r', 9: '_r', 3: '_g', 4: '_s'}
 def oku_skn(p):
     b = open(p, 'rb').read(); nv, nb, ni, nc = struct.unpack_from('<4i', b, 4); lod = struct.unpack_from('<3i', b, 20); gr = struct.unpack_from('<36i', b, 32); o = 176
@@ -84,17 +84,17 @@ if __name__ == '__main__' and 'onizle_asker' in ' '.join(sys.argv):
     W = Q[0].get('boy', 480); sc.render.resolution_x = sc.render.resolution_y = W; sc.view_settings.view_transform = 'Standard'; sc.render.image_settings.file_format = 'PNG'
     wo = bpy.data.worlds.new('w'); sc.world = wo; wo.use_nodes = True; wo.node_tree.nodes['Background'].inputs[0].default_value = (.55, .6, .68, 1); g = bpy.data.lights.new('g', 'SUN'); g.energy = 2.6; go = bpy.data.objects.new('g', g); sc.collection.objects.link(go); go.rotation_euler = (radians(42), radians(18), radians(150))
     cam = bpy.data.cameras.new('c'); co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co; cam.clip_start = .03; MAT = {}
-    def malz(im):
-        if im not in MAT: m = bpy.data.materials.new(im); m.use_nodes = True; n = m.node_tree; b = next(x for x in n.nodes if x.type == 'BSDF_PRINCIPLED'); t = n.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(f'{A}/{im}.jpg'); n.links.new(t.outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .8; MAT[im] = m
+    def malz(im, yol=None):
+        if im not in MAT: m = bpy.data.materials.new(im); m.use_nodes = True; n = m.node_tree; b = next(x for x in n.nodes if x.type == 'BSDF_PRINCIPLED'); t = n.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(yol or f'{A}/{im}.jpg'); n.links.new(t.outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .8; MAT[im] = m
         return MAT[im]
     B = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])   # oyun y yukarı -> blender z yukarı
-    def ag(P, F, U, im):
-        me = bpy.data.meshes.new('m'); me.from_pydata((P @ B.T).tolist(), [], F.tolist()); u = me.uv_layers.new(); u.data.foreach_set('uv', np.c_[U[:, 0], 1 - U[:, 1]][F.ravel()].ravel()); me.polygons.foreach_set('use_smooth', [True] * len(F)); me.materials.append(malz(im)); me.validate(); o = bpy.data.objects.new('m', me); sc.collection.objects.link(o); return o
+    def ag(P, F, U, im, yol=None):
+        me = bpy.data.meshes.new('m'); me.from_pydata((P @ B.T).tolist(), [], F.tolist()); u = me.uv_layers.new(); u.data.foreach_set('uv', np.c_[U[:, 0], 1 - U[:, 1]][F.ravel()].ravel()); me.polygons.foreach_set('use_smooth', [True] * len(F)); me.materials.append(malz(im, yol)); me.validate(); o = bpy.data.objects.new('m', me); sc.collection.objects.link(o); return o
     R = []
     for n, q in enumerate(Q):
-        s, u = durus(K, q); O = []; VV, II, g_ = (V, I, gr) if q.get('takim', 1) == 0 else (V1, I1, gr1); p, _ = derile(VV, s.m); st = np.r_[0, np.cumsum(g_)]; kit = q.get('takim', 1)
-        for a, b in ((0, 3), (6, 7) if kit == 0 else (4, 5), (10, 11) if kit == 0 else (8, 9)): O.append(ag(p, II[st[a]:st[b]].reshape(-1, 3), VV[:, 17:19], 'asker' if kit == 0 else 'asker2'))
-        w = q['silah']; gm = oku_mdl(f'{A}/{SILAH[w]}.mdl'); L = s.g.copy(); L[:3, 3] += L[:3, :3] @ (0, -GY.get(w, 0), -GZ.get(w, 0))
+        s, u = durus(K, q); O = []; VV, II, g_ = (V, I, gr) if q.get('takim', 1) == 0 else (V1, I1, gr1); gv = q.get('govde'); VV, II, g_ = oku_skn(gv + '.skn')[:3] if gv else (VV, II, g_); p, _ = derile(VV, s.m); st = np.r_[0, np.cumsum(g_)]; kit = q.get('takim', 1)
+        for a, b in q['obek'] if gv else ((0, 3), (6, 7) if kit == 0 else (4, 5), (10, 11) if kit == 0 else (8, 9)): O.append(ag(p, II[st[a]:st[b]].reshape(-1, 3), VV[:, 17:19], gv or ('asker' if kit == 0 else 'asker2'), gv and gv + '.jpg'))
+        w = q['silah']; gm = oku_mdl(f'{A}/{SILAH[w]}.mdl') if w in SILAH else []; L = s.g.copy(); L[:3, 3] += L[:3, :3] @ (0, -GY.get(w, 0), -GZ.get(w, 0))
         for m, v, F in gm: O.append(ag(v[:, :3] @ L[:3, :3].T + L[:3, 3], F, v[:, 6:8], SILAH[w]))
         if u: print('uzanma', q['klip'], w, u)
         for kam in q['kam']:

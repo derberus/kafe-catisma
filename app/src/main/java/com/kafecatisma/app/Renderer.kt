@@ -845,7 +845,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Askerlerin kumaş ve teçhizat dokusu (araclar/asker_giysi.py): mavi takım, kırmızı takım
         for (k in 0..1) picture(if (k == 0) "models/asker.jpg" else "models/asker2.jpg").let { soldierTex[k] = texture(it, true); it.recycle() }
         // Ekran kartı baştan kurulunca seçili kaplama ve kıyafet yeniden yüklenir
-        skinTex = 0; skinNow = 0; kitTex = 0; kitNow = 0
+        skinTex = 0; skinNow = 0; kits.clear(); kitNow = 0
         // Asker: köşeler ve üçgen listesi sabit, kemikler ekran kartında uygulanır
         val ids = IntArray(6)
         GLES20.glGenBuffers(6, ids, 0)
@@ -864,16 +864,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, arms.nv * 10 * 4, null, GLES20.GL_DYNAMIC_DRAW)
         for (k in 0..1) {
             val s = if (k == 0) soldier else soldier2
-            val sv = ByteBuffer.allocateDirect(s.nv * 19 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-            sv.put(s.base, 0, s.nv * 19)
-            sv.position(0)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skinVbo[k])
-            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, s.nv * 19 * 4, sv, GLES20.GL_STATIC_DRAW)
-            val sb = ByteBuffer.allocateDirect(s.indices.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
-            sb.put(s.indices)
-            sb.position(0)
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo[k])
-            GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, s.indices.size * 2, sb, GLES20.GL_STATIC_DRAW)
+            upload(s, skinVbo[k], skinIbo[k])
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         // Bağlam yeni: eski harita kaynakları zaten yok oldu
@@ -2086,8 +2077,6 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val k = game.lookKit
         if (k != kitNow) {
             kitNow = k
-            if (kitTex != 0) GLES20.glDeleteTextures(1, intArrayOf(kitTex), 0)
-            kitTex = if (k == 0) 0 else picture("models/kit$k.jpg").let { b -> texture(b, true).also { b.recycle() } }
             // Birinci kişi kolları: yalnız kumaş (mavi köşeler) boyanır, eldiven kalır
             val c = armColors ?: FloatArray(arms.nv * 3) { arms.base[it / 3 * 17 + 6 + it % 3] }.also { armColors = it }
             for (i in 0 until arms.nv) {
@@ -2097,15 +2086,54 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             }
             armKey = null
         }
+        // Lobide denenip bırakılan kıyafetler bellekte kalmaz
+        if (game.phase == Game.MENU && kits.any { it.key != k }) kits.entries.removeAll { (n, s) ->
+            if (n == k) return@removeAll false
+            GLES20.glDeleteTextures(1, intArrayOf(s.tex), 0)
+            if (s.body != null) GLES20.glDeleteBuffers(2, intArrayOf(s.vbo, s.ibo), 0)
+            true
+        }
+    }
+
+    /** Ekran kartına yüklü kıyafet: asker kıyafetlerinde yalnız doku, sivillerde kendi gövdesi de var. */
+    private class Kit(val tex: Int, val body: SkinModel?, val vbo: Int, val ibo: Int)
+    private val kits = HashMap<Int, Kit>()
+    private fun kitOf(k: Int): Kit = kits.getOrPut(k) {
+        val n = if (k >= Career.FIRST_CIVIL) "sivil_" + Career.CIVIL[k - Career.FIRST_CIVIL] else "kit$k"
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        val tex = picture("models/$n.jpg").let { b -> texture(b, true).also { b.recycle() } }
+        if (k < Career.FIRST_CIVIL) Kit(tex, null, 0, 0)
+        else {
+            val s = ModelLoader.loadSkn(ctx, n)
+            val ids = IntArray(2)
+            GLES20.glGenBuffers(2, ids, 0)
+            upload(s, ids[0], ids[1])
+            Kit(tex, s, ids[0], ids[1])
+        }
+    }
+
+    private fun upload(s: SkinModel, vbo: Int, ibo: Int) {
+        val sv = ByteBuffer.allocateDirect(s.nv * 19 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        sv.put(s.base, 0, s.nv * 19)
+        sv.position(0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, s.nv * 19 * 4, sv, GLES20.GL_STATIC_DRAW)
+        val sb = ByteBuffer.allocateDirect(s.indices.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+        sb.put(s.indices)
+        sb.position(0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
+        GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, s.indices.size * 2, sb, GLES20.GL_STATIC_DRAW)
     }
     private var skinTex = 0
     private var skinNow = 0
-    private var kitTex = 0
     private var kitNow = 0
     private var armColors: FloatArray? = null
     /** Kıyafetlerin kol rengi (köşe parlaklığıyla çarpılır). */
     private val SLEEVE = arrayOf(floatArrayOf(1f, 1f, 1f), floatArrayOf(1.0f, 1.2f, 0.65f), floatArrayOf(2.3f, 1.9f, 1.25f), floatArrayOf(2.9f, 3.0f, 3.1f),
-        floatArrayOf(0.42f, 0.44f, 0.5f), floatArrayOf(1.5f, 1.6f, 1.72f), floatArrayOf(1.9f, 1.4f, 0.5f))
+        floatArrayOf(0.42f, 0.44f, 0.5f), floatArrayOf(1.5f, 1.6f, 1.72f), floatArrayOf(1.9f, 1.4f, 0.5f),
+        // Siviller: Sokak .. Altın Smokin
+        floatArrayOf(2.0f, 2.05f, 2.1f), floatArrayOf(0.42f, 0.62f, 1.4f), floatArrayOf(2.9f, 2.05f, 1.6f), floatArrayOf(0.56f, 0.50f, 0.48f),
+        floatArrayOf(2.1f, 0.5f, 0.48f), floatArrayOf(0.45f, 0.48f, 0.58f), floatArrayOf(3.1f, 1.7f, 0.42f), floatArrayOf(2.7f, 2.1f, 0.85f))
 
     /** lod: 0 yakın, 1 orta, 2 uzak (hafif) hâl. */
     private fun drawModelPart(p: TexModel.Part, lod: Int) {
@@ -2232,7 +2260,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val fallen = f.doll
         if (!f.alive) { if (fallen != null) drawFallen(f, fallen); return }
         val using = f.alive && game.bomb.user === f
-        val over = f === game.player && game.vaultT > 0f
+        val emo = f.emote >= 0 && f.alive && f.car == null && f.air == 0 && f.landT <= 0f
+        val over = emo || f === game.player && game.vaultT > 0f
         val moving = f.speedNow > 0.4f && !using && f.air == 0 && f.landT <= 0f && !over
         val aloft = f.alive && (f.air > 0 || f.landT > 0f)
         val gun = if (over) Weapons.fist else Durus.gun(f)
@@ -2248,6 +2277,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val sd = SIDE4[f.side4]
         val clipName = when {
             !f.alive -> f.deathClip
+            emo -> "h_${f.emote}"
             over -> "atla"
             f.air == Hava.FALLING -> if (f.dive > 0.45f || f.glide > 0.5f) "dalis" else "fall"
             f.air == Hava.CHUTE -> if (f.low < 7f) "chute" else "glide"
@@ -2300,10 +2330,10 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         f.pushK += ((if (aimed || aloft) 0f else push) - f.pushK) * min(1f, dt * 6f)
         f.runK += ((if (sprint) 1f else if (moving && !aimed && f.crouch < 0.5f) 0.35f else 0f) - f.runK) * min(1f, dt * 7f)
         // Ateş etmiyor, nişan almıyorsa silah göğsün önünde, namlu yana ve aşağı
-        val slung = !aimed && !menu && !using && f.reloadT <= 0f && !(f.rack && f.drawT > f.inT) && f.slot < 2 && !lying && !Durus.healing(f) && !(own && (game.nadeOut || game.throwT > 0f))
+        val slung = !emo && !aimed && !menu && !using && f.reloadT <= 0f && !(f.rack && f.drawT > f.inT) && f.slot < 2 && !lying && !Durus.healing(f) && !(own && (game.nadeOut || game.throwT > 0f))
         // Koşarken gövde öne yatar, omuzlar adımla döner, dönüşte içe yatar; dururken yan durur
         val low = f.crouch > 0.5f
-        val still = f.healT > 0f || menu || using
+        val still = emo || f.healT > 0f || menu || using
         val be = if (lying) 0f else f.pushK + if (still) 0f else if (sprint && gun.slot == 3) (if (full) 0.30f else 0.24f) else if (sprint) (if (full) 0.64f else 0.52f) else if (aimed) (if (low) 0.06f else 0.04f) else if (low) 0.18f else if (clipName.startsWith("jog")) 0.20f else if (moving) 0.08f else if (slung) 0.10f else 0f
         val bd = if (still || !slung) 0f else if (sprint) -0.36f else if (moving) (if (low) 0f else -0.15f) else if (low) 0.20f else 0.30f
         f.bendE += (be - f.bendE) * min(1f, dt * (if (aimed) 16f else 8f))
@@ -2318,7 +2348,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         if (f.carry < 0.004f) f.carry = 0f
         if (!f.alive || f.air > 0) { f.bodyOff = 0f; f.carry = 0f; f.bendE = 0f; f.bendD = 0f; f.bank = 0f }
         // Takım kıyafetinde çanta yoksa silahlar sırta yakın durur
-        f.bagSeen = if (game.hava && !menu) f.bag else if (min(f.team, 1) == 0) 2 else 0
+        f.bagSeen = if (game.hava && !menu) f.bag else if (own && kitNow >= Career.FIRST_CIVIL || f === game.menuMan && kitNow >= Career.FIRST_CIVIL) 0 else if (min(f.team, 1) == 0) 2 else 0
         if (moving && f.alive) {
             var a = way - f.bodyOff
             val pi = Math.PI.toFloat()
@@ -2342,7 +2372,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val a = 0.5f * f.limp
             rate *= (1f + a * f.limpSide * sin(f.animT / (soldier.clips[clipName]?.duration ?: 1f) * 6.2832f)) / sqrt(1f - a * a)
         }
-        f.animT = if (over) game.vaultQ else if (using) game.bomb.useT else if (clipName.startsWith("yat")) f.prone else if (f.air == 0 && f.landT > 0f) Hava.LAND_T - f.landT else f.animT + dt * rate
+        f.animT = if (emo) f.emoteT else if (over) game.vaultQ else if (using) game.bomb.useT else if (clipName.startsWith("yat")) f.prone else if (f.air == 0 && f.landT > 0f) Hava.LAND_T - f.landT else f.animT + dt * rate
         val clip = soldier.clips[clipName] ?: return
         val loop = f.alive && !over
         soldier.fadeClip = soldier.clips[f.prevClip]
@@ -2382,7 +2412,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         // Ölürse beden bu duruştan yığılır
         val keep = f.lastM ?: FloatArray(bones.size).also { f.lastM = it }
         System.arraycopy(bones, 0, keep, 0, bones.size)
-        f.lastYaw = f.yaw + f.bodyOff
+        val turned = if (emo) f.emoteYaw else f.yaw + f.bodyOff
+        f.lastYaw = turned
         f.lastAge = 0f
         // Zıplarken bacaklar toplanır: çömelme duruşunda gövde yerinde kalır
         f.tuck += ((if (f.hop && busy && !over) 1f else 0f) - f.tuck) * min(1f, dt * 11f)
@@ -2405,7 +2436,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
             val st = f.animT / clip.duration * 6.2832f
             val run = f.runK
             Matrix.translateM(model, 0, f.x + cos(f.yaw) * 0.10f * f.peek, f.y - (if (f.hitPart == 1) hk * 0.07f else 0f) + 0.42f * f.tuck, f.z + sin(f.yaw) * 0.10f * f.peek)
-            Matrix.rotateM(model, 0, -Math.toDegrees((if (aloft) f.airYaw else f.yaw + f.bodyOff).toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, -Math.toDegrees((if (aloft) f.airYaw else turned).toDouble()).toFloat(), 0f, 1f, 0f)
             if (lying) {
                 // Yatan beden zeminin eğimine uyar (baş ile ayakların altındaki yükseklik farkı)
                 val s = sin(f.yaw); val c = cos(f.yaw)
@@ -2481,14 +2512,18 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
     /** bare: kendi gözünden (araçta) bakarken kask, yelek katları ve çanta çizilmez. */
     private fun drawBody(f: Fighter, bones: FloatArray, bare: Boolean = false) {
         val kit = min(f.team, 1)
-        val body = if (kit == 0) soldier else soldier2
+        val own = f === game.player || f === game.menuMan
+        val look = if (kit != 0) 0 else if (own) kitNow else if (f.net && game.hava) f.look else 0
+        val worn = if (look > 0) kitOf(look) else null
+        val civil = worn?.body != null
+        val body = worn?.body ?: if (kit == 0) soldier else soldier2
         GLES20.glUseProgram(skinProg)
         GLES20.glDisableVertexAttribArray(aMat)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skinVbo[kit])
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, if (civil) worn!!.vbo else skinVbo[kit])
         GLES20.glEnableVertexAttribArray(aUV)
         GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 76, 68)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (kit == 0 && kitTex != 0 && (f === game.player || f === game.menuMan)) kitTex else soldierTex[kit])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, worn?.tex ?: soldierTex[kit])
         GLES20.glUniform1f(sMat, 14f)
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 76, 0)
         GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 76, 12)
@@ -2504,19 +2539,19 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(sModel, 1, false, model, 0)
         // Takımlar kıyafetten ayrılır
         GLES20.glUniform4f(sTint, 1f, 1f, 1f, 1f)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, skinIbo[kit])
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, if (civil) worn!!.ibo else skinIbo[kit])
         // Uzaktaki asker daha az üçgenle çizilir (araclar/hafiflet.py)
         val lod = lodAt(f.x, f.z, 7f, 18f)
         val gr = body.groups
         if (gr == null) GLES20.glDrawElements(GLES20.GL_TRIANGLES, body.lod[lod + 1] - body.lod[lod], GLES20.GL_UNSIGNED_SHORT, body.lod[lod] * 2)
-        else if (bare) groups(gr, lod, 0, 2)
+        else if (bare) groups(gr, lod, 0, if (civil) 1 else 2)
         else {
             // Paraşüt türünde kask, yelek ve çanta seviyesine göre; öbür türlerde takımın kendi kıyafeti
             val live = game.hava && game.phase != Game.MENU && f !== game.menuMan
-            val vest = if (live) f.vest else 2
-            val hat = if (live) f.helmet else if (kit == 0) 2 else 0
-            val bag = if (live) f.bag else if (kit == 0) 2 else 0
-            groups(gr, lod, 0, if (vest >= 3) 4 else if (vest == 2) 3 else 2)
+            val vest = if (live) f.vest else if (civil) 0 else 2
+            val hat = if (live) f.helmet else if (kit == 0 && !civil) 2 else 0
+            val bag = if (live) f.bag else if (kit == 0 && !civil) 2 else 0
+            groups(gr, lod, 0, if (vest >= 3) 4 else if (vest == 2) 3 else if (civil && vest == 0) 1 else 2)
             groups(gr, lod, if (hat == 3) 6 else 4 + hat, 5 + hat)
             groups(gr, lod, 8 + bag, 9 + bag)
         }

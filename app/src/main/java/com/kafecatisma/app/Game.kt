@@ -205,6 +205,12 @@ class Fighter {
     /** Havada düz uzanıp ileri süzülme 0..1. */
     var glide = 0f
     var vaporT = 0f
+    /** Yaptığı hareket (Career.MOVES; -1: yok), kaçıncı saniyesi ve başlarken baktığı yön. */
+    @Volatile var emote = -1
+    var emoteT = 0f
+    var emoteYaw = 0f
+    /** Giydiği kıyafet (Career.KITS numarası). */
+    var look = 0
     /** Ağrı kesicinin henüz vermediği can. */
     var regen = 0f
     var gasT = 0f
@@ -402,6 +408,8 @@ class Input {
         const val THROW = 302
         /** Yanındaki açık ev kapısını kapatır. */
         const val DOOR = 305
+        /** Hareket yap: + hareket numarası. */
+        const val EMOTE = 360
         /** Çantadaki eşyayı yere bırakır: + malzeme numarası (Hayatta.AMMO...). */
         const val SHED = 320
     }
@@ -668,6 +676,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         /** Mermi bu kadarını atıldığı anda alır; ötesini kendi hızıyla uçar: koşan uzak hedefin biraz önüne sıkılır. */
         const val LEG = 32f
         const val BULLET_FAR = 450f
+        /** Hareketlerin süresi (klip boyu, saniye). */
+        val MOVE_T = floatArrayOf(2.33f, 2.66f, 2.13f, 2.03f, 2.26f, 4.53f, 5.06f, 1.46f, 1.86f, 3.33f)
         /** Paraşüt türünde inilen silahlar ve evlerde bulunanlar. */
         private val KIT_NEAR = intArrayOf(1, 21, 1, 21, 22, 23)
         private val KIT_FAR = intArrayOf(4, 24)
@@ -734,6 +744,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Kariyer sayfasında denenen kaplama ve kıyafet; -1: takılı olan. */
     @Volatile var tryGun = -1
     @Volatile var tryKit = -1
+    /** Lobideki asker: ortada mı, parmakla ne kadar döndürüldü. */
+    @Volatile var menuMid = true
+    @Volatile var menuTurn = 0f
+    private var menuK = 1f
+    fun showMove(i: Int) { menuMan.emoteT = 0f; menuMan.emote = i }
     val lookGun: Int get() = if (phase == MENU && tryGun >= 0) tryGun else career?.skin ?: 0
     val lookKit: Int get() = if (phase == MENU && tryKit >= 0) tryKit else career?.kit ?: 0
 
@@ -1480,7 +1495,12 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 player.pitch = m[7] + sin(menuSpin * 0.27f) * 0.006f
                 menuMan.x = m[3]
                 menuMan.z = m[4]
-                menuMan.yaw = m[5]
+                // Lobide asker ortada, sol tarafı kaplayan sayfalarda sağda durur
+                menuK += ((if (menuMid) 1f else 0f) - menuK) * min(1f, dt * 5f)
+                player.yaw += angDiff(atan2(m[3] - m[0], m[1] - m[4]), m[2]) * 0.96f * menuK
+                menuMan.yaw = m[5] + menuTurn
+                menuMan.emoteYaw = menuMan.yaw
+                if (menuMan.emote >= 0) { menuMan.emoteT += dt; if (menuMan.emoteT >= MOVE_T[menuMan.emote]) menuMan.emote = -1 }
                 return
             }
             BUY -> {
@@ -1707,7 +1727,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     /** Göze inerken ve omuza çıkarken bakış öyle döner ki ekranın ortası aynı noktada kalır. */
     private fun tpSwitch() {
         // Kurma kolu çekilirken ya da şarjör değişirken kamera omuza çıkıp geri gelmez: nişan bırakılana kadar gözde kalır
-        val out = thirdPerson && hava && !input.aim
+        val out = (thirdPerson || player.emote >= 0) && hava && !input.aim
         if (out == tpOut) return
         val p = player
         val y0 = if (tpK > 0f) atan2(camDX, -camDZ) else p.yaw
@@ -1961,6 +1981,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c in Input.SHED until Input.SHED + Hayatta.KINDS -> shedItem(c - Input.SHED)
             c == Input.CAR -> if (player.alive && phase == LIVE) { val a = player.car; if (a != null) { if (abs(a.speed) > 4f) { wantOut = !wantOut; if (wantOut) showMsg("Araç duruyor, inilecek") } else leaveCar() } else nearCar?.let { enterCar(it) } }
             c == Input.DOOR -> closeDoor()
+            c in Input.EMOTE until Input.EMOTE + MOVE_T.size -> startMove(c - Input.EMOTE)
             c >= Input.OPTIC -> if (player.alive) setOptic((c - Input.OPTIC) / 10, (c - Input.OPTIC) % 10 - 1)
             c >= Input.BUY -> buy(c - Input.BUY)
             !player.alive || (phase != LIVE && phase != BUY) -> {}
@@ -2495,6 +2516,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             return
         }
         applyLook()
+        p.look = lookKit
+        if (p.emote >= 0) moveTick(p, dt)
         if (p.car != null || p.air > 0 || p.landT > 0f || vaultT > 0f) { input.peek = 0; p.peek = 0f } else leanOut(p, dt)
         p.car?.let { aimName = ""; drive(p, it, dt); return }
         if (p.air > 0) { aimName = ""; airPlayer(dt); return }
@@ -5572,6 +5595,42 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         buzz(25, 100)
     }
 
+    // ---- Hareketler (el sallama, alkış, takla...) ----
+
+    private var emoteHp = 0f
+    /** Şu anda hareket yapılabilir mi? Yalnız 3. şahıs görünümü olan türlerde. */
+    val canMove get() = player.let { p -> hava && phase == LIVE && p.alive && p.air == 0 && p.landT <= 0f && p.car == null && p.onGround && vaultT <= 0f && p.prone < 0.05f && p.healT <= 0f && !nadeOut }
+
+    private fun startMove(i: Int) {
+        val p = player
+        if (!canMove || career?.open(Career.MOVES[i]) == false) return
+        input.crouch = false
+        input.aim = false
+        input.peek = 0
+        aiming = false
+        p.reloadT = 0f
+        p.vx = 0f
+        p.vz = 0f
+        p.emote = i
+        p.emoteT = 0f
+        p.emoteYaw = p.yaw
+        emoteHp = p.hp
+    }
+
+    /** Yürüyünce, ateş edince ya da vurulunca hareket yarıda kalır. */
+    private fun moveTick(p: Fighter, dt: Float) {
+        p.emoteT += dt
+        if (p.emoteT >= MOVE_T[p.emote] || !canMove || p.hp < emoteHp || input.fire || input.aim || input.prone || input.crouch || p.reloadT > 0f ||
+            input.moveX * input.moveX + input.moveY * input.moveY > 0.05f) p.emote = -1
+        else emoteHp = p.hp
+    }
+
+    /** Ağdaki oyuncunun kıyafeti ve hareketi. */
+    private fun netLook(f: Fighter, s: NetState) {
+        f.look = s.look
+        if (s.emote != f.emote) { f.emote = s.emote; f.emoteT = 0f; f.emoteYaw = s.v[3] }
+    }
+
     // ---- Pencereden geçme ----
 
     /** Önünde zıplayınca geçilecek pencere (düğmenin üstünde yazar). */
@@ -6787,6 +6846,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (st.air == 0 && f.air > 0) f.protT = Hava.LAND_PROTECT
                 follow(f, st)
                 f.bag = st.bag
+                netLook(f, st)
                 for (i in 0..2) f.meds[i] = st.meds[i]
                 val busy = st.has(NetState.USE) && (bomb.state == Bomb.CARRIED && bomb.carrier === f || bomb.state == Bomb.PLANTED && f.team != atkTeam)
                 if (busy) { if (bomb.user == null) { bomb.user = f; bomb.useT = 0f } } else if (bomb.user === f) bomb.user = null
@@ -6997,7 +7057,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 f.vest = st.vest
                 f.helmetHp = st.helmetHp
                 f.vestHp = st.vestHp
-                if (f.net) { f.bag = st.bag; follow(f, st) }
+                if (f.net) { f.bag = st.bag; netLook(f, st); follow(f, st) }
             }
         }
     }
@@ -7052,6 +7112,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         if (!f.alive) { updateDeath(f, dt); return }
         if (f.air == Hava.IN_PLANE) { f.x = lift.x; f.y = lift.y - 0.6f; f.z = lift.z; return }
         f.tAge += dt
+        if (f.emote >= 0) f.emoteT += dt
         val a = min(f.tAge, 0.16f)
         val k = min(1f, dt * 15f)
         val x0 = f.x

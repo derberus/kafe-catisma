@@ -6,9 +6,25 @@ t = t.replace(a, '''    private var cek = -1
     private var cekB = 0L
     private var cekA: Arac? = null
     /** [araç, durum, 3. şahıs] durum: 0 sağlam, 1 ateş edilen, 2 yanan, 3 patlama anı, 4 enkaz, 5 inik lastikle sürüş, 6 ve 7 içeriden (düz, sağa kırık), 8 üstü açık cip dışarıdan, 9 silahlı askerler */
-    private val cekL = arrayOf(floatArrayOf(4f, 0f), floatArrayOf(6f, 6f), floatArrayOf(6f, 7f), floatArrayOf(5f, 7f), floatArrayOf(4f, 7f), floatArrayOf(6f, 8f), floatArrayOf(6f, 9f))
+    private val cekL = arrayOf(floatArrayOf(6f, 9f), floatArrayOf(6f, 9f), floatArrayOf(6f, 10f))
+    /** Lobi: [kıyafet, hareket, saniye]. */
+    private val cekN = arrayOf(floatArrayOf(12f, -1f, 2f), floatArrayOf(14f, 6f, 1.3f), floatArrayOf(9f, 9f, 0.95f), floatArrayOf(10f, 0f, 1.1f), floatArrayOf(13f, 8f, 0.72f))
+    private var cekM = 0
+    private var cekS = false
+    private var cekW = 0L
+    private var cekKit = -1
     private fun cekim(dt: Float): Float {
         val p = player
+        if (phase == MENU && cek < 0 && cekM < cekN.size) {
+            if (!mapReady) return dt
+            if (cekW == 0L) cekW = System.nanoTime()
+            if (System.nanoTime() - cekW < 40_000_000_000L) return dt
+            if (cekB != 0L) { if (System.nanoTime() - cekB > 14_000_000_000L) { cekB = 0L; cekM++; cekT = 0f; cekS = false; menuMan.emote = -1 }; return 1e-5f }
+            val n = cekN[cekM]; cekKit = n[0].toInt()
+            if (!cekS) { cekS = true; cekT = 0f; if (n[1] >= 0f) showMove(n[1].toInt()) }
+            cekT += min(dt, 0.04f); if (cekT > n[2]) { cekB = System.nanoTime(); android.util.Log.i("CEKIM", "$cekM lobi") }
+            return min(dt, 0.04f)
+        }
         if (phase == MENU) { if (cekT == 0f) { cekT = 1f; input.commands.add(Input.MODE + SURVIVE); input.commands.add(Input.START_MED) }; return dt }
         if (cek < 0) { if (p.air != Hava.IN_PLANE) return dt; cek = 0; cekT = 0f }
         if (cek >= cekL.size) return 1e-5f
@@ -23,7 +39,7 @@ t = t.replace(a, '''    private var cek = -1
                 val a = world.nodes[r.nextInt(world.nodes.size)]; if (dist(a[0], a[1], 330f, 860f) > 260f || !world.openSky(a[0], a[1], 3f) || world.groundAt(a[0], a[1], 0.3f, 0.5f) > 0.05f) continue
                 if ((0..11).all { k -> val w = k * 0.5236f; world.clear(a[0], 0.5f, a[1], a[0] + cos(w) * 13f, 0.5f, a[1] + sin(w) * 13f) }) { bx = a[0]; bz = a[1]; break }
             }
-            val c = Arac(q[0].toInt(), bx, bz, 0f); cars.add(c); cekA = c; thirdPerson = q[1] == 5f || q[1] == 8f
+            val c = Arac(q[0].toInt(), bx, bz, 0f); cars.add(c); cekA = c; thirdPerson = q[1] == 5f || q[1] == 8f || q[1] == 10f; cekKit = 12; p.emote = -1
             c.paint = if (q[1] == 8f) 11 else if (q[0] == 5f) 3 else 0
             p.give(Weapons.byId(2)!!); p.y = 0f
             if (q[1] in 6f..8f) { c.driver = p; p.car = c; p.yaw = c.yaw }
@@ -40,13 +56,14 @@ t = t.replace(a, '''    private var cek = -1
             6 -> { input.moveY = -1f; input.moveX = 0f }
             7 -> { input.moveY = -0.7f; input.moveX = if (cekT > 1.7f) 0.6f else 0f }
             8 -> { input.moveY = 0f; p.yaw = c.yaw + 2.4f; camLook = 1f }
-            9 -> { val ids = intArrayOf(2, 3, 4, 8, 1, 7); var n = 0; for (f in fighters) if (f !== p && n < 6) {
+            10 -> if (cekT > 0.8f && p.emote < 0) { p.emote = 6; p.emoteT = 0f; p.emoteYaw = p.yaw + 2.7f; emoteHp = p.hp }
+            9 -> { val ids = intArrayOf(20, 21, 22, 23, 24, 2); var n = 0; for (f in fighters) if (f !== p && n < 6) {
                 f.air = 0; f.landT = 0f; f.open = 0f; f.hp = 100f; f.ai?.let { it.aimYaw = p.yaw + 2.4f; it.aimPitch = 0f }; f.blindT = 1f; f.cooldown = 1f; val w = Weapons.byId(ids[n])!!
                 if (w.slot == 1) { f.primary = w; f.slot = 1 } else { f.sidearm = w; f.slot = 0 }; f.held = w; f.drawT = -1f; val s = (n - 2.5f) * 0.95f
                 f.x = p.x + sin(p.yaw) * 3.6f + cos(p.yaw) * s; f.z = p.z - cos(p.yaw) * 3.6f + sin(p.yaw) * s; f.y = 0f; f.vx = 0f; f.vz = 0f; f.yaw = p.yaw + (if (n % 2 == 0) 2.5f else 3.9f); f.crouch = 0f; f.prone = 0f; n++ } }
         }
         val bit = when (q[1].toInt()) { 1 -> 2.15f; 2 -> 3.5f; 3 -> 2.22f; 4 -> 6.5f; 5 -> 2.6f; 6 -> 3.2f; 7 -> 2.25f; else -> 2.4f }
-        if (cekT > bit) { cekB = System.nanoTime(); input.fire = false; android.util.Log.i("CEKIM", "$cek saglik=${c.health} enkaz=${c.wreck} hiz=${c.speed} sapma=${c.yaw} (${p.x}, ${p.z})") }
+        if (cekT > bit) { cekB = System.nanoTime(); input.fire = false; android.util.Log.i("CEKIM", "${cek + cekN.size} saglik=${c.health} enkaz=${c.wreck} hiz=${c.speed} sapma=${c.yaw} (${p.x}, ${p.z})") }
         return min(dt, 0.04f)
     }
     private fun protT0(p: Fighter) { p.protT = 5f; p.hp = 100f }
@@ -54,6 +71,7 @@ t = t.replace(a, '''    private var cek = -1
     private fun step(dtA: Float) {
         val dt = cekim(dtA)
 '''); 
+a = 'val lookKit: Int get() = '; assert t.count(a) == 1; t = t.replace(a, a + 'if (cekKit >= 0) cekKit else ')
 if 'var glide' not in t: t = t.replace('p.glide = 0f; ', '')   # eski sürümle karşılaştırma
 open(p, 'w', encoding='utf8', newline='').write(t)
 # Haritanın yüklenme süresi günlüğe

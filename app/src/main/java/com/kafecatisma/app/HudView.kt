@@ -180,6 +180,9 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private val bMed = Btn("ilac", "Sağlık", 48f)
     private val bBag = Btn("canta", "Çanta", 48f)
     private val bView = Btn("kamera", "1. / 3. şahıs", 36f)
+    private val bMove = Btn("hareket", "Hareketler", 36f)
+    private val moveCells = Array(Career.MOVES.size) { RectF() }
+    private var moveOpen = false
     private var medOpen = false
     private var bagOpen = false
     /** Sağlık düğmesinin gösterdiği malzeme: en son kullanılan. */
@@ -199,7 +202,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     private fun bagPic(n: String): Bitmap = bagPics.getOrPut(n) { files.open("canta/$n.png").use { android.graphics.BitmapFactory.decodeStream(it)!! } }
     private val bBuy = Btn("satinal", "Satın al", 150f, 37f)
     /** Dokunuşta öncelik sırası; joystick en altta. */
-    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bPeekL, bPeekR, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bCar, bDoor, bMed, bBag, bView, bSlot1, bSlot2, bJoy)
+    private val ctl = arrayOf(bScore, bBuy, bFire, bFire2, bAim, bCrouch, bProne, bPeekL, bPeekR, bJump, bReload, bNade, bKnife, bCancel, bUse, bPick, bCar, bDoor, bMed, bBag, bView, bMove, bSlot1, bSlot2, bJoy)
     private val slotPrimary = RectF()
     private val slotPistol = RectF()
     private val buyRect = RectF()
@@ -252,6 +255,8 @@ class HudView(context: Context, private val game: Game) : View(context) {
         freeSpot(bMed)
         freeSpot(bBag)
         freeSpot(bView)
+        freeSpot(bMove)
+        for (i in moveCells.indices) { val x = vw / 2f - 446f + (i % 5) * 182f; val y = 226f + (i / 5) * 214f; moveCells[i].set(x, y, x + 164f, y + 164f) }
         syncRects()
         sv.layout(vw)
         menu.layout(vw)
@@ -370,6 +375,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             return true
         }
         if (!ground) return false
+        if (bMove.hit(x, y)) { moveOpen = !moveOpen; medOpen = false; bagOpen = false; mapOpen = false; game.uiClick(); return true }
         if (bBag.hit(x, y)) { bagOpen = !bagOpen; bagPick = -1; medOpen = false; mapOpen = false; game.uiClick(); return true }
         if (medOpen) for (r in 0..2) if (hypot(x - bMed.x, y - medY(r)) < 52f) { useMed(medRows[r]); return true }
         if (x in medArrow.left - 8f..medArrow.right + 8f && y in medArrow.top - 8f..medArrow.bottom + (if (medUp()) 0f else 8f)) { medOpen = !medOpen; game.uiClick(); return true }
@@ -408,6 +414,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         put(bMed, vw / 2f - 392f, 762f)
         put(bBag, 74f, 836f)
         put(bView, 388f, 50f)
+        put(bMove, 476f, 50f)
     }
 
     private fun syncRects() {
@@ -556,6 +563,16 @@ class HudView(context: Context, private val game: Game) : View(context) {
             2 -> { bagOpen = false; game.uiClick(); return }
             3 -> { roles[id] = ROLE_BAG; return }
         }
+        // Hareket listesi açıkken: dokunulan hareketi yapar, dışına dokununca kapanır
+        if (moveOpen && !bMove.hit(x, y)) {
+            for (i in moveCells.indices) if (moveCells[i].contains(x, y)) {
+                if (career.open(Career.MOVES[i])) { input.commands.add(Input.EMOTE + i); moveOpen = false }
+                game.uiClick()
+                return
+            }
+            if (x in vw / 2f - 470f..vw / 2f + 470f && y in 160f..660f) return
+            moveOpen = false
+        }
         if (mapOpen && !(bagOpen && bagRect.contains(x, y)) && mapTap(x, y)) return
         when {
             bMenu.contains(x, y) -> {
@@ -666,6 +683,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
     }
 
     private fun move(id: Int, x: Float, y: Float) {
+        if (game.phase == Game.MENU && !settingsOpen && !editOpen) { menu.drag(x - (lastX[id] ?: x)); lastX[id] = x; return }
         val b = drag
         if (editOpen && b != null && id == dragId) {
             b.x = x + dragDX
@@ -735,6 +753,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         if (editOpen) { drag = null; savePlaces(); editOpen = false; return true }
         if (autoOpen) { autoOpen = false; return true }
         if (settingsOpen) { closeSettings(); return true }
+        if (moveOpen) { moveOpen = false; return true }
         if (mapOpen) { mapOpen = false; return true }
         if (bagOpen) { bagOpen = false; return true }
         if (game.phase != Game.MENU) return false
@@ -805,6 +824,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
         drawMedBtn(c)
         drawBagBtn(c)
         drawViewBtn(c)
+        drawMoveBtn(c)
         drawBuyButton(c)
         for (b in ctl) {
             val bad = ctl.any { it !== b && it.touches(b) }
@@ -1011,6 +1031,7 @@ class HudView(context: Context, private val game: Game) : View(context) {
             drawControls(c)
             if (game.hava) { drawViewBtn(c); if (p.air > 0) { if (!mapOpen) drawAir(c) } else drawMeds(c) } else drawBagBtn(c)
             if (game.mode == Game.BOMB) drawBombUi(c)
+            if (game.hava && p.air == 0 && p.car == null) { drawMoveBtn(c); if (moveOpen) drawMoves(c) } else moveOpen = false
             if (game.canBuy) { if (game.buyOpen) drawBuy(c) else drawBuyButton(c) }
             if (p.protT > 0f && p.air == 0 && game.phase == Game.LIVE && !game.buyOpen) {
                 small.textAlign = Paint.Align.CENTER
@@ -1383,6 +1404,41 @@ class HudView(context: Context, private val game: Game) : View(context) {
         text.textSize = 28f
         text.color = Color.rgb(255, 210, 120)
         c.drawText(if (game.thirdPerson) "3" else "1", x + 25f, y + 12f, text)
+        text.color = Color.WHITE
+        text.textSize = 34f
+    }
+
+    /** Gülen yüz: hareketler listesini açar. */
+    private fun drawMoveBtn(c: Canvas) {
+        roundBtn(c, bMove, moveOpen)
+        val x = bMove.x
+        val y = bMove.y
+        icon.strokeWidth = 4f
+        c.drawCircle(x, y, 19f, icon)
+        fill.color = Color.WHITE
+        c.drawCircle(x - 7f, y - 5f, 3.2f, fill)
+        c.drawCircle(x + 7f, y - 5f, 3.2f, fill)
+        arcRect.set(x - 10f, y - 8f, x + 10f, y + 11f)
+        c.drawArc(arcRect, 20f, 140f, false, icon)
+    }
+
+    /** Hareket listesi: kilitliler kaçıncı seviyede açılacağını gösterir. */
+    private fun drawMoves(c: Canvas) {
+        fill.color = Color.argb(214, 12, 14, 20)
+        c.drawRect(vw / 2f - 470f, 160f, vw / 2f + 470f, 660f, fill)
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = 32f
+        text.color = Color.rgb(255, 190, 110)
+        c.drawText("HAREKETLER", vw / 2f, 204f, text)
+        for ((i, l) in Career.MOVES.withIndex()) {
+            val q = moveCells[i]
+            val open = career.open(l)
+            careerView.pic(l)?.let { c.drawBitmap(it, null, q, iconPaint) }
+            if (!open) { fill.color = Color.argb(168, 6, 8, 12); c.drawRect(q.left, q.top, q.right, q.bottom, fill) }
+            text.textSize = 24f
+            text.color = if (open) Color.WHITE else Color.rgb(150, 156, 168)
+            c.drawText(if (open) l.name else "Seviye ${l.level}", q.centerX(), q.bottom + 30f, text)
+        }
         text.color = Color.WHITE
         text.textSize = 34f
     }

@@ -43,6 +43,11 @@ class Menu(private val context: Context, private val game: Game, private val pre
         const val EXIT = 4
         const val CAREER = 5
         const val FRIENDS = 6
+        const val WEAR = 7
+        const val MOVES = 8
+        /** Yazının lobide, üst ortadaki küçük hâli. */
+        private const val LS = 0.34f
+        private const val LY = 14f
 
         // Açılışın zamanları (saniye); ses dosyasıyla aynı
         private val HIT = floatArrayOf(0.95f, 1.2f, 1.45f, 1.7f, 1.95f)
@@ -98,11 +103,15 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private val shade: Bitmap by lazy { open("logo/golge.png") }
     private val maps = arrayOfNulls<Bitmap>(World.COUNT)
     private fun mapPic(i: Int) = maps[i] ?: open("harita/$i.jpg").also { maps[i] = it }
-    private val icons: Array<Bitmap> by lazy { Array(13) { open("icons/w$it.png") } }
+    private val icons = HashMap<Int, Bitmap>()
+    private fun icon(i: Int) = icons.getOrPut(i) { open("icons/w$i.png") }
 
     private var vw = 1600f
     private val home = Array(5) { RectF() }
     private val bFriends = RectF()
+    private val bWear = RectF()
+    private val bMoves = RectF()
+    private val logoX get() = (vw - LW * LS) / 2f
     val lobby = LobbyView(game, prefs) { mapPic(it) }
     private val cards = Array(World.COUNT) { RectF() }
     private val modes = Array(Game.MODES) { RectF() }
@@ -125,9 +134,13 @@ class Menu(private val context: Context, private val game: Game, private val pre
         vw = w
         cv.layout(w)
         lobby.layout(w)
-        bFriends.set(650f, 296f, 650f + min(400f, vw * 0.235f), 402f)
-        home[0].set(70f, 296f, 620f, 402f)
-        for (i in 1..4) home[i].set(70f, 418f + (i - 1) * 92f, 500f, 496f + (i - 1) * 92f)
+        // Lobi: seviye sol üstte, ayarlar sağ üstte, başla sol altta, kıyafet ve hareketler sağ altta, asker ortada
+        bFriends.set(40f, 180f, 440f, 280f)
+        home[0].set(40f, 756f, 560f, 872f)
+        home[1].set(40f, 296f, 440f, 374f)
+        for (i in 2..4) home[i].set(vw - 130f - (i - 2) * 106f, 30f, vw - 40f - (i - 2) * 106f, 120f)
+        bMoves.set(vw - 420f, 636f, vw - 40f, 746f)
+        bWear.set(vw - 420f, 762f, vw - 40f, 872f)
         val n = cards.size
         val cw = (vw - 140f - 24f * (n - 1)) / n
         val ch = min(cw / 2.162f, 215f)
@@ -144,11 +157,13 @@ class Menu(private val context: Context, private val game: Game, private val pre
     private fun go(p: Int) {
         // Çıkış sorusu ana sayfanın üstünde açılır: düğmeler yeniden kaymaz
         if (p != EXIT && page != EXIT) pageT = 0f
-        if (page == CAREER) cv.leave()
+        if (page == CAREER || page == WEAR) cv.leave()
         if (page == FRIENDS && p != FRIENDS) lobby.leave()
         page = p
         if (p == FRIENDS) lobby.enter()
-        if (p == CAREER) cv.enter()
+        if (p == CAREER || p == WEAR) cv.enter()
+        game.menuTurn = 0f
+        game.menuMid = p != CAREER && p != WEAR && p != MOVES
     }
 
     /** Geri tuşu: açık sayfayı kapatır, ana sayfadaysa çıkışı sorar. */
@@ -170,7 +185,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
         if (introT >= 0f) { skip(); return }
         if (game.netWait) return
         when (page) {
-            HOME -> if (cv.card.contains(x, y)) { game.uiClick(); go(CAREER) } else if (bFriends.contains(x, y)) { game.uiClick(); go(FRIENDS) } else for (i in home.indices) if (home[i].contains(x, y)) {
+            HOME -> if (cv.card.contains(x, y)) { game.uiClick(); go(CAREER) } else if (bFriends.contains(x, y)) { game.uiClick(); go(FRIENDS) } else if (bWear.contains(x, y)) { game.uiClick(); go(WEAR) } else if (bMoves.contains(x, y)) { game.uiClick(); go(MOVES) } else if (x in vw / 2f - 170f..vw / 2f + 170f && y in 200f..720f) greet() else for (i in home.indices) if (home[i].contains(x, y)) {
                 game.uiClick()
                 when (i) {
                     0 -> go(PLAY)
@@ -187,10 +202,19 @@ class Menu(private val context: Context, private val game: Game, private val pre
             }
             else -> {
                 if (bBack.contains(x, y)) { game.uiClick(); if (page == FRIENDS) back() else go(HOME); return }
-                if (page == FRIENDS) lobby.tap(x, y) else if (page == PLAY) tapPlay(x, y) else if (page == CAREER) cv.tapPage(x, y)
+                if (page == FRIENDS) lobby.tap(x, y) else if (page == PLAY) tapPlay(x, y) else if (page == CAREER) cv.tapPage(x, y) else if (page == WEAR) cv.tapWear(x, y) else if (page == MOVES) cv.tapMoves(x, y)
             }
         }
     }
+
+    /** Lobideki askere dokununca açık hareketlerinden birini yapar. */
+    private fun greet() {
+        val l = Career.MOVES.filter { cv.career.open(it) }
+        game.showMove(l[(clock * 7f).toInt() % l.size].index)
+    }
+
+    /** Parmak kayınca lobideki asker döner. */
+    fun drag(dx: Float) { if (introT < 0f && (page == HOME || page == CAREER || page == WEAR || page == MOVES)) game.menuTurn -= dx * 0.008f }
 
     /** Büyük ada iki üç kişiyle boş kalır: kişi sayısı da yükselir (oyuncu yine değiştirebilir). */
     private fun toSurvive() { game.wantMode = Game.SURVIVE }
@@ -215,6 +239,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             game.uiClick()
             game.input.commands.add(Input.START_EASY + diff)
             page = HOME
+            game.menuMid = true
         }
     }
 
@@ -305,7 +330,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             introT = if (introT < HOLD && next >= HOLD && !game.mapReady) HOLD - 0.001f
                 else if (at > 0f && next < HOLD - 0.2f) { if (kotlin.math.abs(at - next) > 0.12f) at else next + (at - next) * 0.15f }
                 else next
-            if (introT >= END) { introT = -1f; pageT = 5f } else { drawIntro(c, introT); return }
+            if (introT >= END) { introT = -1f; pageT = 5f; game.showMove(0) } else { drawIntro(c, introT); return }
         }
         pageT += dt
         when (page) {
@@ -314,15 +339,21 @@ class Menu(private val context: Context, private val game: Game, private val pre
             HELP -> drawHelp(c)
             FRIENDS -> { head(c, lobby.title()); lobby.draw(c, clock) }
             CAREER -> { head(c, "KARİYER", vw * 0.6f); cv.drawPage(c) }
+            WEAR -> { head(c, "KIYAFETLER", vw * 0.6f); cv.drawWear(c) }
+            MOVES -> { head(c, "HAREKETLER", vw * 0.6f); cv.drawMoves(c) }
             else -> { drawHome(c, 1f); if (page == EXIT) drawExit(c) }
         }
     }
 
     private fun drawHome(c: Canvas, k: Float) {
-        put(c, shade, 0f, 0f, min(1050f, vw * 0.62f), 900f, k)
-        if (introT < 0f) put(c, logo, 46f, 34f, LW * 0.56f, (LH + 24f) * 0.56f)
-        val names = arrayOf("OYUNA BAŞLA", "SİLAHLAR", "AYARLAR", "NASIL OYNANIR", "ÇIKIŞ")
-        for (i in home.indices) {
+        put(c, shade, 0f, 0f, min(720f, vw * 0.42f), 900f, k)
+        if (introT < 0f) put(c, logo, logoX, LY, LW * LS, (LH + 24f) * LS)
+        val names = arrayOf("OYUNA BAŞLA", "SİLAHLAR")
+        for (i in 2..4) corner(c, home[i], i, k)
+        side(c, bWear, "KIYAFETLER", Career.KITS.first { it.index == cv.career.kit }, Career.KITS, k)
+        side(c, bMoves, "HAREKETLER", Career.MOVES[6], Career.MOVES, k)
+        if (k >= 0.99f) cv.drawTasks(c, 40f, 392f, 400f)
+        for (i in names.indices) {
             // Düğmeler sırayla soldan kayarak gelir
             val a = ease((pageT - i * 0.05f) / 0.3f) * k
             val dx = (a - 1f) * 420f
@@ -350,13 +381,55 @@ class Menu(private val context: Context, private val game: Game, private val pre
         fit(c, "ARKADAŞLA OYNA", bFriends.left + (fa - 1f) * 120f + 32f, bFriends.top + 52f, 36f, bFriends.width() - 74f, Color.argb((255 * fa).toInt(), 255, 255, 255), bold = true)
         fit(c, "Aynı Wi-Fi'de, kodla ya da adla", bFriends.left + (fa - 1f) * 120f + 32f, bFriends.top + 84f, 23f, bFriends.width() - 74f, Color.argb((225 * fa).toInt(), 220, 236, 250))
         cv.drawCard(c, k, clock)
-        // Sağ altta: son seçilen oyun
+        // Başla düğmesinin üstünde: son seçilen oyun
         val s = World.NAMES[game.nextMap] + "  •  " + Game.MODE_NAMES[game.wantMode] + "  •  " + crowd(game.teamSize)
         val a = (k * 255).toInt()
-        r.set(vw - 640f, 826f, vw - 40f, 876f)
+        r.set(40f, 700f, 560f, 748f)
         fill.color = Color.argb(a * 150 / 255, 10, 12, 18)
         c.drawRect(r.left, r.top, r.right, r.bottom, fill)
-        fit(c, s, vw - 60f, 860f, 26f, 560f, Color.argb(a * 230 / 255, 236, 240, 246), Paint.Align.RIGHT)
+        fit(c, s, 60f, 733f, 26f, 480f, Color.argb(a * 230 / 255, 236, 240, 246))
+    }
+
+    /** Sağ alttaki resimli düğme; açık olanların sayısı da yazar. */
+    private fun side(c: Canvas, q: RectF, s: String, l: Career.Look, all: List<Career.Look>, k: Float) {
+        val a = ease((pageT - 0.1f) / 0.3f) * k
+        val dx = (1f - a) * 420f
+        fill.color = Color.argb((205 * a).toInt(), 16, 19, 26)
+        c.drawRect(q.left + dx, q.top, q.right + dx, q.bottom, fill)
+        cv.pic(l)?.let { put(c, it, q.left + dx + 6f, q.top + 6f, q.height() - 12f, q.height() - 12f, a) }
+        fill.color = Color.argb((255 * a).toInt(), 255, 132, 24)
+        c.drawRect(q.right + dx - 7f, q.top, q.right + dx, q.bottom, fill)
+        fit(c, s, q.left + dx + 122f, q.top + 52f, 36f, q.width() - 150f, Color.argb((245 * a).toInt(), 240, 243, 248), bold = true)
+        fit(c, "${all.count { cv.career.open(it) }} / ${all.size} açık", q.left + dx + 122f, q.top + 86f, 24f, q.width() - 150f, Color.argb((215 * a).toInt(), 205, 212, 222))
+    }
+
+    /** Sağ üstteki simgeler: 2 ayarlar, 3 nasıl oynanır, 4 çıkış. */
+    private fun corner(c: Canvas, q: RectF, i: Int, k: Float) {
+        val a = (255 * ease(pageT / 0.3f) * k).toInt()
+        fill.color = Color.argb(a * 205 / 255, 16, 19, 26)
+        c.drawRect(q.left, q.top, q.right, q.bottom, fill)
+        val x = q.centerX()
+        val y = q.centerY()
+        val w = Color.argb(a, 240, 243, 248)
+        line.color = w
+        if (i == 2) {
+            fill.color = Color.argb(a, 255, 132, 24)
+            c.drawRect(q.left, q.bottom - 6f, q.right, q.bottom, fill)
+            line.strokeWidth = 11f
+            for (n in 0 until 8) { val t = n * 0.7854f + 0.39f; c.drawLine(x + cos(t) * 20f, y + sin(t) * 20f, x + cos(t) * 30f, y + sin(t) * 30f, line) }
+            c.drawCircle(x, y, 17f, line)
+        } else if (i == 3) say(c, "?", x, y + 20f, 58f, w, Paint.Align.CENTER)
+        else {
+            // Kapı ve dışarı ok
+            line.strokeWidth = 6f
+            path.reset()
+            path.moveTo(x + 4f, y - 26f); path.lineTo(x - 24f, y - 26f); path.lineTo(x - 24f, y + 26f); path.lineTo(x + 4f, y + 26f)
+            c.drawPath(path, line)
+            c.drawLine(x - 8f, y, x + 28f, y, line)
+            path.reset()
+            path.moveTo(x + 16f, y - 13f); path.lineTo(x + 29f, y); path.lineTo(x + 16f, y + 13f)
+            c.drawPath(path, line)
+        }
     }
 
     /** side verilirse sayfa yalnız solu kaplar: sağda duran asker görünür. */
@@ -433,25 +506,25 @@ class Menu(private val context: Context, private val game: Game, private val pre
 
     private fun drawGuns(c: Canvas) {
         head(c, "SİLAHLAR")
-        // İki sütun: silahlar ucuzdan pahalıya, bıçak ve bedava tabanca başta
-        val list = Weapons.all.sortedBy { it.price }
-        val cw = (vw - 164f) / 2f
+        // Üç sütun: silahlar ucuzdan pahalıya, bıçak ve bedava tabanca başta; yalnız adalarda bulunanlar sonda
+        val list = Weapons.all.sortedBy { if (it.wild) 99999 + it.id else it.price }
+        val cw = (vw - 180f) / 3f
         for ((i, w) in list.withIndex()) {
-            val x = 70f + (i % 2) * (cw + 24f)
-            val y = 130f + (i / 2) * 146f
+            val x = 70f + (i % 3) * (cw + 20f)
+            val y = 130f + (i / 3) * 146f
             val a = ease((pageT - i * 0.03f) / 0.3f)
             r.set(x, y, x + cw, y + 134f)
             slab(c, r, DARK, ORANGE, (a - 1f) * 300f)
-            val b = icons[w.id]
-            val k = min(170f / b.width, 78f / b.height)
-            put(c, b, x + 112f - b.width * k / 2f, y + 67f - b.height * k / 2f, b.width * k, b.height * k)
-            say(c, w.name, x + 222f, y + 42f, 34f)
-            say(c, if (w.price == 0) "BEDAVA" else "${w.price} $", x + cw - 26f, y + 42f, 28f, Color.rgb(140, 230, 150), Paint.Align.RIGHT)
-            fit(c, w.desc, x + 222f, y + 72f, 21f, cw - 250f, GREY)
-            val bw = (cw - 246f) / 3f
+            val b = icon(w.id)
+            val k = min(132f / b.width, 78f / b.height)
+            put(c, b, x + 84f - b.width * k / 2f, y + 67f - b.height * k / 2f, b.width * k, b.height * k)
+            say(c, w.name, x + 166f, y + 42f, 32f)
+            say(c, if (w.wild) "ADALARDA" else if (w.price == 0) "BEDAVA" else "${w.price} $", x + cw - 26f, y + 40f, 24f, if (w.wild) Color.rgb(255, 190, 110) else Color.rgb(140, 230, 150), Paint.Align.RIGHT)
+            fit(c, w.desc, x + 166f, y + 72f, 21f, cw - 194f, GREY)
+            val bw = (cw - 190f) / 3f
             for ((q, v) in arrayOf(w.damage * w.pellets / 144f, 0.075f / w.interval, w.range / 120f).withIndex()) {
-                say(c, if (q == 0) "HASAR" else if (q == 1) "HIZ" else "MENZİL", x + 222f + q * bw, y + 99f, 17f, GREY)
-                bar(c, x + 222f + q * bw, y + 106f, bw - 22f, v.coerceIn(0.04f, 1f))
+                say(c, if (q == 0) "HASAR" else if (q == 1) "HIZ" else "MENZİL", x + 166f + q * bw, y + 99f, 17f, GREY)
+                bar(c, x + 166f + q * bw, y + 106f, bw - 16f, v.coerceIn(0.04f, 1f))
             }
         }
     }
@@ -469,21 +542,22 @@ class Menu(private val context: Context, private val game: Game, private val pre
             "YÜRÜ" to "Sol alttaki yuvarlağı parmağınla istediğin yöne it",
             "BAK" to "Ekranın sağ yarısında parmağını kaydır",
             "ATEŞ ET" to "Mermi düğmesine bas; basılı tutup kaydırınca nişan da alırsın; köşede sola / sağa EĞİL düğmeleriyle bak",
-            "NİŞAN AL" to "Nişan düğmesi yakınlaştırır; büyük haritada mermi düşer: dürbündeki 2, 3, 4 çizgisi 200, 300, 400 metre içindir",
+            "NİŞAN AL" to "Nişan düğmesi yakınlaştırır; büyük haritada mermi düşer: dürbündeki 2, 3, 4 çizgisi 200, 300, 400 metre içindir. Uzakta koşanın biraz önüne sık",
             "SİLAH DEĞİŞTİR" to "Alttaki kutuya dokun; elindeki silaha tekrar dokun: boş el, ateş düğmesi yumruk",
             "BOMBALAR" to "Bomba düğmesine her dokunuş türü değiştirir; ateşe basılı tut, bırak: atılır",
             "SATIN AL" to "Round başında paranla silah al; rakip vurdukça para kazanırsın",
             "BOMBA KURMA" to "A ya da B bölgesine git, KUR düğmesine basılı tut; imha da aynı",
             "ARKADAŞLA" to "Aynı Wi-Fi'de biriniz oda kurar, ötekiler listeden, kodla ya da adla katılır",
-            "PARAŞÜT" to "Haritaya dokunup yer işaretle, ATLA, süzül; gazdan kaç, dumanlı sandığı aç",
+            "PARAŞÜT" to "Haritaya dokunup yer işaretle, ATLA, süzül; gazdan kaç, dumanlı sandığı aç; silahlar evlerde, pencere önünde ZIPLA: içeri gir",
+            "HAREKETLER" to "Adalarda üstteki gülen yüze dokun: el salla, alkışla, takla at; yürüyünce biter",
             "HAYATTA KALMA" to "50 kişi, eşyasız inilir: eşyalar kendiliğinden toplanır (sınırı AYARLAR'da); pencere önünde ZIPLA: içeri gir; araca yaklaş, BİN"
         )
         for ((i, q) in t.withIndex()) {
-            val y = 110f + i * 66.5f
-            r.set(70f, y, vw - 70f, y + 60f)
+            val y = 106f + i * 61.5f
+            r.set(70f, y, vw - 70f, y + 56f)
             slab(c, r, DARK, ORANGE, (ease((pageT - i * 0.04f) / 0.3f) - 1f) * 300f)
-            say(c, q.first, 104f, y + 41f, 30f, Color.rgb(255, 176, 92))
-            fit(c, q.second, 440f, y + 40f, 27f, vw - 560f, Color.rgb(236, 240, 246))
+            say(c, q.first, 104f, y + 38f, 29f, Color.rgb(255, 176, 92))
+            fit(c, q.second, 440f, y + 37f, 26f, vw - 560f, Color.rgb(236, 240, 246))
         }
         // Kaynak gösterme koşulu (CC BY 4.0)
         fit(c, "Hareket kayıtları: The 100STYLE Dataset - Ian Mason (CC BY 4.0, uyarlandı)  •  CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu  •  Paraşüt sesi: \"tarp flapping\" - Huggy13ear, freesound.org (CC BY 4.0, uyarlandı)", 72f, 876f, 20f, vw - 144f, GREY)
@@ -537,9 +611,9 @@ class Menu(private val context: Context, private val game: Game, private val pre
         c.drawColor(Color.argb((255 * (1f - out)).toInt(), 7, 8, 11))
         val s0 = min(1.12f, (vw - 200f) / LW)
         // Yazının ekrandaki yeri: ortadan menüdeki köşeye
-        val s = s0 + (0.56f - s0) * out
-        val ox = (vw - LW * s0) / 2f + (46f - (vw - LW * s0) / 2f) * out
-        val oy = 210f + (34f - 210f) * out
+        val s = s0 + (LS - s0) * out
+        val ox = (vw - LW * s0) / 2f + (logoX - (vw - LW * s0) / 2f) * out
+        val oy = 210f + (LY - 210f) * out
         c.save()
         // Atışlarda ekran titrer
         var q = 0f
