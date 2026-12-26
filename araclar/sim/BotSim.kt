@@ -1270,11 +1270,11 @@ private fun aracHasari(g: Game, snd: Sounds, ok: (Boolean, String) -> Unit) {
     g.cars.removeAll { c -> (hypot(c.x - yer[0], c.z - yer[1]) < 40f).also { if (it) c.park(w, false) } }
     for (kind in 0..6) {
         // Park hâlinde yandan taranır: sağlık her mermide düşer, sonda yanar ve kendiliğinden patlar
-        val c = Arac(kind, yer[0], yer[1], 0f); g.cars.add(c); c.park(w, true); p.x = yer[0] - 30f; p.z = yer[1]; p.y = 0f; p.air = 0; p.landT = 0f
+        val c = Arac(kind, yer[0], yer[1], 0f); g.cars.add(c); c.park(w, true); p.x = yer[0] - 18f; p.z = yer[1] + 12f; p.y = 0f; p.air = 0; p.landT = 0f
         val y = if (kind == 4) 0.5f else 0.7f; var n = 0; var iyi = true
         while (c.health > Arac.BURN && n < 200) { val o = c.hp; ates(c.x, y, c.z + 0.1f, c.x + 12f, c.z); n++; if (c.hp >= o) iyi = false }
         val once = snd.said[102] ?: 0; var t = 0; kare(1); while (!c.wreck && t < 1200) { kare(1); t++ }
-        val zip = c.vy; kare(260); ok(iyi && c.wreck && n in 8..90 && t in 200..700 && (snd.said[102] ?: 0) > once && c.lost != 0 && c.parked && zip > 1f, "${Arac.NAMES[kind]} mermi=$n yanma=%.1f sn enkaz=${c.wreck} durdu=${c.parked} kopan=${c.lost} teker=${g.shards.size}".format(t / 60f))
+        val zip = c.vy; kare(260); ok(iyi && c.wreck && n in 8..90 && t in 200..700 && (snd.said[102] ?: 0) > once && c.lost != 0 && c.parked && zip > 1f, "${Arac.NAMES[kind]} mermi=$n yanma=%.1f sn enkaz=${c.wreck} durdu=${c.parked} kopan=${c.lost} teker=${g.shards.size} yan=${c.roll}/${c.rollV} hiz=${c.speed}/${c.vy} faz=${g.phase}".format(t / 60f))
         p.x = c.x + c.half + 0.5f; p.z = c.z; kare(3); ok(g.nearCar !== c, "enkaza binilmez")
         c.park(w, false); g.cars.remove(c)
     }
@@ -1283,7 +1283,7 @@ private fun aracHasari(g: Game, snd: Sounds, ok: (Boolean, String) -> Unit) {
         if (kind == 4 && i % 2 == 1) continue
         val c = Arac(kind, yer[0], yer[1], 0.7f); g.cars.add(c); val tx = c.x + c.fx * c.ahead(i) - c.fz * c.aside(i); val tz = c.z + c.fz * c.ahead(i) + c.fx * c.aside(i); val yon = if (i % 2 == 0) 1f else -1f
         for (park in listOf(true, false)) {
-            c.park(w, park); c.tyre.fill(Arac.TYRE); c.hp = c.tough; var n = 0; while (c.tyre[i] > 0f && n < 12) { ates(tx, c.rad(i) * 0.75f, tz, tx - c.fz * yon * 9f, tz + c.fx * yon * 9f); n++ }
+            c.park(w, park); c.tyre.fill(Arac.TYRE); c.hp = c.tough; var n = 0; while (c.tyre[i] > 0f && n < 12) { ates(tx, c.rad(i) * 0.75f, tz, tx - c.fz * yon * 4f, tz + c.fx * yon * 4f); n++ }
             if (c.tyre[i] > 0f || n > 4 || (0..3).any { it != i && c.tyre[it] < Arac.TYRE } || c.health < 0.9f) ok(false, "lastik ${Arac.NAMES[kind]} teker=$i park=$park mermi=$n kalan=${c.tyre.toList()} saglik=${c.health}")
         }
         c.park(w, false); g.cars.remove(c)
@@ -1304,7 +1304,7 @@ private fun aracHasari(g: Game, snd: Sounds, ok: (Boolean, String) -> Unit) {
     p.x = yer[0] - 9f; p.z = yer[1]; p.hp = 100f; p.protT = 0f; p.air = 0
     val hr = Game::class.java.getDeclaredMethod("harm", Arac::class.java, Float::class.javaPrimitiveType, Fighter::class.java); hr.isAccessible = true
     hr.invoke(g, a, 9999f, null); ok(p.hp >= 100f && y1.health < 0.8f && y2.health >= 1f, "9 m uzakta can=${p.hp} yandaki=${y1.health} uzaktaki=${y2.health}")
-    kare(200); p.x = yer[0] + 18.2f; p.hp = 100f; p.protT = 0f; hr.invoke(g, y2, 9999f, null); ok(p.hp < 60f, "1 m yaninda patladi can=${p.hp}")
+    kare(200); p.x = yer[0] + 18.2f; p.hp = 100f; p.protT = 0f; hr.invoke(g, y2, 9999f, null); ok(p.hp < 60f, "1 m yaninda patladi can=${p.hp} faz=${g.phase} sag=${p.alive} hava=${p.air} inis=${p.landT} pt=${p.protT} enkaz=${y2.wreck} uzak=${y2.gap(p.x, p.z)} canli=${g.fighters.count { it.alive }}")
     for (c in listOf(a, y1, y2)) { c.park(w, false); g.cars.remove(c) }; g.shards.clear(); p.hp = 100f
     // Dokunulmaz oyuncu: araç patlayınca dışarı atılır, takılı kalmaz (ölüm ayrıca surviveDeath'ten geçer)
     val z = Arac(6, yer[0], yer[1], 0f); g.cars.add(z); z.driver = p; p.car = z; p.protT = 5f; hr.invoke(g, z, 9999f, null); ok(p.alive && p.car == null && z.driver == null, "dokunulmazken disari atildi"); p.protT = 0f; kare(200); z.park(w, false); g.cars.remove(z); g.shards.clear()

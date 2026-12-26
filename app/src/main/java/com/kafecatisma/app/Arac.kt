@@ -248,7 +248,8 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         val pull = ((vf - old) / max(dt, 1e-3f)).coerceIn(-14f, 9f)
         val h = min(dt, 0.04f)
         if (moto) {
-            val want = -atan(vf * turn / 9.8f).coerceIn(-0.75f, 0.75f)
+            // Enkaz yana devrilir
+            val want = if (wreck) LIE else -atan(vf * turn / 9.8f).coerceIn(-0.75f, 0.75f)
             roll += (want - roll) * min(1f, dt * 7f)
             tiltV += ((-pull * 0.010f - tilt) * 90f - 9f * tiltV) * h
         } else {
@@ -278,7 +279,7 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         if (parked) return
         update(w, dt, 0f, 0f, true)
         gas = 0f
-        if (abs(speed) < 0.15f && abs(slip) < 0.15f && vy == 0f && (!wreck || abs(roll) < 0.012f && abs(rollV) < 0.1f)) { vx = 0f; vz = 0f; speed = 0f; steer *= 0.5f; tilt = 0f; tiltV = 0f; roll = 0f; rollV = 0f; park(w, true) }
+        if (abs(speed) < 0.15f && abs(slip) < 0.15f && vy == 0f && (!wreck || (if (moto) abs(roll - LIE) < 0.02f else abs(roll) < 0.012f && abs(rollV) < 0.1f))) { vx = 0f; vz = 0f; speed = 0f; steer *= 0.5f; tilt = 0f; tiltV = 0f; roll = if (wreck && moto) LIE else 0f; rollV = 0f; park(w, true) }
     }
 
     /** (px, pz) noktasının araca uzaklığı (gövdenin kenarından). */
@@ -343,6 +344,8 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         val TOUGH = floatArrayOf(1000f, 1250f, 850f, 1200f, 420f, 900f, 1400f)
         const val TYRE = 55f
         /** Bu kalanın altında motor alev alır ve sağlık kendiliğinden biter. */
+        /** Devrilmiş motosikletin yatıklığı. */
+        const val LIE = 1.36f
         const val BURN = 0.25f
         const val SMOKE = 0.55f
         val PULL = floatArrayOf(6.6f, 6.0f, 5.8f, 4.8f, 8.2f, 7.8f, 6.2f)
