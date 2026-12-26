@@ -64,4 +64,4 @@ jobs:
         with:
           name: resim-${{ matrix.surum }}
           path: resim
-# lobi ve hareket sahneleri 7
+# lobi ve hareket sahneleri 8
