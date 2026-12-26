@@ -111,6 +111,8 @@ class M:
             if c @ n[j].mean(0) < 0: j = j[::-1]
             s.uc(m, p[j], n[j], t[j])
     def kutu(s, m, ad, a, b, r=.02, f=None, yok=''):   # yuvarlatılmış kutu
+        if f is not None:   # aynalayan bükme yüzleri ters çevirir
+            c_ = (np.asarray(a, float) + np.asarray(b, float)) / 2; J = np.array([(f(c_ + 1e-3 * d) - f(c_ - 1e-3 * d)) for d in np.eye(3)]); assert np.linalg.det(J) > 0, ('ters kutu', a, b)
         a, b = np.minimum(a, b).astype(float), np.maximum(a, b).astype(float); c, h = (a + b) / 2, (b - a) / 2; r = min(r, h.min() * .9); D = np.eye(3); g = f or (lambda p: p)
         def yaz(P, Nn):
             P = np.array([g(c + p) for p in P]); s.cok(m, ad, P, np.array(Nn))
@@ -183,7 +185,7 @@ class M:
                 for q in (-1, 1):
                     for x0, x1, kay, en in ((.24, .515, .0, .58), (.03, .20, .5, .62)):
                         a = (k + kay + (.25 if q > 0 else -.25)) * 2 * PI / n; h = en * PI / n * r
-                        def yer(p, a=a, q=q): e, t = f3(0, np.sin(a), np.cos(a)), f3(0, np.cos(a), -np.sin(a)); return o + e * p[1] + t * (p[2] + .35 * h * (abs(p[0]) / w - .25) * 4 * .5) + f3(p[0], 0, 0)
+                        def yer(p, a=a, q=q): e, t = f3(0, np.sin(a), np.cos(a)), f3(0, -np.cos(a), np.sin(a)); return o + e * p[1] + t * (p[2] + .35 * h * (abs(p[0]) / w - .25) * 4 * .5) + f3(p[0], 0, 0)
                         s.kutu(m, 'kara', (q * x0 * w, R - .012, -h), (q * x1 * w, r - (.020 * r if x0 > .2 else 0), h), .0, yer, '-y')
             s.duz = eski
         # jantın teknesi: dudak, iç silindir; arkada karanlık kapak ve fren diski
@@ -194,7 +196,7 @@ class M:
         if stil == 'alasim':
             for k in range(kol):
                 for dd in ((-.17, .17) if kol == 5 else (0,)):
-                    a = k * 2 * PI / kol + dd; e, t = f3(0, np.sin(a), np.cos(a)), f3(0, np.cos(a), -np.sin(a)); en = L * (.085 if kol == 5 else .13)
+                    a = k * 2 * PI / kol + dd; e, t = f3(0, np.sin(a), np.cos(a)), f3(0, np.cos(a), -np.sin(a)) * -sg; en = L * (.085 if kol == 5 else .13)
                     s.kutu(m, 'krom', (.10 * L, -.5, -.5), (L - .024, .5, .5), .0 if s.duz < 3 else .22, lambda p, e=e, t=t: o + e * p[0] + t * (p[1] * 2 * en * (1.25 - .55 * p[0] / L)) + f3(sg * (w * (.27 + .10 * (p[0] / L) ** 2) + p[2] * .030), 0, 0))
             s.silindir(m, 'krom', o + f3(sg * w * .27, 0, 0), f3(sg, 0, 0), L * .26, .020, 20); s.silindir(m, 'kara', o + f3(sg * w * .31, 0, 0), f3(sg, 0, 0), L * .115, .018, 14)
         else:

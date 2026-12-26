@@ -6,7 +6,7 @@ t = t.replace(a, '''    private var cek = -1
     private var cekB = 0L
     private var cekA: Arac? = null
     /** [araç, durum, 3. şahıs] durum: 0 sağlam, 1 ateş edilen, 2 yanan, 3 patlama anı, 4 enkaz, 5 inik lastikle sürüş */
-    private val cekL = arrayOf(floatArrayOf(6f, 0f), floatArrayOf(5f, 0f), floatArrayOf(0f, 0f), floatArrayOf(6f, 1f), floatArrayOf(5f, 2f), floatArrayOf(6f, 3f), floatArrayOf(6f, 4f), floatArrayOf(6f, 5f))
+    private val cekL = arrayOf(floatArrayOf(5f, 0f), floatArrayOf(6f, 0f), floatArrayOf(4f, 0f), floatArrayOf(6f, 1f), floatArrayOf(4f, 4f), floatArrayOf(6f, 3f), floatArrayOf(6f, 4f), floatArrayOf(6f, 5f))
     private fun cekim(dt: Float): Float {
         val p = player
         if (phase == MENU) { if (cekT == 0f) { cekT = 1f; input.commands.add(Input.MODE + SURVIVE); input.commands.add(Input.START_MED) }; return dt }
@@ -34,7 +34,7 @@ t = t.replace(a, '''    private var cek = -1
             2 -> if (cekT < 1f) c.hp = c.tough * 0.24f
             3 -> if (cekT >= 2f && !c.wreck) harm(c, 99999f, null)
             4 -> if (cekT >= 0.5f && !c.wreck) harm(c, 99999f, null)
-            5 -> input.moveY = 1f
+            5 -> input.moveY = -1f
         }
         val bit = when (q[1].toInt()) { 1 -> 2.15f; 2 -> 3.5f; 3 -> 2.22f; 4 -> 6.5f; 5 -> 2.6f; else -> 2.4f }
         if (cekT > bit) { cekB = System.nanoTime(); input.fire = false; android.util.Log.i("CEKIM", "$cek saglik=${c.health} enkaz=${c.wreck} hiz=${c.speed} sapma=${c.yaw} (${p.x}, ${p.z})") }

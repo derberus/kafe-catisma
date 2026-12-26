@@ -334,9 +334,9 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                     // uTint.a: yüzeyin parlaklığı (boya 1, bez ve lastik 0'a yakın, cam 3); eksi: yanmış enkaz
                     float pk = uTint.a;
                     if (pk < 0.0) {
-                        float yn = vnoise(vUV * 34.0) * 0.6 + vnoise(vUV * 127.0) * 0.4;
+                        float yn = vnoise(vUV * 21.0) * 0.40 + vnoise(vUV * 58.0 + 3.7) * 0.27 + vnoise(vUV * 151.0 + 8.1) * 0.19 + vnoise(vUV * 390.0) * 0.14;
                         float is = dot(base, vec3(0.333));
-                        base = mix(vec3(0.045, 0.042, 0.040), mix(vec3(0.27, 0.140, 0.075), vec3(0.36, 0.34, 0.32), smoothstep(0.60, 0.78, yn)), smoothstep(0.36, 0.62, yn)) * (0.55 + 0.9 * is);
+                        base = mix(vec3(0.045, 0.042, 0.040), mix(vec3(0.27, 0.140, 0.075), vec3(0.36, 0.34, 0.32), smoothstep(0.58, 0.82, yn)), smoothstep(0.34, 0.68, yn) * 0.8) * (0.55 + 0.9 * is);
                         spec = 0.04;
                     } else {
                         spec = 0.35 * pk;
@@ -345,7 +345,8 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
                         if (uGer > 0.5 && pk < 2.0) base *= mix(0.80 + 0.342 * texture2D(uKum, vUV * 6.0).g, 1.0, min(pk, 1.0) * 0.5);
                     }
                     base *= vC.r;
-                    refl *= vC.r;
+                    // Bez ve lastik mat: gökyüzünü yansıtmaz
+                    refl *= vC.r * step(0.15, pk);
                 }
             } else if (m == 14.0 || m == 22.0) {
                 base = texture2D(uTex, vUV, -0.5).rgb * vC * uTint.rgb * (uGer > 0.5 ? 1.08 : 1.3);
