@@ -446,7 +446,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         val c1 = gun(1)?.let { Hayatta.cal(it) } ?: -1
         val c2 = gun(0)?.let { Hayatta.cal(it) } ?: -1
         for (k in 0..3) {
-            cell.set(ammoR[k])
+            cell.set(ammoR[k].left, ammoR[k].top, ammoR[k].right, ammoR[k].bottom)
             val n = if (load == Hayatta.AMMO + k && dragged) 0 else p.ammo[k]
             val mine = k == c1 || k == c2
             card(c, cell, n > 0)
