@@ -3254,8 +3254,8 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
                 if (c.burnT <= 0f && c.deadT > 75f) continue
                 c.fxT = (if (k > 0f) 0.07f else 0.35f) * (if (d > 60f) 2f else 1f)
                 val a = (Random.nextFloat() - 0.5f) * c.len * 0.75f
-                val b = (Random.nextFloat() - 0.5f) * c.half * 1.3f
-                fx.carFire(c.x + c.fx * a - c.fz * b, top - 0.15f, c.z + c.fz * a + c.fx * b, k, 1f, c.moto)
+                val b = if (c.moto) -0.2f - Random.nextFloat() * 0.55f else (Random.nextFloat() - 0.5f) * c.half * 1.3f
+                fx.carFire(c.x + c.fx * a - c.fz * b, if (c.moto) c.y + 0.2f else top - 0.15f, c.z + c.fz * a + c.fx * b, k, 1f, c.moto)
             } else {
                 val fire = c.health < Arac.BURN
                 c.fxT = (if (fire) 0.085f else 0.16f) * (if (d > 60f) 2f else 1f)

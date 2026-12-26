@@ -55,7 +55,7 @@ jobs:
           adb shell wm size 480x1014; adb shell wm density 180; adb shell settings put global hide_error_dialogs 1; adb shell am kill-all
           adb logcat -G 16M; adb logcat -c
           adb shell am start -W -n com.kafecatisma.app/.MainActivity | sed 's/^/SONUC ac /'
-          k=0; for i in $(seq 1 220); do sleep 3; if adb logcat -d -s CEKIM:I | grep -q "CEKIM *: $k"; then sleep 3; adb exec-out screencap -p > resim/$k.png; k=$((k+1)); [ $k = 8 ] && break; fi; done
+          k=0; for i in $(seq 1 220); do sleep 3; if adb logcat -d -s CEKIM:I | grep -q "CEKIM *: $k"; then sleep 3; adb exec-out screencap -p > resim/$k.png; k=$((k+1)); [ $k = 3 ] && break; fi; done
           [ $k = 8 ] || adb exec-out screencap -p > resim/son.png
           echo "SONUC surec $(adb shell pidof com.kafecatisma.app) resim $k"
           adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |CEKIM|lowmemorykiller|ANR in|kafecatisma" | cut -c1-220 | tail -50; adb shell dumpsys meminfo com.kafecatisma.app | head -30; adb shell top -H -b -n 1 | head -20 | sed 's/^/SONUC log /' || true
@@ -64,4 +64,4 @@ jobs:
         with:
           name: resim-${{ matrix.surum }}
           path: resim
-# arac sahneleri 2
+# arac sahneleri 3

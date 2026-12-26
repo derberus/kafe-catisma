@@ -2922,7 +2922,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val d2 = sag(a, 2); val d3 = if (a.moto) d2 else sag(a, 3)
         val side = if (a.moto) 0f else (d0 + d2 - d1 - d3) / (4f * a.aside(0))
         val nose = (d2 + d3 - d0 - d1) / (2f * (a.ahead(2) - a.ahead(0)))
-        Matrix.translateM(carBody, 0, 0f, h - (d0 + d1 + d2 + d3) / 4f, 0f)
+        Matrix.translateM(carBody, 0, 0f, h - (d0 + d1 + d2 + d3) / 4f + (if (a.moto && a.wreck) 0.2f * sin(abs(a.roll)) + (d0 + d2) / 2f else 0f), 0f)
         Matrix.rotateM(carBody, 0, (side - a.roll) * 57.3f, 0f, 0f, 1f)
         Matrix.rotateM(carBody, 0, (nose + a.tilt) * 57.3f, 1f, 0f, 0f)
         Matrix.translateM(carBody, 0, 0f, -h, 0f)

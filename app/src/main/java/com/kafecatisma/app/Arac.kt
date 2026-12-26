@@ -344,7 +344,7 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         val TOUGH = floatArrayOf(1000f, 1250f, 850f, 1200f, 420f, 900f, 1400f)
         const val TYRE = 55f
         /** Devrilmiş motosikletin yatıklığı. */
-        const val LIE = 1.36f
+        const val LIE = 1.2f
         /** Bu kalanın altında motor alev alır ve sağlık kendiliğinden biter. */
         const val BURN = 0.25f
         const val SMOKE = 0.55f
