@@ -199,7 +199,22 @@ object HudSim {
         el(MotionEvent.ACTION_DOWN, 1610f, 420f); el(MotionEvent.ACTION_MOVE, 1700f, 300f); s("42_canta_surukle"); el(MotionEvent.ACTION_MOVE, 1800f, 150f); el(MotionEvent.ACTION_UP, 1800f, 150f); g.update(dt); ok(g.optic(p, 1) == 2 && g.optics[2] == 1, "durbun surukleyerek takildi")
         el(MotionEvent.ACTION_DOWN, 1922f, 150f); el(MotionEvent.ACTION_MOVE, 1700f, 700f); el(MotionEvent.ACTION_UP, 1700f, 700f); g.update(dt); ok(g.optic(p, 1) == -1 && g.optics[2] == 2, "disari surukleyince sokuldu")
         el(MotionEvent.ACTION_DOWN, 1922f, 420f); el(MotionEvent.ACTION_MOVE, 1800f, 270f); el(MotionEvent.ACTION_UP, 1800f, 270f); g.update(dt); ok(g.optic(p, 0) == -1 && g.optics[5] == 1, "8x tabancaya takilmaz"); s("42_canta_uyari")
+        // Mermi ve bomba dışarı sürüklenince yere düşer, kendiliğinden geri alınmaz; ilaca dokununca atılmaz
+        val m0 = g.meds.size; g.autoTake = true; el(MotionEvent.ACTION_DOWN, 1580f, 560f); el(MotionEvent.ACTION_MOVE, 1300f, 500f); el(MotionEvent.ACTION_MOVE, 1120f, 450f); s("42_canta_mermi_at"); el(MotionEvent.ACTION_UP, 1120f, 450f); g.update(dt)
+        ok(p.ammo[1] == 0 && p.reserve[1] == 0 && g.meds.size == m0 + 1 && g.meds.last().let { it.kind == Hayatta.AMMO + 1 && it.n == 118 && it.shed }, "mermi yere atildi ${p.ammo.toList()} ${g.meds.size - m0}"); calm(90); ok(p.ammo[1] == 0, "atilan mermi geri toplanmaz"); s("42_canta_atildi")
+        el(MotionEvent.ACTION_DOWN, 1700f, 820f); el(MotionEvent.ACTION_MOVE, 1100f, 600f); el(MotionEvent.ACTION_UP, 1100f, 600f); g.update(dt); ok(p.nades[0] == 0 && g.meds.size == m0 + 3, "bomba yere atildi ${p.nades.toList()} ${g.meds.size - m0}")
+        val a0 = p.ammo[0]; el(MotionEvent.ACTION_DOWN, 1430f, 560f); el(MotionEvent.ACTION_MOVE, 1500f, 700f); el(MotionEvent.ACTION_UP, 1500f, 700f); g.update(dt); ok(p.ammo[0] == a0 && a0 > 0, "canta icinde birakilan mermi atilmaz")
+        val i0 = p.meds[1]; p.hp = 50f; tap(1660f, 690f); g.update(dt); ok(p.meds[1] >= i0 - 1 && p.healT > 0f, "ilaca dokununca kullanilir healT=${p.healT}"); calm(400)
+        g.meds.lastOrNull { it.shed && it.kind == Hayatta.AMMO + 1 }?.let { g.input.item = it; g.input.commands.add(Input.TAKE) }; calm(60); ok(p.ammo[1] == 118, "atilan mermi listeden geri alinir ${p.ammo[1]}"); g.autoTake = false
         tap(1948f, 48f); ok(!alan("bagOpen").getBoolean(hud), "canta kapandi"); g.messageT = 0f; s("43_oyun")
+        // Araçta 1. / 3. şahıs düğmesi
+        ok(g.cars.size >= 24 && g.cars.none { it.kind < 4 }, "yalniz savas araclari ${g.cars.groupingBy { it.kind }.eachCount()}")
+        for (kind in 4..6) {
+            val c = g.cars.first { it.kind == kind }; val px = p.x; val pz = p.z; val py = p.y; p.x = c.x; p.z = c.z; p.y = c.y; c.park(g.world, false); c.driver = p; p.car = c; g.thirdPerson = true; calm(5); val uzak = kotlin.math.hypot(g.camX - c.x, g.camZ - c.z)
+            tap(388f, 50f); calm(60); val yakin = kotlin.math.hypot(g.camX - c.x, g.camZ - c.z); ok(!g.thirdPerson && g.inCab && uzak > 1.5f && yakin < 0.7f, "aracta 1. sahis $kind uzak=$uzak yakin=$yakin"); if (kind == 6) { g.messageT = 0f; s("43_arac_1sahis") }
+            g.input.moveX = 0.9f; g.input.moveY = -0.5f; calm(40); ok(c.turnA > (if (kind == 4) 6f else 25f) && c.dialR > 0.12f, "direksiyon saga doner $kind ${c.turnA} devir=${c.dialR} hiz=${c.dial}"); g.input.moveX = 0f; g.input.moveY = 0f
+            tap(388f, 50f); calm(3); ok(g.thirdPerson && !g.inCab, "3. sahsa doner"); p.car = null; c.driver = null; p.x = px; p.z = pz; p.y = py; calm(2)
+        }
         g.zone.t = 0.01f; calm(200); g.messageT = 0f; s("43_alan"); p.x = 320f; p.z = 60f; p.y = g.world.groundAt(p.x, p.z, 0.3f, 3f); calm(40); g.messageT = 0f; tap(150f, 200f); s("43_buyuk_harita"); tap(150f, 200f)
         // Kapı kendiliğinden açılır, açık kalır; küçük KAPAT düğmesi kapatır
         run { val d = g.world.doors.first { q -> !q.alongZ && !g.world.blocked(q.x, q.z - 1.2f, 0.3f, 0.2f, 1.7f) && !g.world.blocked(q.x, q.z + 1.2f, 0.3f, 0.2f, 1.7f) }; p.x = d.x; p.z = d.z + 1.2f; p.y = g.world.groundAt(p.x, p.z, 0.3f, 0.5f); calm(40); g.messageT = 0f; s("43_kapi"); ok(g.nearDoor != null, "KAPAT dugmesi gorunur"); val n = g.nearDoor; tap(W - 545f, 640f); calm(30); ok(n != null && g.nearDoor == null, "KAPAT dugmesi kapatir") }

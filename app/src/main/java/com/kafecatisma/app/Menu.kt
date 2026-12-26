@@ -421,7 +421,7 @@ class Menu(private val context: Context, private val game: Game, private val pre
             Game.FFA -> arrayOf("Takım yok, herkes birbirine rakip. Ölen birkaç saniye sonra yeniden doğar.", "Bütün silahlar bedava. İlk ${5 + game.teamSize * 5} öldürmeye ulaşan kazanır.")
             Game.PISTOL -> arrayOf("Takım savaşı, ama yalnız tabanca ve bomba var.", "5 roundu ilk alan takım maçı kazanır.")
             Game.DROP -> arrayOf("Uçaktan atla, paraşütle istediğin yere in. Adanın çevresi zehirli gaz!", "Gökten altın silahlı sandık iner. İlk ${Hava.GOAL} öldürme ya da 10 dakikanın lideri kazanır.")
-            Game.SURVIVE -> arrayOf("50 kişi uçaktan yalnız kıyafetiyle atlar. Silah, mermi, kask, çanta: hepsi evlerde.", "Alan gittikçe daralır, dışında kalan zehirlenir. Araçlar vurulunca yanıp patlar, lastiği patlayan zor gider. Son kalan kazanır!")
+            Game.SURVIVE -> arrayOf("50 kişi uçaktan yalnız kıyafetiyle atlar. Silah, mermi, kask, çanta: hepsi evlerde.", "Alan gittikçe daralır, dışında kalan zehirlenir. Fazla mermiyi çantadan dışarı sürükleyip at. Son kalan kazanır!")
             Game.RACE -> arrayOf("Herkes birbirine rakip. Her öldürmede eline sıradaki silah gelir.", "${Game.LADDER.size} silahın hepsini bitiren kazanır; sonuncusu bıçak!")
             else -> arrayOf("Rakip takımın hepsini vuran roundu alır.", "5 roundu ilk alan takım maçı kazanır.")
         }

@@ -273,6 +273,12 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
     private val scopes = Array(6) { RectF() }
     private val meds = Array(3) { RectF() }
     private val close = RectF()
+    private val ammoR = Array(4) { RectF() }
+    private val nadeR = Array(3) { RectF() }
+    /** Yere atmak için sürüklenen mermi, ilaç ya da bomba (Hayatta numarası, -1 yok) ve basıldığı yer. */
+    private var load = -1
+    private var sx = 0f
+    private var sy = 0f
     /** Sürüklenen dürbün (-1 yok), alındığı yer (-1 çanta, 0-1 silah yuvası), parmak ve yeri. */
     private var held = -1
     private var from = -1
@@ -296,18 +302,23 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
         for (k in 0..5) scopes[k].set(l + k * (sw + 8f), 374f, l + k * (sw + 8f) + sw, 470f)
         val mw = (w - 2f * 10f) / 3f
         for (k in 0..2) meds[k].set(l + k * (mw + 10f), 646f, l + k * (mw + 10f) + mw, 728f)
+        val aw = (w - 3f * 8f) / 4f
+        for (k in 0..3) ammoR[k].set(l + k * (aw + 8f), 514f, l + k * (aw + 8f) + aw, 602f)
+        for (k in 0..2) nadeR[k].set(l + (k + 3) * (sw + 8f), 772f, l + (k + 3) * (sw + 8f) + sw, 878f)
     }
 
-    fun close() { held = -1; finger = -1 }
+    fun close() { held = -1; load = -1; finger = -1 }
     private fun gun(s: Int): Weapon? = (if (s == 1) game.player.primary else game.player.side)?.takeIf { it.slot < 2 }
     private fun hint(s: String) { note = s; noteAt = System.nanoTime() }
 
-    /** 0: çantanın dışına dokunuldu, 1: çanta kullandı, 2: kapat, 3: dürbün sürükleniyor. */
+    /** 0: çantanın dışına dokunuldu, 1: çanta kullandı, 2: kapat, 3: eşya sürükleniyor. */
     fun down(id: Int, x: Float, y: Float): Int {
         if (!bag.contains(x, y)) return 0
         if (x > close.left - 8f && y < close.bottom + 6f) { close(); return 2 }
         if (finger >= 0) return 1
-        for (k in 0..2) if (meds[k].contains(x, y)) { if (game.player.meds[k] > 0) heal(k) else hint("${Hava.MED_NAMES[k]} yok"); return 1 }
+        for (k in 0..2) if (meds[k].contains(x, y)) { if (game.player.meds[k] > 0) { lift(id, k, x, y); return 3 }; hint("${Hava.MED_NAMES[k]} yok"); return 1 }
+        for (k in 0..3) if (ammoR[k].contains(x, y)) { if (game.player.ammo[k] > 0) { lift(id, Hayatta.AMMO + k, x, y); return 3 }; hint("${Hayatta.CAL_NAMES[k]} mermin yok"); return 1 }
+        for (k in 0..2) if (nadeR[k].contains(x, y)) { if (game.player.nades[k] > 0) { lift(id, Hayatta.NADE + k, x, y); return 3 }; hint("${Weapons.NADE_NAMES[k]} yok"); return 1 }
         for (k in 0..5) if (scopes[k].contains(x, y)) { if (game.optics[k] > 0) { grab(id, k, -1, x, y); return 3 }; hint("${Weapons.ZOOM[k]}x dürbünün yok, yerden bul"); return 1 }
         for (k in 0..1) {
             val s = 1 - k
@@ -321,15 +332,28 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
     }
 
     private fun grab(id: Int, k: Int, s: Int, x: Float, y: Float) { finger = id; held = k; from = s; fx = x; fy = y; game.uiClick() }
+    private fun lift(id: Int, k: Int, x: Float, y: Float) { finger = id; load = k; sx = x; sy = y; fx = x; fy = y }
     fun move(id: Int, x: Float, y: Float) { if (id == finger) { fx = x; fy = y } }
+    /** Parmak eşyayı yerinden oynattı mı? */
+    private val dragged get() = hypot(fx - sx, fy - sy) > 26f
+    private val outside get() = fx < bag.left - 6f
 
     /** Parmak kalktı: dürbün silahın üstündeyse takılır, silahtan dışarı bırakıldıysa sökülür. */
     fun up(id: Int) {
         if (id != finger) return
         val k = held
         val s0 = from
+        val q0 = load
+        val moved = dragged
         close()
+        if (q0 >= 0) {
+            if (outside) { input.commands.add(Input.SHED + q0); game.uiClick(); hint("Yere atıldı") }
+            else if (!moved && q0 < 3) heal(q0)
+            else hint("Atmak için çantanın dışına sürükle")
+            return
+        }
         if (k < 0) return
+        if (s0 < 0 && outside) { input.commands.add(Input.SHED + Hava.OPTIC + k); game.uiClick(); hint("${Weapons.ZOOM[k]}x dürbün yere atıldı"); return }
         for (q in 0..1) if (guns[q].contains(fx, fy)) {
             val s = 1 - q
             val w = gun(s)
@@ -408,7 +432,7 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
                 say(c, if (held >= 0 && good) "BIRAK" else "dürbün", q.centerX(), q.centerY() + 7f, 20f, Color.argb(170, 255, 255, 255), Paint.Align.CENTER, false)
             }
         }
-        title(c, "DÜRBÜNLER", 362f, "silahın üstüne sürükle")
+        title(c, "DÜRBÜNLER", 362f, "silaha sürükle: tak   •   dışarı: at")
         for (k in 0..5) {
             val r = scopes[k]
             val n = game.optics[k] - (if (held == k && from < 0) 1 else 0)
@@ -417,14 +441,13 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
             say(c, "${Weapons.ZOOM[k]}x" + (if (n > 1) " ×$n" else ""), r.centerX(), r.bottom - 8f, 21f, Color.argb(if (n > 0) 255 else 110, 255, 255, 255), Paint.Align.CENTER)
         }
         // Mermiler: elindeki silahların yaktığı çeşitler parlak yazılır
-        title(c, "MERMİLER", 504f, if ((0..3).any { p.ammo[it] > 0 && !game.owns(p, it) }) "çarpı: bu mermiye uygun silahın yok" else "toplam ${p.ammo.sum()}")
+        title(c, "MERMİLER", 504f, if ((0..3).any { p.ammo[it] > 0 && !game.owns(p, it) }) "çarpı: silahın yok   •   dışarı sürükle: at" else "atmak için dışarı sürükle")
         val l = bag.left + 16f
-        val aw = (bag.width() - 32f - 3f * 8f) / 4f
         val c1 = gun(1)?.let { Hayatta.cal(it) } ?: -1
         val c2 = gun(0)?.let { Hayatta.cal(it) } ?: -1
         for (k in 0..3) {
-            cell.set(l + k * (aw + 8f), 514f, l + k * (aw + 8f) + aw, 602f)
-            val n = p.ammo[k]
+            cell.set(ammoR[k])
+            val n = if (load == Hayatta.AMMO + k && dragged) 0 else p.ammo[k]
             val mine = k == c1 || k == c2
             card(c, cell, n > 0)
             if (mine) { line.color = Color.rgb(222, 170, 80); line.strokeWidth = 2.5f; c.drawRoundRect(cell, 9f, 9f, line) }
@@ -444,10 +467,10 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
             say(c, "/${Hayatta.room(k, p.bag)}", cell.right - 10f, cell.top + 60f, 16f, Color.argb(150, 255, 255, 255), Paint.Align.RIGHT, false)
             say(c, Hayatta.CAL_NAMES[k], cell.centerX(), cell.bottom - 7f, 19f, if (mine) Color.rgb(255, 214, 140) else Color.argb(190, 255, 255, 255), Paint.Align.CENTER, false)
         }
-        title(c, "SAĞLIK", 636f, "kullanmak için dokun")
+        title(c, "SAĞLIK", 636f, "dokun: kullan   •   dışarı sürükle: at")
         for (k in 0..2) {
             val r = meds[k]
-            val n = p.meds[k]
+            val n = if (load == k && dragged) 0 else p.meds[k]
             card(c, r, n > 0)
             pic(c, bagPic("ilac$k"), r.left + 42f, r.centerY(), 74f, 70f, if (n > 0) 255 else 60)
             say(c, Hava.MED_NAMES[k], r.left + 84f, r.top + 32f, 21f, Color.argb(if (n > 0) 255 else 130, 255, 255, 255), bold = false, w = r.width() - 92f)
@@ -470,13 +493,38 @@ class HayattaEkran(context: Context, private val game: Game, private val gunPic:
                     c.drawRect(cell.left + 8f, cell.bottom - 9f, cell.left + 8f + (cell.width() - 16f) * q, cell.bottom - 4f, fill)
                 }
             } else {
-                val n = p.nades[k - 3]
+                val n = if (load == Hayatta.NADE + k - 3 && dragged) 0 else p.nades[k - 3]
                 card(c, cell, n > 0)
                 pic(c, itemPic(Hayatta.NADE + k - 3), cell.centerX(), cell.top + 40f, 80f, 68f, if (n > 0) 255 else 50)
                 say(c, "×$n", cell.centerX(), cell.bottom - 12f, 22f, Color.argb(if (n > 0) 255 else 120, 255, 255, 255), Paint.Align.CENTER)
             }
         }
-        // Parmağın altındaki dürbün
+        // Sürüklerken: yere bırakma alanı ve parmağın altındaki eşya
+        if (held >= 0 && from < 0 || load >= 0 && dragged) {
+            val on = outside
+            cell.set(bag.left - 400f, 330f, bag.left - 24f, 560f)
+            fill.color = if (on) Color.argb(205, 150, 58, 34) else Color.argb(165, 16, 20, 27)
+            c.drawRoundRect(cell, 18f, 18f, fill)
+            line.color = if (on) Color.rgb(255, 190, 110) else Color.argb(190, 255, 255, 255)
+            line.strokeWidth = if (on) 6f else 3f
+            c.drawRoundRect(cell, 18f, 18f, line)
+            // Yere inen ok
+            val m = cell.centerX()
+            line.strokeWidth = 8f
+            c.drawLine(m, 362f, m, 424f, line)
+            c.drawLine(m - 22f, 402f, m, 426f, line)
+            c.drawLine(m + 22f, 402f, m, 426f, line)
+            c.drawLine(m - 54f, 446f, m + 54f, 446f, line)
+            say(c, "YERE AT", m, 500f, 42f, at = Paint.Align.CENTER)
+            say(c, if (on) "bırakınca düşer" else "buraya sürükle", m, 536f, 25f, Color.argb(225, 255, 255, 255), Paint.Align.CENTER, false)
+        }
+        if (load >= 0 && dragged) {
+            fill.color = Color.argb(150, 255, 170, 60)
+            c.drawCircle(fx, fy - 34f, 58f, fill)
+            pic(c, itemPic(load), fx, fy - 34f, 104f, 96f)
+            val n = if (Hayatta.isAmmo(load)) p.ammo[load - Hayatta.AMMO] else if (Hayatta.isNade(load)) p.nades[load - Hayatta.NADE] else p.meds[load]
+            say(c, "×$n", fx + 40f, fy + 16f, 32f)
+        }
         if (held >= 0) {
             fill.color = Color.argb(150, 255, 170, 60)
             c.drawCircle(fx, fy - 34f, 58f, fill)

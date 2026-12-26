@@ -215,15 +215,22 @@ class SkinModel(
     /** Silaha uygulanan hareket (sütun öncelikli 4x4). */
     val carryMat = FloatArray(16)
     private val hand = FloatArray(12)
+    private val hand1 = FloatArray(12)
+    private val arm0 = FloatArray(36)
+    private val ELBOW = 2.5f
 
     private fun carry(m: FloatArray) {
         val k = carryK
         val d = 0.0174533f * k
         joint(m, 3, 0f, 1.32f, -0.007f, jC)
         joint(m, 13, 0.706f, 1.465f, 0.065f, jH)
-        val tx = jH[0] + (jC[0] + carryP[0] - jH[0]) * k
-        val ty = jH[1] + (jC[1] + carryP[1] - jH[1]) * k
-        val tz = jH[2] + (jC[2] + carryP[2] - jH[2]) * k
+        var tx = jH[0] + (jC[0] + carryP[0] - jH[0]) * k
+        var ty = jH[1] + (jC[1] + carryP[1] - jH[1]) * k
+        var tz = jH[2] + (jC[2] + carryP[2] - jH[2]) * k
+        // Kol buraya yetişmiyorsa silah omza yaklaşır: eldeki silah havada kalmaz
+        joint(m, 11, 0.212f, 1.465f, 0.065f, jP)
+        val far = kotlin.math.sqrt((tx - jP[0]) * (tx - jP[0]) + (ty - jP[1]) * (ty - jP[1]) + (tz - jP[2]) * (tz - jP[2]))
+        if (far > 0.47f) { val q = 0.47f / far; tx = jP[0] + (tx - jP[0]) * q; ty = jP[1] + (ty - jP[1]) * q; tz = jP[2] + (tz - jP[2]) * q }
         val cx = kotlin.math.cos(carryX * d); val sx = kotlin.math.sin(carryX * d)
         val cy = kotlin.math.cos(carryY * d); val sy = kotlin.math.sin(carryY * d)
         val cz = kotlin.math.cos(carryZ * d); val sz = kotlin.math.sin(carryZ * d)
@@ -239,14 +246,30 @@ class SkinModel(
         joint(m, 9, -0.706f, 1.465f, 0.065f, jS)
         val lx = jS[0]; val ly = jS[1]; val lz = jS[2]
         ik(m, false, tx, ty, tz, true)
-        if (carryL > 0.001f) {
-            val gx = o[0] * lx + o[4] * ly + o[8] * lz + o[12]
-            val gy = o[1] * lx + o[5] * ly + o[9] * lz + o[13]
-            val gz = o[2] * lx + o[6] * ly + o[10] * lz + o[14]
-            ik(m, true, lx + (gx - lx) * carryL, ly + (gy - ly) * carryL, lz + (gz - lz) * carryL, carryL > 0.99f)
-        }
         mul(rot, carryMat, grip)
         System.arraycopy(rot, 0, grip, 0, 16)
+        if (carryL > 0.01f) {
+            var gx = o[0] * lx + o[4] * ly + o[8] * lz + o[12]
+            var gy = o[1] * lx + o[5] * ly + o[9] * lz + o[13]
+            var gz = o[2] * lx + o[6] * ly + o[10] * lz + o[14]
+            // Sol kol yetişmiyorsa el kundağın üstünde geriye kayar; dirsek aşağıda kalır
+            joint(m, 7, -0.212f, 1.465f, 0.065f, jP)
+            var n = 0
+            while (n++ < 9 && (gx - jP[0]) * (gx - jP[0]) + (gy - jP[1]) * (gy - jP[1]) + (gz - jP[2]) * (gz - jP[2]) > 0.216f) { gx += grip[8] * 0.025f; gy += grip[9] * 0.025f; gz += grip[10] * 0.025f }
+            val hx = lx + (gx - lx) * carryL
+            val hy = ly + (gy - ly) * carryL
+            val hz = lz + (gz - lz) * carryL
+            val part = carryL < 0.99f
+            if (part) {
+                // El silahtan ayrılırken bileğin dönüşü de yumuşakça bırakılır
+                System.arraycopy(m, 84, arm0, 0, 36)
+                ik(m, true, hx, hy, hz, false, ELBOW)
+                System.arraycopy(m, 108, hand1, 0, 12)
+                System.arraycopy(arm0, 0, m, 84, 36)
+            }
+            ik(m, true, hx, hy, hz, true, ELBOW)
+            if (part) for (i in 0..11) m[108 + i] = m[108 + i] * carryL + hand1[i] * (1f - carryL)
+        }
     }
 
     /** El hedefe (göğse göre) gider. */
@@ -257,6 +280,34 @@ class SkinModel(
         joint(m, 3, 0f, 1.32f, -0.007f, jC)
         joint(m, if (left) 9 else 13, if (left) -0.706f else 0.706f, 1.465f, 0.065f, jH)
         ik(m, left, jH[0] + (jC[0] + r[0] - jH[0]) * k, jH[1] + (jC[1] + r[1] - jH[1]) * k, jH[2] + (jC[2] + r[2] - jH[2]) * k, false, k)
+    }
+
+    /** Sürücünün elleri direksiyonla döner: (py, pz) direksiyonun ortası, (ay, az) ekseni, a radyan (askerin kendi ekseninde). */
+    fun steer(m: FloatArray, a: Float, py: Float, pz: Float, ay: Float, az: Float) {
+        val c = kotlin.math.cos(a)
+        val s = kotlin.math.sin(a)
+        val t = 1f - c
+        val o = rim
+        o.fill(0f)
+        o[0] = c; o[4] = -s * az; o[8] = s * ay
+        o[1] = s * az; o[5] = c + t * ay * ay; o[9] = t * ay * az
+        o[2] = -s * ay; o[6] = t * ay * az; o[10] = c + t * az * az
+        o[12] = -(o[4] * py + o[8] * pz)
+        o[13] = py - (o[5] * py + o[9] * pz)
+        o[14] = pz - (o[6] * py + o[10] * pz)
+        o[15] = 1f
+        for (k in 0..1) {
+            joint(m, if (k == 0) 9 else 13, if (k == 0) -0.706f else 0.706f, 1.465f, 0.065f, jP)
+            val x = jP[0]; val y = jP[1]; val z = jP[2]
+            ik(m, k == 0, o[0] * x + o[4] * y + o[8] * z + o[12], o[1] * x + o[5] * y + o[9] * z + o[13], o[2] * x + o[6] * y + o[10] * z + o[14], true, 0.6f, o)
+        }
+    }
+    private val rim = FloatArray(16)
+
+    /** Kendi gözünden bakarken baş ve boyun görünmez: boynun dibinde toplanır. */
+    fun headless(m: FloatArray) {
+        joint(m, 4, 0f, 1.50f, 0.02f, jP)
+        for (j in 4..5) for (r in 0..2) { val q = j * 12 + r * 4; m[q] = 0f; m[q + 1] = 0f; m[q + 2] = 0f; m[q + 3] = jP[r] }
     }
 
     /** İki kemikli kol: bilek hedefe gider, dirsek kendi yanında (biraz aşağıda) kalır. keep: el, silahla (by) birlikte döner. */

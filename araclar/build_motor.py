@@ -5,6 +5,7 @@ from PIL import Image, ImageDraw, ImageFilter
 A = sys.argv[1]; r = np.random.default_rng(5); f3 = lambda q: np.asarray(q, float); nrm = lambda v: v / (np.linalg.norm(v, axis=-1, keepdims=True) + 1e-12)
 # ---- renk levhası: 8 x 8 göz ----
 SW = dict(siyah=(26, 27, 30), lastik=(30, 30, 32), boya=(150, 22, 20), boya2=(196, 198, 202), krom=(188, 192, 198), celik=(120, 124, 130), dokum=(74, 78, 84), motor=(96, 100, 106), deri=(38, 34, 32), far=(236, 240, 246), stop=(170, 16, 14), sinyal=(228, 128, 24), plaka=(232, 232, 226), disk=(150, 154, 160), egzoz=(168, 160, 150), ayna=(150, 170, 190), kadran=(18, 24, 30))
+PX, PY = 0, 384   # gösterge: 256 x 128
 G = 64; im = np.zeros((G * 8, G * 8, 3)); UV = {}
 for i, (n, c) in enumerate(SW.items()):
     x, y = i % 8 * G, i // 8 * G; v = np.linspace(1.12, .86, G)[:, None, None]; k = np.ones((G, G, 1)) * v + r.normal(0, .02, (G, G, 1))
@@ -14,7 +15,18 @@ for i, (n, c) in enumerate(SW.items()):
     if n == 'deri': k = k * (1 + .10 * r.normal(0, 1, (G // 4, G // 4, 1)).repeat(4, 0).repeat(4, 1))
     im[y:y + G, x:x + G] = f3(c) * k; UV[n] = (x, y)
 I = Image.fromarray(np.clip(im, 0, 255).astype('uint8')); D = ImageDraw.Draw(I); x, y = UV['kadran']
-for cx, rr in ((20, 15), (48, 10)): D.ellipse((x + cx - rr, y + 32 - rr, x + cx + rr, y + 32 + rr), outline=(200, 205, 210), width=2); D.line((x + cx, y + 32, x + cx + rr * .7, y + 32 - rr * .5), fill=(230, 60, 40), width=2)
+assert max(q[1] for q in UV.values()) + G <= PY
+import os
+from PIL import ImageFont
+FN = lambda b: ImageFont.truetype(os.path.join(os.path.dirname(os.path.abspath(A.rstrip('/'))), 'yazi', 'kalin.ttf'), b)
+g_ = Image.new('RGB', (1024, 512), (20, 21, 23)); dg = ImageDraw.Draw(g_)
+for cx, son, ara, ad_ in ((256, 120, 20, 'km/sa'), (768, 6, 1, 'x1000')):   # hız ve devir; ibreler ayrı parça (90, 91)
+    dg.ellipse((cx - 236, 20, cx + 236, 492), fill=(9, 10, 12), outline=(190, 194, 198), width=12)
+    for k in range(son // ara * 2 + 1):
+        v = k * ara / 2 / son; q = np.radians(225 - 270 * v); c, s = np.cos(q), -np.sin(q); dg.line((cx + 180 * c, 256 + 180 * s, cx + 218 * c, 256 + 218 * s), fill=(226, 60, 34) if son == 6 and v > .82 else (236, 236, 226), width=12 if k % 2 == 0 else 6)
+        if k % 2 == 0: dg.text((cx + 132 * c, 256 + 132 * s), str(k // 2 * ara), font=FN(58 if son == 120 else 72), fill=(236, 236, 226), anchor='mm')
+    dg.text((cx, 430), ad_, font=FN(44), fill=(190, 190, 180), anchor='mm')
+I.paste(g_.resize((256, 128), Image.LANCZOS), (PX, PY))
 x, y = UV['plaka']; D.rectangle((x, y, x + 9, y + G), fill=(30, 60, 160)); D.text((x + 13, y + 26), '34 NXS', fill=(20, 20, 20)); I.save(f'{A}/motor.jpg', quality=93)
 class M:
     def __init__(s): s.P = {}
@@ -53,6 +65,13 @@ def tekerlek(o, mat, cz, cy, R, en, q, on):
         for s in (-.13, .13): b = k * 2 * np.pi / 5; p = f3((0, cy + .03 * np.sin(b), cz + .03 * np.cos(b))); e = f3((0, cy + (R - .095) * np.sin(b + s), cz + (R - .095) * np.cos(b + s))); boru(o, mat, [p, e], (.017, .012), 'dokum', q, 6, False)
     for x in ((-.062, .062) if on else (.07,)):
         rd = .145 if on else .11; k = max(12, int(28 * q)); a = np.linspace(0, 2 * np.pi, k, endpoint=False); V = np.vstack([np.c_[np.full(k, x + d), cy + c * np.sin(a), cz + c * np.cos(a)] for d, c in ((-.003, .055), (-.003, rd), (.003, rd), (.003, .055))]); o.add(mat, V, izgara(4, k), 'disk')
+KD = f3((0, 1.085, .425)); KE = .62   # gösterge: ortası ve sürücüye doğru dikliği (Arac.kt ile aynı)
+def gosterge(o, q):
+    y, n = f3((0, np.sin(KE), np.cos(KE))), f3((0, np.cos(KE), -np.sin(KE))); p = lambda a, b, c: KD + f3((-a, 0, 0)) + y * b + n * c
+    if q < .5: return
+    V = f3([p(-.09, -.045, 0), p(.09, -.045, 0), p(.09, .045, 0), p(-.09, .045, 0)]); o.P.setdefault(70, []).append((np.c_[V, np.tile(n, (4, 1)), f3([(PX, PY + 128), (PX + 256, PY + 128), (PX + 256, PY), (PX, PY)]) / (G * 8)], np.array([(0, 1, 2), (0, 2, 3)])))
+    kose = f3([p(a, b, c) for a in (-.096, .096) for b in (-.050, .050) for c in (-.030, -.0015)]); F = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]; o.add(70, kose, [f[::-1] for f in F], 'siyah', duz=True)
+    for m, x in ((90, -.045), (91, .045)): o.add(m, f3([p(x - .0018, -.008, .003), p(x + .0018, -.008, .003), p(x + .0010, .031, .003), p(x - .0010, .031, .003)]), [(0, 1, 2), (0, 2, 3)], 'sinyal'); a = np.linspace(0, 2 * np.pi, 11)[:-1]; o.add(m, f3([p(x, 0, .004)] + [p(x + .005 * np.cos(t), .005 * np.sin(t), .0035) for t in a]), [(0, 1 + k, 1 + (k + 1) % 10) for k in range(10)], 'siyah')
 WR, ZR, ZF = .315, -.70, .735; EK = f3((0, .43, -.20))   # çatal ekseni (geriye yatık)
 def motor(q):
     o = M(); b = lambda *a, **k: boru(o, 0, *a, q, **k) if False else None
@@ -64,7 +83,7 @@ def motor(q):
         boru(o, 70, [(s * .26, 1.10, .335), (s * .39, 1.085, .305)], .006, 'krom', q, 5); boru(o, 70, egri([(s * .24, 1.09, .31), (s * .28, 1.18, .30), (s * .31, 1.235, .285)], 6), .006, 'siyah', q, 5); govde_x(o, 70, (s * .325, 1.265, .285), .062, .040, .014, 'siyah', q); kutu(o, 70, s * .325 - .05, 1.24, .270, s * .325 + .05, 1.29, .2712, 'ayna')
         boru(o, 70, [(s * .12, .93, .50), (s * .19, .93, .50)], .014, 'sinyal', q, 6)
     kutu(o, 70, -.125, .985, .37, .125, 1.012, .455, 'dokum'); kutu(o, 70, -.125, .80, .46, .125, .828, .545, 'dokum'); boru(o, 70, [(0, .93, .44), (0, .93, .50), (0, .93, .565), (0, .93, .585)], (.06, .098, .102, .092), 'siyah', q, 18); boru(o, 70, [(0, .93, .584), (0, .93, .597)], (.088, .070), 'far', q, 18)
-    V = f3([(-.09, 1.035, .47), (.09, 1.035, .47), (.09, 1.085, .40), (-.09, 1.085, .40)]); o.add(70, V, [(0, 1, 2), (0, 2, 3)], 'kadran', [(.0, 1), (1, 1), (1, 0), (0, 0)]); kutu(o, 70, -.095, 1.02, .40, .095, 1.034, .475, 'siyah')
+    gosterge(o, q)
     camurluk(o, 70, ZF, WR, WR + .022, .058, .30, 2.35, 'boya', q)
     # gövde: şasi, depo, sele, kuyruk
     for s in (-1, 1):

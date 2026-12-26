@@ -65,16 +65,21 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         val st = f.animT / (soldier.clips[f.clip]?.duration ?: 1f) * 6.2832f
         val sw = f.drawT >= 0f && f.drawT < f.inT && f.healT <= 0f
         if (sw) twist(f)
+        var loose = 0f
         if (f.carry > 0.002f) {
-            val short = shown.id == 0 || shown.id == 6
+            val short = shown.id == 0 || shown.id == 6 || shown.id == 7
+            val u = smooth(((f.runK - 0.35f) / 0.65f).coerceIn(0f, 1f))
             put(if (short) LOW else PORT)
             // Koşarken silah karın hizasına kalkar; gövde öne yattıkça namlu yere sarkmaz, yatay kalır
             val lean = Math.toDegrees(f.bendE.toDouble()).toFloat()
-            if (short) soldier.carryX += lean * 0.6f
-            else {
-                val u = smooth(((f.runK - 0.35f) / 0.65f).coerceIn(0f, 1f))
+            if (short) {
+                // Dururken ve yürürken iki elle önde, namlu yere; koşarken sağ elde kalır, sol kol adımla savrulur
+                for (i in 0..2) soldier.carryP[i] += (LOW_RUN[i] - LOW[i]) * u
+                soldier.carryX += (LOW_RUN[3] - LOW[3] + lean * 0.6f) * u
+                soldier.carryY += (LOW_RUN[4] - LOW[4]) * u
+            } else {
                 for (i in 0..2) soldier.carryP[i] += (PORT_RUN[i] - PORT[i]) * u
-                soldier.carryX = -20f + lean
+                soldier.carryX = PORT[3] * (1f - u) + (lean - 20f) * u
                 soldier.carryY += (PORT_RUN[4] - PORT[4]) * u
                 soldier.carryZ += (PORT_RUN[5] - PORT[5]) * u
             }
@@ -83,10 +88,18 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
             soldier.carryZ += f.runK * 5f * sin(st - 0.7f)
             soldier.carryX += f.runK * 3f * sin(st * 2f - 0.9f)
             soldier.carryK = smooth(f.carry)
-            soldier.carryL = if (shown.id == 0 || shown.id == 6) 0f else 1f
+            soldier.carryL = if (short) 1f - u else 1f
+            if (short) loose = u * soldier.carryK
         }
         l[0] = lx; l[1] = ly; l[2] = lz
         var fast = 15f
+        if (loose > 0.002f) {
+            // Gerçek koşu kaydındaki sol elin göğse göre yolu
+            val c = cos(st)
+            val s = sin(st)
+            aimAt(l, -0.182f - 0.031f * c + 0.016f * s, -0.083f + 0.005f * c - 0.047f * s, 0.092f - 0.140f * c + 0.051f * s, loose)
+            fast = 40f
+        }
         if (sw) { who = f; soldier.act = swapAct }
         else if (f.drawT > f.inT && f.rack) {
             // Kurma kolu: el uzanır, çeker, bırakır
@@ -127,6 +140,9 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
         } else if (own && game.throwT > 0f) {
             aimAt(l, -0.20f, -0.16f, -0.24f, 1f)
             aimAt(r, 0.04f, -0.04f, -0.50f, 1f)
+        } else if (shown.slot == 2) {
+            // Bıçakta boş el göğsün önünde korunur
+            aimAt(l, -0.20f, -0.16f, -0.24f, 1f)
         } else if (f.slot == 3) {
             // Kavga yokken kollar koşu kaydındaki gibi savrulur; yumruk atınca bir süre gardda kalır
             val q = Game.PUNCH - f.punchT
@@ -474,9 +490,10 @@ class Durus(private val soldier: SkinModel, private val game: Game) {
 
     companion object {
         // Sağ bileğin göğse göre yeri (x, y, z) ve silahın dönüşü (x, y, z derece)
-        private val PORT = floatArrayOf(0.13f, -0.23f, -0.24f, -14f, 58f, -12f)
+        private val PORT = floatArrayOf(0.13f, -0.20f, -0.23f, 4f, 70f, -8f)
         private val PORT_RUN = floatArrayOf(0.15f, -0.17f, -0.24f, 0f, 64f, -8f)
-        private val LOW = floatArrayOf(0.20f, -0.36f, -0.16f, -50f, 15f, 0f)
+        private val LOW = floatArrayOf(0.04f, -0.15f, -0.23f, -38f, 6f, 0f)
+        private val LOW_RUN = floatArrayOf(0.22f, -0.26f, -0.10f, -50f, 15f, 0f)
         private val ID = FloatArray(16).also { it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f }
 
         /** İlk yardımdan önce silahın sırta konma süresi. */

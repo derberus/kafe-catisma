@@ -35,7 +35,7 @@ for ad in ADLAR:
     for g in (range(len(P)) if ad == 'teker' else [None]):   # tekerler tek tek
         Q = [P[g]] if g is not None else P; X = []; I = []; o = 0
         for m, v, L in Q:
-            if m == 20 and ad != 'teker': continue   # cam ışığı geçirir
+            if (m in (20, 21) or m >= 90) and ad != 'teker': continue   # cam ışığı geçirir
             X += [tuple(q) for q in v[:, :3]]; I += [tuple(int(k) + o for k in t) for t in L[0]]; o += len(v)
         if ad != 'teker': k = len(X); X += [(-6, 0, -6), (6, 0, -6), (6, 0, 6), (-6, 0, 6)]; I += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
         ag = BVHTree.FromPolygons(X, I)
@@ -50,7 +50,7 @@ for ad in ADLAR:
                     z = ag.ray_cast(q, Vector(d), UZ)[3]
                     if z is not None: h += 1 - (z / UZ) ** .7
                 ao[i] = key[k] = 1 - h / NI
-            boy = np.clip(.16 + .90 * ao ** 1.15, .16, 1.); p[1][:, 3:6] *= boy[:, None]; topl.append(boy)
+            boy = np.clip(.16 + .90 * ao ** 1.15, .16, 1.) if p[0] < 90 or ad == 'teker' else np.ones(len(ao)); p[1][:, 3:6] *= boy[:, None]; topl.append(boy)
     with open(f'{C}/{ad}.mdl', 'wb') as w:
         w.write(b'MDL2' + struct.pack('<i', len(P)))
         for m, v, L in P: w.write(struct.pack('<5i', m, len(v), *(len(t) * 3 for t in L)) + v.astype('<f4').tobytes() + np.concatenate(L).astype('<u2').tobytes())

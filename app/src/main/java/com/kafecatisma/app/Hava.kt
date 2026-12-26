@@ -62,6 +62,8 @@ class Med(val kind: Int, var x: Float, var y: Float, var z: Float, val once: Boo
     var life = 45f
     /** Mermi yığınında kaç mermi var. */
     @Volatile var n = 1
+    /** Oyuncunun kendi attığı: kendiliğinden geri toplanmaz. */
+    var shed = false
 }
 
 /** Paraşüt türünün sabitleri. */

@@ -402,6 +402,8 @@ class Input {
         const val THROW = 302
         /** Yanındaki açık ev kapısını kapatır. */
         const val DOOR = 305
+        /** Çantadaki eşyayı yere bırakır: + malzeme numarası (Hayatta.AMMO...). */
+        const val SHED = 320
     }
 }
 
@@ -1949,6 +1951,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             c in Input.BUY_NADE until Input.BUY -> buyNade(c - Input.BUY_NADE)
             c == Input.TAKE -> takeItem()
             c == Input.THROW || c == Input.THROW + 1 -> throwGun(c - Input.THROW)
+            c in Input.SHED until Input.SHED + Hayatta.KINDS -> shedItem(c - Input.SHED)
             c == Input.CAR -> if (player.alive && phase == LIVE) { val a = player.car; if (a != null) { if (abs(a.speed) > 4f) { wantOut = !wantOut; if (wantOut) showMsg("Araç duruyor, inilecek") } else leaveCar() } else nearCar?.let { enterCar(it) } }
             c == Input.DOOR -> closeDoor()
             c >= Input.OPTIC -> if (player.alive) setOptic((c - Input.OPTIC) / 10, (c - Input.OPTIC) % 10 - 1)
@@ -5134,6 +5137,9 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
     private var byCar = false
     private var carStart = 0f
     private var camLook = 0f
+    private var carYaw = 0f
+    /** Aracı kendi gözünden sürüyor (1. şahıs). */
+    val inCab get() = !thirdPerson && (player.car?.kind ?: 0) >= 4
     private var frameN = 0
 
     /** Hiçbir eşyası yok: yalnız kıyafet. */
@@ -5398,7 +5404,7 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
             if (c >= 0 && d.mag > 0 && owns(p, c) && p.ammo[c] < min(limits[c], Hayatta.room(c, p.bag))) { emptyMag(p, d, limits[c]); return true }
         }
         for (m in meds) {
-            if (m.wait > 0f || abs(m.x - p.x) > AUTO_R || abs(m.z - p.z) > AUTO_R || abs(m.y - p.y) > 1.1f || !autoWants(p, m.kind)) continue
+            if (m.wait > 0f || m.shed || abs(m.x - p.x) > AUTO_R || abs(m.z - p.z) > AUTO_R || abs(m.y - p.y) > 1.1f || !autoWants(p, m.kind)) continue
             val l = dist(m.x, m.z, p.x, p.z)
             if (l > AUTO_R || l > 0.7f && !world.clear(p.x, p.eyeY, p.z, m.x, m.y + 0.2f, m.z)) continue
             gather(p, m, if (Hayatta.isAmmo(m.kind)) limits[m.kind - Hayatta.AMMO] else 9999)
@@ -5449,6 +5455,61 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         input.aim = false
         p.sync()
         if (p.slot == s) { p.slot = if (s == 1 && p.sidearm != null) 0 else if (s == 0 && p.primary != null) 1 else 3; tickDraw(p, 0f) }
+        aroundT = 0f
+        buzz(25, 100)
+    }
+
+    /** Çantadan yere bırakma: mermi, sağlık malzemesi ve bombanın o çeşidinin hepsi, dürbünün bir tanesi. Kendiliğinden geri toplanmaz. */
+    private fun shedItem(k: Int) {
+        val p = player
+        if (mode != SURVIVE || phase != LIVE || !p.alive || p.air > 0) return
+        if (p.car != null) { noteMed("Araçtayken eşya atılmaz"); return }
+        val n0 = meds.size
+        // Önüne, bir adım öteye düşer
+        fun put(kind: Int, n: Int, i: Int = 0) {
+            for (q in 0..6) {
+                val a = p.yaw + (if (q % 2 == 0) 1f else -1f) * ((q + 1) / 2) * 0.5f + (if (i % 2 == 0) 1f else -1f) * ((i + 1) / 2) * 0.32f
+                val x = p.x + sin(a) * 0.85f
+                val z = p.z - cos(a) * 0.85f
+                if (world.blocked(x, z, 0.12f, p.y + 0.05f, p.y + 0.6f) || !world.clear(p.x, p.y + 0.5f, p.z, x, p.y + 0.5f, z)) continue
+                lay(kind, n, x, p.y, z, 0f)
+                return
+            }
+            lay(kind, n, p.x, p.y, p.z, 0f)
+        }
+        val what: String
+        if (Hayatta.isAmmo(k)) {
+            val c = k - Hayatta.AMMO
+            val n = p.ammo[c]
+            if (n <= 0) return
+            p.ammo[c] = 0
+            p.sync()
+            put(k, n)
+            what = "$n  ${Hayatta.CAL_NAMES[c]} mermi"
+        } else if (Hayatta.isNade(k)) {
+            val c = k - Hayatta.NADE
+            cancelNade()
+            val n = p.nades[c]
+            if (n <= 0) return
+            p.nades[c] = 0
+            for (i in 0 until n) put(k, 1, i)
+            what = "$n ${Weapons.NADE_NAMES[c]}"
+        } else if (k in Hava.OPTIC until Hayatta.AMMO) {
+            if (optics[k - Hava.OPTIC] <= 0) return
+            optics[k - Hava.OPTIC]--
+            put(k, 1)
+            what = Hayatta.label(k, 1)
+        } else if (k in 0..2) {
+            stopHeal(p)
+            val n = p.meds[k]
+            if (n <= 0) return
+            p.meds[k] = 0
+            for (i in 0 until n) put(k, 1, i)
+            what = "$n ${Hava.MED_NAMES[k]}"
+        } else return
+        for (i in n0 until meds.size) meds[i].shed = true
+        noteMed("$what yere atıldı")
+        sounds.thud(0.25f)
         aroundT = 0f
         buzz(25, 100)
     }
@@ -5694,7 +5755,11 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         p.clip = ""
         carStart = if (a.moto) 0.75f else 1.05f
         camLook = 0f
-        p.yaw = a.yaw + angDiff(p.yaw, a.yaw)
+        carYaw = a.yaw
+        a.dial = 0f
+        a.dialR = 0f
+        p.yaw = if (thirdPerson) a.yaw + angDiff(p.yaw, a.yaw) else a.yaw
+        if (!thirdPerson && a.kind >= 4) p.pitch = Arac.EYE[a.kind - 4][3]
         if (!a.moto) sounds.carDoor(0.8f)
         sounds.starter(a.moto)
         nearCar = null
@@ -5815,15 +5880,35 @@ class Game(private val sounds: Sounds, map: Int = World.CARSI) {
         byCar = false
     }
 
-    /** Aracı arkadan izleyen kamera; parmakla çevrilir, bırakınca yavaşça aracın arkasına döner. */
+    /** 1. şahısta sürücünün gözü, 3. şahısta aracı arkadan izleyen kamera; parmakla çevrilir, bırakınca yavaşça aracın arkasına döner. */
     private fun driveCam(dt: Float) {
         val p = player
         val a = p.car ?: return
         spec = p
-        specInside = false
+        specInside = inCab
         camR = 0f
         camUp = 0f
+        val spun = angDiff(a.yaw, carYaw)
+        carYaw = a.yaw
         if (abs(look[0]) + abs(look[1]) > 0.6f) camLook = 1.4f else camLook -= dt
+        if (inCab) {
+            // Baş araçla birlikte döner, viraja biraz önden bakar; göz yeri Renderer'da koltuğa bağlanır
+            val e = Arac.EYE[a.kind - 4]
+            p.yaw += spun
+            if (camLook <= 0f) {
+                p.yaw += angDiff(a.yaw + a.steer * 0.30f, p.yaw) * min(1f, dt * 4f)
+                p.pitch += (e[3] - p.pitch) * min(1f, dt * 4f)
+            }
+            p.yaw = a.yaw + angDiff(p.yaw, a.yaw).coerceIn(-2.2f, 2.2f)
+            p.pitch = p.pitch.coerceIn(-1.0f, 0.6f)
+            camX = p.x + a.fx * e[2]
+            camY = a.y + e[1]
+            camZ = p.z + a.fz * e[2]
+            camDX = sin(p.yaw) * cos(p.pitch)
+            camDY = sin(p.pitch)
+            camDZ = -cos(p.yaw) * cos(p.pitch)
+            return
+        }
         if (camLook <= 0f && abs(a.speed) > 1f) {
             p.yaw += angDiff(a.yaw, p.yaw) * min(1f, dt * 2.6f)
             p.pitch += (-0.17f - p.pitch) * min(1f, dt * 2f)

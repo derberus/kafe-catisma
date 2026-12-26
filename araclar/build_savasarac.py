@@ -1,5 +1,5 @@
 # Buggy, askeri cip ve şehir arabalarının tekerleri: hepsi burada çizilir (hazır model yok). Çıktı car_buggy, car_cip, teker (.mdl MDL2 + .jpg).
-# Parçalar: 0 sabit, 10 boya (oyunda bölge rengiyle çarpılır), 20 cam (saydam), 70 bez, 30/40 arka, 50/60 ön teker (sağ -x / sol +x). Ön +z, sol +x.
+# Parçalar: 0 sabit, 10 boya (oyunda bölge rengiyle çarpılır), 20 ön cam, 21 yan ve arka cam, 70 bez, 80 direksiyon, 90/91 ibreler, 30/40 arka, 50/60 ön teker (sağ -x / sol +x). Ön +z, sol +x.
 # Ardından arac_golge.py çalıştırılır (kuytuların gölgesi).
 # Kullanım: python -P build_savasarac.py <assets/models>
 import sys, struct, numpy as np
@@ -11,11 +11,11 @@ def gurultu(h, w, k):
     a = np.zeros((h, w)); g = 1.
     for s in k: q = Image.fromarray((rg.random((max(2, h // s), max(2, w // s))) * 255).astype('u1')).resize((w, h), Image.BICUBIC); a += np.asarray(q, float) / 255 * g; g *= .6
     return (a - a.min()) / np.ptp(a)
-YAMA = dict(yan=(0, 0, 1024, 512), ust=(1024, 0, 2048, 512), on=(0, 512, 512, 1024), kara=(512, 512, 640, 640), cam=(512, 640, 640, 768), jant=(640, 512, 896, 768), dis=(896, 512, 1408, 640), yanak=(896, 640, 1408, 768), bez=(1408, 512, 1792, 896), far=(512, 768, 640, 896), demir=(640, 768, 768, 896), stop=(768, 768, 832, 832), ic=(832, 768, 896, 832), yesil=(768, 832, 896, 896), koltuk=(896, 768, 1152, 1024), motor=(1152, 768, 1408, 1024), sari=(512, 896, 576, 960), gost=(576, 896, 832, 1024), plaka=(1408, 896, 1664, 1024), krom=(832, 896, 896, 1024))
+YAMA = dict(yan=(0, 0, 1024, 512), ust=(1024, 0, 2048, 512), on=(0, 512, 512, 1024), kara=(512, 512, 640, 640), cam=(512, 640, 640, 768), jant=(640, 512, 896, 768), dis=(896, 512, 1408, 640), yanak=(896, 640, 1408, 768), bez=(1408, 512, 1792, 896), far=(512, 768, 640, 896), demir=(640, 768, 768, 896), stop=(768, 768, 832, 832), ic=(832, 768, 896, 832), yesil=(768, 832, 896, 896), koltuk=(896, 768, 1152, 1024), motor=(1152, 768, 1408, 1024), sari=(512, 896, 576, 960), gost=(576, 896, 832, 1024), plaka=(1408, 896, 1664, 1024), krom=(832, 896, 896, 1024), pano=(1792, 512, 2048, 1024))
 BOY = [2048, 1024]
-def yazi(d, xy, s, boy, renk):   # köşeli şablon yazı: oyunun yazı tipi
+def yazi(d, xy, s, boy, renk, yer='la'):   # köşeli şablon yazı: oyunun yazı tipi
     from PIL import ImageFont; import os
-    d.text(xy, s, font=ImageFont.truetype(os.path.join(os.path.dirname(os.path.abspath(C.rstrip('/'))), 'yazi', sorted(x for x in os.listdir(os.path.join(os.path.dirname(os.path.abspath(C.rstrip('/'))), 'yazi')) if x.endswith('.ttf'))[0]), boy), fill=renk)
+    d.text(xy, s, font=ImageFont.truetype(os.path.join(os.path.dirname(os.path.abspath(C.rstrip('/'))), 'yazi', sorted(x for x in os.listdir(os.path.join(os.path.dirname(os.path.abspath(C.rstrip('/'))), 'yazi')) if x.endswith('.ttf'))[0]), boy), fill=renk, anchor=yer)
 def doku(cip):
     T = np.zeros((BOY[1], BOY[0], 3))
     def koy(ad, a): x0, y0, x1, y1 = YAMA[ad]; T[y0:y1, x0:x1] = a
@@ -61,6 +61,16 @@ def doku(cip):
             for x in (-.88, .88): d.ellipse([X(z) - 7, Z(x) - 7, X(z) + 7, Z(x) + 7], fill=(96, 94, 88)); d.ellipse([X(z) - 5, Z(x) - 6, X(z) + 4, Z(x) + 3], fill=(196, 194, 186))
     ciz('ust', boya(512, 1024, False), ust); ciz('on', boya(512, 512, True), lambda d, w, h: None); malzeme(koy, 'cip' if cip else 'buggy')
     return Image.fromarray(np.clip(T, 0, 255).astype('u1'))
+def pano(koy):
+    d = 4; im = Image.new('RGB', (512 * d, 256 * d), (24, 24, 25)); dr = ImageDraw.Draw(im); dr.rounded_rectangle((6 * d, 6 * d, 506 * d, 250 * d), 20 * d, outline=(66, 66, 66), width=3 * d)   # gösterge: hız (0-120) ve devir (0-6); ibreler ayrı parçadır
+    for cx, son, ad_, ara in ((128, 120, 'km/sa', 20), (384, 6, 'x1000', 1)):
+        cx, cy, R_ = cx * d, 128 * d, 112 * d; dr.ellipse((cx - R_, cy - R_, cx + R_, cy + R_), fill=(9, 10, 11), outline=(150, 150, 146), width=5 * d)
+        for k in range(son // ara * 5 + 1):
+            v = k / (son // ara * 5); q = np.radians(225 - 270 * v); c_, s_ = np.cos(q), -np.sin(q); ana = k % 5 == 0; kir = ad_ == 'x1000' and v > .82
+            dr.line((cx + R_ * (.78 if ana else .85) * c_, cy + R_ * (.78 if ana else .85) * s_, cx + R_ * .93 * c_, cy + R_ * .93 * s_), fill=(226, 60, 34) if kir else (236, 236, 226), width=(5 if ana else 2) * d)
+            if ana: yazi(dr, (cx + R_ * .58 * c_, cy + R_ * .58 * s_), str(k // 5 * ara), (24 if son == 120 else 32) * d, (236, 236, 226), 'mm')
+        yazi(dr, (cx, cy + 78 * d), ad_, 19 * d, (190, 190, 180), 'mm')
+    koy('pano', np.rot90(np.asarray(im.resize((512, 256), Image.LANCZOS), float)))
 def malzeme(koy, tur):   # boyasız parçalar
     n = gurultu(128, 128, (32, 8, 2)); koy('kara', f3(36, 36, 37) * (.75 + .6 * n)[..., None])
     n = gurultu(128, 128, (64, 12, 3)); koy('demir', f3(118, 115, 110) * (.62 + .6 * n)[..., None] * (1 - .5 * np.clip(gurultu(128, 128, (40, 10)) - .6, 0, 1) * 2)[..., None])
@@ -85,6 +95,7 @@ def malzeme(koy, tur):   # boyasız parçalar
     yy, xx = np.mgrid[-1:1:128j, -1:1:128j]; r = np.hypot(xx, yy); a = np.where(r < .94, 205., 60.); a = np.where((np.abs((xx * 7) % 1 - .5) < .10) & (r < .94), 150., a); a = a + 60 * np.exp(-((xx + .25) ** 2 + (yy + .3) ** 2) / .06); a[r < .16] = 250; koy('far', a[..., None] * f3(1, .99, .94))
     s = np.mgrid[0:64, 0:64][1]; koy('stop', f3(158, 20, 14) * (.7 + .5 * (np.abs(s % 10 - 5) / 5))[..., None]); koy('sari', f3(220, 122, 18) * (.7 + .5 * (np.abs(s % 10 - 5) / 5))[..., None])
     a = np.where(y % 16 < 6, 30., 112.); koy('motor', a[..., None] * f3(1, .97, .93) * (.55 + .7 * gurultu(256, 256, (60, 16, 5)))[..., None])
+    if 'pano' in YAMA: pano(koy)
     im = Image.new('RGB', (512, 256), (30, 30, 30)); d = ImageDraw.Draw(im)
     for cx, rr in ((110, 86), (300, 86), (440, 48), (440, 0)):
         if rr == 0: continue
@@ -216,6 +227,16 @@ class M:
             t = np.array(s.P[m]); kos = t.reshape(-1, 8); q = np.round(kos * (4000, 4000, 4000, 100, 100, 100, 8192, 8192)).astype(int); _, ix, inv = np.unique(q, axis=0, return_index=True, return_inverse=True); v = kos[ix]; I = inv.reshape(-1, 3); al = np.linalg.norm(np.cross(t[:, 1, :3] - t[:, 0, :3], t[:, 2, :3] - t[:, 0, :3]), axis=1) / 2
             dz = np.array(s.D[m]); L = [I, I[(al > 4e-4) & (dz > 1)], I[(al > (1.2e-3 if m < 30 or m > 69 else 9e-4)) & (dz > 2)]]; assert len(v) < 65536; n0 += len(I); b += struct.pack('<5i', m, len(v), *(len(l) * 3 for l in L)) + v.astype('<f4').tobytes() + np.concatenate(L).astype('<u2').tobytes()
         open(f'{C}/{ad}.mdl', 'wb').write(b'MDL2' + struct.pack('<i', len(s.P)) + b); assert not np.isnan(kos).any(); im.save(f'{C}/{ad}.jpg', quality=90, subsampling=0); print(ad, 'ucgen', n0, 'parca', sorted(s.P))
+def surucu(m, o, r, kol, pan, eg, ortu):
+    """Direksiyon (80), gösterge kutusu ve ibreler (90 hız, 91 devir). o: direksiyon ortası, pan: panonun ortası, eg: panonun geriye yatması. Yerler Arac.kt ile aynı."""
+    e = nrm(f3(0, .45, -1)); u = f3(1, 0, 0); w = np.cross(e, u); w = w if w[1] > 0 else -w; q = np.linspace(0, 2 * PI, 33); m.boru(80, 'kara', [o + (u * np.cos(a) + w * np.sin(a)) * r for a in q], .0135, 10, False)
+    for a in np.linspace(0, 2 * PI, 25)[:-1]: k = o + (u * np.cos(a) + w * np.sin(a)) * r - e * .0125; m.silindir(80, 'kara', k, e, .0045, .003, 6)   # kavrama tırtılı
+    for a in (np.radians(8), np.radians(172), np.radians(270)): d = u * np.cos(a) + w * np.sin(a); m.boru(80, 'demir', [o - e * .012 + d * .03, o + d * (r - .004)], .0085, 7); m.silindir(80, 'kara', o + d * r * .62, e, .012, .006, 10)
+    m.silindir(80, 'kara', o, e, .040, .016, 20); m.silindir(80, 'demir', o + e * .017, e, .024, .003, 16); m.boru(0, 'demir', [o - e * .015, kol], .017, 8)
+    n = f3(0, np.sin(eg), -np.cos(eg)); y = f3(0, np.cos(eg), np.sin(eg)); B_ = np.stack([-u, y, n], 1); yer_ = lambda p: pan + B_ @ p; m.kutu(0, 'kara', (-.168, -.088, -.075), (.168, .088, -.002), .012, yer_)
+    for a, b in (((-.172, .078, -.06), (.172, .096, .035)), ((-.172, -.09, -.06), (-.158, .09, .022)), ((.158, -.09, -.06), (.172, .09, .022))): m.kutu(0, ortu, a, b, .004, yer_)   # siperlik
+    for t in ((0, 1, 2), (0, 2, 3)): t = list(t); m.uc(0, np.array([yer_(f3(*c)) for c in ((-.15, -.075, .001), (.15, -.075, .001), (.15, .075, .001), (-.15, .075, .001))])[t], np.tile(n, (3, 1)), np.array([uv('pano', *c) for c in ((1, 1), (1, 0), (0, 0), (0, 1))])[t])
+    for k, x in ((90, -.075), (91, .075)): m.kutu(k, 'sari', (x - .0022, -.012, .004), (x + .0022, .050, .0055), .0, yer_); m.silindir(k, 'kara', yer_(f3(x, 0, .005)), n, .008, .003, 12)
 def kulak(p):   # kulak kesme
     I = list(range(len(p))); R = []; cr = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); g = 0
     while len(I) > 3 and g < 9999:
@@ -237,12 +258,12 @@ cift(lambda s: m.kesit(B, 'boya', govde, *sorted((s * .82, s * .90)), .03))
 # içi: taban, teker yuvaları, arka kapak, göğüs, koltuklar, direksiyon
 m.kutu(B, 'boya', (-.84, .54, -1.97), (.84, 1.17, -1.90), .02); m.kutu(B, 'boya', (-.84, .46, .70), (.84, 1.16, .80), .01); m.kutu(B, 'boya', (-.88, 1.12, .62), (.88, 1.17, .80), .015)
 m.kutu(0, 'ic', (-.83, .44, -.70), (.83, .52, .72), .01); m.kutu(0, 'ic', (-.56, .44, -1.92), (.56, .52, -.70), .01); cift(lambda s: m.kutu(0, 'ic', (s * .54, .50, -1.72), (s * .83, .94, -.66), .03))
-m.kutu(0, 'kara', (-.82, .97, .50), (.82, 1.165, .70), .03); m.levha(0, 'gost', [(.52, 1.0, .497), (.20, 1.0, .497), (.20, 1.14, .497), (.52, 1.14, .497)], (0, 0, -1)); m.kutu(0, 'demir', (-.62, 1.02, .492), (-.22, 1.12, .50), .006)
+m.kutu(0, 'kara', (-.82, .97, .50), (.82, 1.165, .70), .03); m.kutu(0, 'demir', (-.62, 1.02, .492), (-.22, 1.12, .50), .006)
 def koltuk(c, z, en):
     m.kutu(0, 'kara', (c - en + .04, .52, z - .40), (c + en - .04, .64, z + .06), .01); m.kutu(0, 'koltuk', (c - en, .63, z - .44), (c + en, .77, z + .12), .05); m.kutu(0, 'koltuk', (c - en, .72, z - .56), (c + en, 1.34, z - .43), .05, lambda p: p - f3(0, 0, .20 * (p[1] - .72)))
 for c in (.36, -.36): koltuk(c, -.10, .21); m.kutu(0, 'koltuk', (c - .12, 1.35, -.80), (c + .12, 1.52, -.70), .035); m.boru(0, 'demir', [(c, 1.28, -.76), (c, 1.40, -.76)], .012, 6)
 koltuk(0, -.80, .52)
-o = f3(.36, 1.13, .23); e = nrm(f3(0, .45, -1)); u = f3(1, 0, 0); w = np.cross(e, u); m.boru(0, 'kara', [o + (u * np.cos(a) + w * np.sin(a)) * .175 for a in np.linspace(0, 2 * PI, 21)], .014, 7, False); m.boru(0, 'kara', [o - u * .165, o + u * .165], .011, 6); m.boru(0, 'kara', [o, o - w * .165], .011, 6); m.silindir(0, 'kara', o, e, .045, .018, 12); m.boru(0, 'demir', [o, (.36, 1.02, .52)], .018, 7)
+surucu(m, f3(.36, 1.20, .10), .165, f3(.36, 1.02, .52), f3(.36, 1.235, .47), .35, 'kara')
 for x, y in ((.02, .84), (-.07, .78)): m.boru(0, 'demir', [(x, .52, .18), (x + .02, y, .10)], .010, 6); m.silindir(0, 'kara', (x + .02, y + .02, .098), (0, 1, 0), .024, .024, 10)
 m.boru(0, 'ic', [(.80, 1.0, -.62), (.79, 1.70, -.62), (.70, 1.79, -.62), (-.70, 1.79, -.62), (-.79, 1.70, -.62), (-.80, 1.0, -.62)], .028, 8)   # devrilme demiri
 # kapılar, menteşeler, kollar, çamurluk ağzı, kaput sacı
@@ -269,13 +290,13 @@ def camurluk(sg):
     for q in (on, ar):
         q = np.array(q); o = q.mean(0); ic = o + (q - o) * .80; X = lambda y: sg * (.888 - .06 * (y - 1.18) / .66)
         for i in range(4): j = (i + 1) % 4; m.cok(70, 'bez', [f3(X(p[1]) + sg * .012, p[1], p[0]) for p in (q[i], q[j], ic[j], ic[i])], f3(sg, .09, 0)); m.cok(70, 'kara', [f3(X(ic[i][1]) + sg * .012, ic[i][1], ic[i][0]), f3(X(ic[j][1]) + sg * .012, ic[j][1], ic[j][0]), f3(X(ic[j][1]) - sg * .01, ic[j][1], ic[j][0]), f3(X(ic[i][1]) - sg * .01, ic[i][1], ic[i][0])], np.append([0], (o - (ic[i] + ic[j]) / 2)[::-1]))
-        m.cok(20, 'cam', [f3(X(p[1]) - sg * .004, p[1], p[0]) for p in ic], f3(sg, .09, 0))
+        m.cok(21, 'cam', [f3(X(p[1]) - sg * .004, p[1], p[0]) for p in ic], f3(sg, .09, 0))
     m.boru(0, 'demir', [(sg * .905, .86, -.30), (sg * .93, .86, -.30), (sg * .93, .86, -.18), (sg * .905, .86, -.18)], .009, 5)
 cift(camurluk)
 # bez tavan: hafif çökük, arkada dik; önde cam çerçevesi
 bz = lambda p: f3(p[0] * (1 - .075 * np.clip((p[1] - 1.18) / .7, 0, 1)), p[1] - .018 * np.sin((p[2] + 1.9) * 7.5) ** 2 * (p[1] > 1.7) - .03 * (p[0] / .85) ** 2 * (p[1] > 1.7), p[2])
 for z0, z1 in ((-1.92, -1.40), (-1.40, -.90), (-.90, -.40), (-.40, .08), (.08, .44)): m.kutu(70, 'bez', (-.89, 1.83, z0), (.89, 1.93, z1), .045 if z1 > .4 or z0 < -1.9 else .001, bz)
-m.kutu(70, 'bez', (-.888, 1.17, -1.94), (.888, 1.90, -1.02), .05, bz, '+z'); m.kutu(20, 'cam', (-.42, 1.38, -1.955), (.42, 1.68, -1.93), .003)
+m.kutu(70, 'bez', (-.888, 1.17, -1.94), (.888, 1.90, -1.02), .05, bz, '+z'); m.kutu(21, 'cam', (-.42, 1.38, -1.955), (.42, 1.68, -1.93), .003)
 cp = lambda p: f3(p[0] * (1 - .06 * (p[1] - 1.17) / .7), p[1], p[2] - .27 * (p[1] - 1.17))
 for a, b in (((-.86, 1.17, .66), (.86, 1.25, .72)), ((-.86, 1.81, .66), (.86, 1.89, .72)), ((-.86, 1.17, .66), (-.79, 1.89, .72)), ((.79, 1.17, .66), (.86, 1.89, .72)), ((-.025, 1.2, .665), (.025, 1.86, .715))): m.kutu(B, 'boya', a, b, .015, cp)
 m.kutu(20, 'cam', (-.80, 1.24, .675), (.80, 1.83, .69), .001, cp)
@@ -325,7 +346,7 @@ for q, r in (([(-.50, 1.64, -.02), (.50, 1.64, -.02)], .024), ([(-.50, 1.66, -.6
 cift(lambda s: (m.boru(10, 'boya', [(s * .30, .42, 1.52), (s * .30, .66, 1.60), (s * .36, .60, 1.30)], .02), None))
 m.kutu(0, 'demir', (-.60, .30, -.95), (.60, .335, .90), .008); m.kesit(10, 'boya', [(.70, .40), (.70, .82), (1.10, .74), (1.48, .58), (1.50, .40)], -.28, .28, .03, lambda p: f3(p[0] * (1.55 - .62 * np.clip((p[2] - .7) / .8, 0, 1)), p[1], p[2]))   # burun
 m.kutu(0, 'kara', (-.55, .74, .50), (.55, .92, .66), .03); m.kutu(0, 'kara', (-.11, .33, -.35), (.11, .50, .55), .02); m.boru(0, 'demir', [(0, .50, .12), (0, .72, .06)], .012, 6); m.silindir(0, 'kara', (0, .74, .055), (0, 1, 0), .028, .025, 10)
-o = f3(.27, .93, .33); e = nrm(f3(0, .45, -1)); u = f3(1, 0, 0); w = np.cross(e, u); m.boru(0, 'kara', [o + (u * np.cos(a) + w * np.sin(a)) * .16 for a in np.linspace(0, 2 * PI, 19)], .015, 7, False); m.boru(0, 'kara', [o - u * .15, o + u * .15], .012, 6); m.boru(0, 'demir', [o, (.27, .84, .55)], .018, 7)
+surucu(m, f3(.27, 1.0, .20), .16, f3(.27, .86, .56), f3(.27, 1.02, .53), .40, 'kara')
 m.kutu(10, 'boya', (-.50, 1.685, -.60), (.50, 1.70, -.03), .004)   # tavan sacı
 # motor: blok, kapak, filtre, egzoz, radyatör
 m.kutu(0, 'motor', (-.27, .42, -1.42), (.27, .78, -.72), .03); m.kutu(0, 'demir', (-.20, .78, -1.34), (.20, .90, -.82), .03); m.silindir(0, 'kara', (.0, .98, -1.05), (0, 1, 0), .12, .06, 16); m.silindir(0, 'demir', (0, 1.05, -1.05), (0, 1, 0), .125, .012, 16)
@@ -334,7 +355,7 @@ m.boru(0, 'demir', [(.12, .66, -1.60), (.30, .64, -1.70), (.42, .70, -1.78)], .0
 for z, r in ((ZO, RO), (ZA, RA)): m.boru(0, 'kara', [(-.70, r, z), (.70, r, z)], .02, 7)
 m.boru(0, 'kara', [(-.46, .82, -1.60), (-.50, 1.6, -1.66), (-.56, 2.35, -1.78)], .006, 5); m.boru(0, 'stop', [(-.56, 2.35, -1.78), (-.575, 2.5, -1.80)], .011, 5)
 for k, x, z, r, w in ((30, -1, ZA, RA, .29), (40, 1, ZA, RA, .29), (50, -1, ZO, RO, .22), (60, 1, ZO, RO, .22)): m.teker(k, (x * .77, r, z), r, w, x, 'bead', .58)
-m.levha(0, 'gost', [(.45, .77, .495), (.17, .77, .495), (.17, .90, .495), (.45, .90, .495)], (0, 0, -1)); m.levha(0, 'plaka', [(-.17, .46, 1.625), (.17, .46, 1.625), (.17, .57, 1.625), (-.17, .57, 1.625)], (0, 0, 1))
+m.levha(0, 'plaka', [(-.17, .46, 1.625), (.17, .46, 1.625), (.17, .57, 1.625), (-.17, .57, 1.625)], (0, 0, 1))
 m.bitir('car_buggy', doku(False))
 # ================= şehir arabalarının tekerleri =================
 YAMA.clear(); YAMA.update(dis=(0, 0, 512, 128), yanak=(0, 128, 512, 256), jant=(512, 0, 768, 256), krom=(768, 0, 832, 128), demir=(832, 0, 960, 128), kara=(768, 128, 896, 256), stop=(896, 128, 960, 192)); BOY[:] = [1024, 256]; T = np.zeros((256, 1024, 3))

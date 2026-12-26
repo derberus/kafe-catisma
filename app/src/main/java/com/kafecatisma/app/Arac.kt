@@ -18,7 +18,7 @@ import kotlin.math.tan
  */
 class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     val moto get() = kind == 4
-    /** Savaş araçlarının boyası (Renderer.PAINT). */
+    /** Savaş araçlarının boyası (Renderer.PAINT); 10 ve üstü: üstü açık cip. */
     var paint = 0
     var y = 0f
     var vy = 0f
@@ -29,6 +29,12 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
     var slip = 0f
     /** Ön tekerin açısı (radyan), tekerlerin dönüşü, gövdenin yatması ve burnunun inip kalkması. */
     var steer = 0f
+    /** Direksiyonun (motosiklette gidonun) dönüşü, derece, sağ artı: tekerleri yumuşakça izler. */
+    var turnA = 0f
+    /** Hız ve devir ibreleri, 0..1. */
+    var dial = 0f
+    var dialR = 0f
+    val open get() = paint >= 10
     var wheel = 0f
     var roll = 0f
     var rollV = 0f
@@ -191,6 +197,9 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         // Direksiyon parmağı hemen izler; hız arttıkça yalnız biraz daha az kırılır
         val most = (if (moto) 0.66f else 0.64f) / (1f + Math.pow((abs(vf) / 13.0), 1.3).toFloat())
         steer += (wheelIn * most - steer) * min(1f, dt * (if (abs(wheelIn) < 0.05f) 14f else 10f))
+        turnA += (steer * (if (moto) 28.6f else 150f) - turnA) * min(1f, dt * 8f)
+        dial += (abs(vf) * 3.6f / 120f - dial) * min(1f, dt * 9f)
+        dialR += (0.13f + 0.74f * rpm + 0.006f * sin(wob * 9f) - dialR) * min(1f, dt * 12f)
         wob += dt * (3f + abs(vf) * 0.9f)
         val pullTo = if (moto) (flat[0] + flat[2]) * 0.05f * sin(wob * 1.3f) else (flat[2] - flat[3]) * 0.045f + (flat[0] - flat[1]) * 0.022f + min(bad, 2f) * 0.012f * sin(wob * 2.1f)
         var turn = vf * tan(steer * (1f - 0.12f * min(bad, 3f)) + pullTo) / BASE[kind]
@@ -343,6 +352,15 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         /** Dayanıklılık: piyade tüfeğiyle kabaca 25-42 mermi, motosiklete 13. */
         val TOUGH = floatArrayOf(1000f, 1250f, 850f, 1200f, 420f, 900f, 1400f)
         const val TYRE = 55f
+        // Savaş araçlarının içi (sıra: motosiklet, buggy, cip; modelin ekseninde sol +x, ön +z). araclar/build_savasarac.py, build_motor.py ve onizle_surucu.py ile aynı
+        /** Oturanın yeri. */
+        val SEAT = arrayOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(0.27f, 0f, 0f), floatArrayOf(0.36f, 0.20f, -0.10f))
+        /** 1. şahısta göz ve düz bakış açısı (radyan). */
+        val EYE = arrayOf(floatArrayOf(0f, 1.52f, -0.10f, -0.33f), floatArrayOf(0.27f, 1.40f, -0.17f, -0.26f), floatArrayOf(0.36f, 1.60f, -0.27f, -0.26f))
+        /** Direksiyonun ortası ve ekseni. */
+        val RIM = arrayOf(floatArrayOf(0f, 1.0f, 0.415f, 0.916f, -0.401f), floatArrayOf(0.27f, 1.0f, 0.20f, 0.4104f, -0.9119f), floatArrayOf(0.36f, 1.20f, 0.10f, 0.4104f, -0.9119f))
+        /** Göstergenin ortası, baktığı yön (y, z) ve ibrelerin yana uzaklığı. */
+        val DIAL = arrayOf(floatArrayOf(0f, 1.085f, 0.425f, cos(0.62f), -sin(0.62f), 0.045f), floatArrayOf(0.27f, 1.02f, 0.53f, sin(0.40f), -cos(0.40f), 0.075f), floatArrayOf(0.36f, 1.235f, 0.47f, sin(0.35f), -cos(0.35f), 0.075f))
         /** Devrilmiş motosikletin yatıklığı. */
         const val LIE = 1.2f
         /** Bu kalanın altında motor alev alır ve sağlık kendiliğinden biter. */

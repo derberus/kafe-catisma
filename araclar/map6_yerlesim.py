@@ -613,14 +613,14 @@ def arac(tur, i, t, o):
         p = f3([np.interp(t + dt, s, L[:, k]) for k in (0, 1)]); e = f3([np.interp(t + dt + 1, s, L[:, k]) for k in (0, 1)]) - p; e /= np.linalg.norm(e); x, z = p + f3((-e[1], e[0])) * o; w = 1.2 if tur < 4 else .7; l = 2.7 if tur < 4 else 1.2; K_ = [p_ for a in (-l, 0, l) for b in (-w, 0, w) for p_ in [(x + e[0] * a - e[1] * b, z + e[1] * a + e[0] * b)]]
         if not any(dolu(a, b, .3) for a, b in K_) and all(math.hypot(x - q[1], z - q[2]) > 6 for q in ARAC): ARAC.append((tur, x, z, math.degrees(math.atan2(e[0], -e[1])) + (180 if o > 0 else 0))); return
     print('arac sigmadi', tur, i, t)
-k_ = 0   # 28 araç: çoğu savaş aracı (5 buggy, 6 askeri cip, 4 motosiklet), birkaç sivil araç; boyası bölgeye göre (0 haki, 1 kum, 2 beyaz, 3 koyu gri, 4 pas)
+k_ = 0   # 28 araç, hepsi savaş aracı (5 buggy, 6 askeri cip, 4 motosiklet); boyası bölgeye göre (0 haki, 1 kum, 2 beyaz, 3 koyu gri, 4 pas; +10 üstü açık cip)
 top_ = sum(YOLB); ara_ = top_ / 28.; u_ = ara_ * .5; bas_ = 0.
 for i, b_ in enumerate(YOLB):
     while u_ < bas_ + b_:
         s_u = min(max(u_ - bas_, 14.), b_ - 14.); u_ += ara_
         if AG[i] > 8: continue
-        tur = (6, 5, 4, 1, 6, 5, 6, 0, 5, 4, 6, 5, 3, 4)[k_ % 14]; k_ += 1; n0 = len(ARAC); o = 1.6 if AG[i] > 3 else 1.2 if AG[i] > 2.5 else .9; arac(tur, i, float(s_u), (o + (.5 if tur == 4 else 0)) * (1 if k_ % 2 else -1))
-        if len(ARAC) > n0: q = iklim(f3([ARAC[-1][1:3]]))[0]; ARAC[-1] += ((2 if q[0] > .5 else 1 if q[1] > .5 else 0) if tur == 6 else (3 if q[0] > .5 or k_ % 3 else 4) if tur == 5 else 0,)
+        tur = (6, 5, 4, 6, 6, 5, 6, 5, 5, 4, 6, 5, 6, 4)[k_ % 14]; acik = k_ % 14 in (3, 12); k_ += 1; n0 = len(ARAC); o = 1.6 if AG[i] > 3 else 1.2 if AG[i] > 2.5 else .9; arac(tur, i, float(s_u), (o + (.5 if tur == 4 else 0)) * (1 if k_ % 2 else -1))
+        if len(ARAC) > n0: q = iklim(f3([ARAC[-1][1:3]]))[0]; ARAC[-1] += ((2 if q[0] > .5 else 1 if q[1] > .5 else 0) + 10 * acik if tur == 6 else (3 if q[0] > .5 or k_ % 3 else 4) if tur == 5 else 0,)
     bas_ += b_
 print('araclar', len(ARAC), {t: sum(q[0] == t for q in ARAC) for t in range(7)})
 # ---------------- ot, çiçek, çakıl ----------------
