@@ -165,7 +165,7 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         hit = 0f
         // İnik lastik: yavaşlar, o yana çeker, az tutunur, titrer. Motoru ölmek üzere olan araç da çekmez
         val bad = limp
-        val lame = 1f / (1f + 0.42f * bad)
+        val lame = 1f / (1f + 0.34f * bad)
         val top = TOP[kind] * lame * (if (health < BURN) 0.8f else 1f)
         val pull0 = PULL[kind] * (0.35f + 0.65f * lame)
         var vf = vx * fx + vz * fz
@@ -186,13 +186,13 @@ class Arac(val kind: Int, var x: Float, var z: Float, var yaw: Float) {
         vf += acc * dt
         if (brakeHard && was * vf < 0f) vf = 0f
         // Motor freni, yuvarlanma ve hava direnci
-        val drag = (if (abs(throttle) < 0.05f) 2.4f else 0.12f) + 0.0022f * vf * vf + 0.55f * bad
+        val drag = (if (abs(throttle) < 0.05f) 2.4f else 0.12f) + 0.0022f * vf * vf + 0.35f * bad
         vf = if (abs(vf) < drag * dt) 0f else vf - sign(vf) * drag * dt
         // Direksiyon parmağı hemen izler; hız arttıkça yalnız biraz daha az kırılır
         val most = (if (moto) 0.66f else 0.64f) / (1f + Math.pow((abs(vf) / 13.0), 1.3).toFloat())
         steer += (wheelIn * most - steer) * min(1f, dt * (if (abs(wheelIn) < 0.05f) 14f else 10f))
         wob += dt * (3f + abs(vf) * 0.9f)
-        val pullTo = if (moto) (flat[0] + flat[2]) * 0.05f * sin(wob * 1.3f) else (flat[2] - flat[3]) * 0.060f + (flat[0] - flat[1]) * 0.026f + min(bad, 2f) * 0.012f * sin(wob * 2.1f)
+        val pullTo = if (moto) (flat[0] + flat[2]) * 0.05f * sin(wob * 1.3f) else (flat[2] - flat[3]) * 0.045f + (flat[0] - flat[1]) * 0.022f + min(bad, 2f) * 0.012f * sin(wob * 2.1f)
         var turn = vf * tan(steer * (1f - 0.12f * min(bad, 3f)) + pullTo) / BASE[kind]
         val grip = (if (moto) 13f else 12f) * (1f - 0.13f * min(bad, 3f))
         val side = abs(vf * turn)
