@@ -2104,7 +2104,7 @@ class Renderer(private val game: Game, ctx: Context) : GLSurfaceView.Renderer {
         val tex = picture("models/$n.jpg").let { b -> texture(b, true).also { b.recycle() } }
         if (k < Career.FIRST_CIVIL) Kit(tex, null, 0, 0)
         else {
-            val s = ModelLoader.loadSkn(ctx, n)
+            val s = ModelLoader.loadSkn(app, n)
             val ids = IntArray(2)
             GLES20.glGenBuffers(2, ids, 0)
             upload(s, ids[0], ids[1])
